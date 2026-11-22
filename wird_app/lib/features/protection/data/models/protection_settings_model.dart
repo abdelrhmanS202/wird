@@ -1,0 +1,103 @@
+import '../../domain/entities/protection_settings_entity.dart';
+import 'temptation_app_model.dart';
+
+class ProtectionSettingsModel extends ProtectionSettingsEntity {
+  const ProtectionSettingsModel({
+    super.isWebProtectionEnabled,
+    super.isAppProtectionEnabled,
+    super.isKeywordFilteringEnabled,
+    super.blockDurationMinutes,
+    super.blockMode,
+    super.spiritualReminderActive,
+    super.voiceVerificationEnabled,
+    super.preferredDnsProvider,
+    super.blockSocialDuringPrayer,
+    super.prayerBlockDurationMinutes,
+    super.blockSocialDuringWird,
+    super.socialReminderIntervalMinutes,
+    super.temptationApps,
+    super.customWebsites,
+    super.customKeywords,
+  });
+
+  factory ProtectionSettingsModel.fromJson(Map<String, dynamic> json) {
+    List<TemptationAppModel> apps = [];
+    final rawApps = json['temptationApps'] ?? json['temptation_apps'];
+    if (rawApps is List) {
+      apps = rawApps
+          .whereType<Map<String, dynamic>>()
+          .map((e) => TemptationAppModel.fromJson(e))
+          .toList();
+    }
+
+    List<String> websites = [];
+    final rawWebsites = json['customWebsites'] ?? json['custom_websites'];
+    if (rawWebsites is List) {
+      websites = rawWebsites.map((e) => e.toString()).toList();
+    }
+
+    List<String> keywords = [];
+    final rawKeywords = json['customKeywords'] ?? json['custom_keywords'];
+    if (rawKeywords is List) {
+      keywords = rawKeywords.map((e) => e.toString()).toList();
+    }
+
+    return ProtectionSettingsModel(
+      isWebProtectionEnabled: json['isWebProtectionEnabled'] as bool? ?? json['is_web_protection_enabled'] as bool? ?? true,
+      isAppProtectionEnabled: json['isAppProtectionEnabled'] as bool? ?? json['is_app_protection_enabled'] as bool? ?? true,
+      isKeywordFilteringEnabled: json['isKeywordFilteringEnabled'] as bool? ?? json['is_keyword_filtering_enabled'] as bool? ?? true,
+      blockDurationMinutes: json['blockDurationMinutes'] as int? ?? json['block_duration_minutes'] as int? ?? 0,
+      blockMode: json['blockMode'] as String? ?? 'block_launch',
+      spiritualReminderActive: json['spiritualReminderActive'] as bool? ?? true,
+      voiceVerificationEnabled: json['voiceVerificationEnabled'] as bool? ?? true,
+      preferredDnsProvider: json['preferredDnsProvider'] as String? ?? json['preferred_dns_provider'] as String? ?? 'cloudflare_family',
+      blockSocialDuringPrayer: json['blockSocialDuringPrayer'] as bool? ?? json['block_social_during_prayer'] as bool? ?? true,
+      prayerBlockDurationMinutes: json['prayerBlockDurationMinutes'] as int? ?? json['prayer_block_duration_minutes'] as int? ?? 30,
+      blockSocialDuringWird: json['blockSocialDuringWird'] as bool? ?? json['block_social_during_wird'] as bool? ?? true,
+      socialReminderIntervalMinutes: ((json['socialReminderIntervalMinutes'] ?? json['social_reminder_interval_minutes']) as int? ?? 15).clamp(1, 40),
+      temptationApps: apps,
+      customWebsites: websites,
+      customKeywords: keywords,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'isWebProtectionEnabled': isWebProtectionEnabled,
+      'isAppProtectionEnabled': isAppProtectionEnabled,
+      'isKeywordFilteringEnabled': isKeywordFilteringEnabled,
+      'blockDurationMinutes': blockDurationMinutes,
+      'blockMode': blockMode,
+      'spiritualReminderActive': spiritualReminderActive,
+      'voiceVerificationEnabled': voiceVerificationEnabled,
+      'preferredDnsProvider': preferredDnsProvider,
+      'blockSocialDuringPrayer': blockSocialDuringPrayer,
+      'prayerBlockDurationMinutes': prayerBlockDurationMinutes,
+      'blockSocialDuringWird': blockSocialDuringWird,
+      'socialReminderIntervalMinutes': socialReminderIntervalMinutes,
+      'temptationApps': temptationApps.map((e) => TemptationAppModel.fromEntity(e).toJson()).toList(),
+      'customWebsites': customWebsites,
+      'customKeywords': customKeywords,
+    };
+  }
+
+  factory ProtectionSettingsModel.fromEntity(ProtectionSettingsEntity entity) {
+    return ProtectionSettingsModel(
+      isWebProtectionEnabled: entity.isWebProtectionEnabled,
+      isAppProtectionEnabled: entity.isAppProtectionEnabled,
+      isKeywordFilteringEnabled: entity.isKeywordFilteringEnabled,
+      blockDurationMinutes: entity.blockDurationMinutes,
+      blockMode: entity.blockMode,
+      spiritualReminderActive: entity.spiritualReminderActive,
+      voiceVerificationEnabled: entity.voiceVerificationEnabled,
+      preferredDnsProvider: entity.preferredDnsProvider,
+      blockSocialDuringPrayer: entity.blockSocialDuringPrayer,
+      prayerBlockDurationMinutes: entity.prayerBlockDurationMinutes,
+      blockSocialDuringWird: entity.blockSocialDuringWird,
+      socialReminderIntervalMinutes: entity.socialReminderIntervalMinutes,
+      temptationApps: entity.temptationApps,
+      customWebsites: entity.customWebsites,
+      customKeywords: entity.customKeywords,
+    );
+  }
+}
