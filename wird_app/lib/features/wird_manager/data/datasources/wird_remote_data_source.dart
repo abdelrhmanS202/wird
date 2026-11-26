@@ -10,6 +10,7 @@ abstract class WirdRemoteDataSource {
   Future<Map<String, dynamic>> logProgress(int wirdId, Map<String, dynamic> body);
   Future<void> setPendingPledge(int wirdId, bool pending);
   Future<void> deleteWird(int wirdId);
+  Future<void> deleteAllWirds();
 }
 
 class WirdRemoteDataSourceImpl implements WirdRemoteDataSource {
@@ -56,5 +57,10 @@ class WirdRemoteDataSourceImpl implements WirdRemoteDataSource {
   @override
   Future<void> deleteWird(int wirdId) async {
     await apiConsumer.delete('/wirds/$wirdId');
+  }
+
+  @override
+  Future<void> deleteAllWirds() async {
+    await apiConsumer.delete('/wirds');
   }
 }

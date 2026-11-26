@@ -206,7 +206,17 @@ class ProtectionCubit extends Cubit<ProtectionState> {
       return a;
     }).toList();
 
-    final updatedSettings = currentState.settings.copyWith(temptationApps: currentList);
+    // Auto-sync domains and keywords so they appear in websites/search protection
+    final updatedWebsites = Set<String>.from(currentState.settings.customWebsites)
+      ..addAll(app.associatedDomains);
+    final updatedKeywords = Set<String>.from(currentState.settings.customKeywords)
+      ..addAll(app.associatedKeywords);
+
+    final updatedSettings = currentState.settings.copyWith(
+      temptationApps: currentList,
+      customWebsites: updatedWebsites.toList(),
+      customKeywords: updatedKeywords.toList(),
+    );
     await saveSettingsUseCase(updatedSettings);
     emit(currentState.copyWith(settings: updatedSettings, installedApps: updatedInstalled));
   }

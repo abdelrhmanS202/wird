@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../models/blocked_app_model.dart';
 
@@ -44,9 +45,11 @@ abstract class ProtectionNativeDataSource {
 class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
   static const MethodChannel _channel = MethodChannel('com.wird.app/protection');
 
+  bool get _isAndroid => !kIsWeb && Platform.isAndroid;
+
   @override
   Future<Map<String, bool>> checkPermissions() async {
-    if (!Platform.isAndroid) {
+    if (!_isAndroid) {
       return {
         'vpnPrepared': true,
         'accessibility': true,
@@ -83,7 +86,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
     required List<String> blackholeApps,
     List<String>? blockedDomains,
   }) async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('startVpnService', {
         'dnsProvider': dnsProvider,
@@ -99,7 +102,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<bool> stopVpnService() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('stopVpnService');
       return res ?? false;
@@ -110,7 +113,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<bool> isVpnRunning() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('isVpnRunning');
       return res ?? false;
@@ -126,7 +129,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
     List<String>? blockedKeywords,
     List<String>? blockedDomains,
   }) async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('startAppGuard', {
         'blockedPackages': blockedPackages,
@@ -147,7 +150,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
     required List<String> blockedDomains,
     required List<String> blockedKeywords,
   }) async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('syncProtectionConfig', {
         'blockedPackages': blockedPackages,
@@ -163,7 +166,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<bool> requestVpnPermission() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('requestVpnPermission');
       return res ?? false;
@@ -174,7 +177,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<bool> requestMicrophonePermission() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('requestMicrophonePermission');
       return res ?? false;
@@ -185,7 +188,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<bool> stopAppGuard() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('stopAppGuard');
       return res ?? false;
@@ -196,7 +199,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<bool> isAppGuardRunning() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('isAppGuardRunning');
       return res ?? false;
@@ -207,7 +210,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<List<BlockedAppModel>> getInstalledApps() async {
-    if (!Platform.isAndroid) return [];
+    if (!_isAndroid) return [];
     try {
       final List<dynamic>? rawList = await _channel.invokeMethod<List<dynamic>>('getInstalledApps');
       if (rawList != null) {
@@ -234,7 +237,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<void> triggerTestReminder() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('triggerTestReminder');
     } catch (_) {}
@@ -242,7 +245,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<void> openAccessibilitySettings() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('openAccessibilitySettings');
     } catch (_) {}
@@ -250,7 +253,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<void> openOverlaySettings() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('openOverlaySettings');
     } catch (_) {}
@@ -258,7 +261,7 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
 
   @override
   Future<void> openUsageStatsSettings() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('openUsageStatsSettings');
     } catch (_) {}

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -170,7 +171,7 @@ class RingtoneService {
     final item = availableRingtones.firstWhere((r) => r.id == id, orElse: () => availableRingtones.first);
 
     // Sync to Android Native
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       try {
         await _channel.invokeMethod('setSelectedRingtone', {
           'id': item.id,
@@ -187,7 +188,7 @@ class RingtoneService {
 
     if (ringtone.assetPath.isEmpty) {
       // System default preview via MethodChannel
-      if (Platform.isAndroid) {
+      if (!kIsWeb && Platform.isAndroid) {
         try {
           await _channel.invokeMethod('playSystemAlarmPreview');
         } catch (_) {}
@@ -213,7 +214,7 @@ class RingtoneService {
     try {
       await _player.stop();
     } catch (_) {}
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       try {
         await _channel.invokeMethod('stopAlarm');
       } catch (_) {}

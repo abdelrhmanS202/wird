@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
@@ -70,7 +71,7 @@ class AppPermissionsRegistry {
       iconColor: const Color(0xFFE65100),
       isCritical: true,
       checkGranted: () async {
-        if (!Platform.isAndroid) return true;
+        if (kIsWeb || !Platform.isAndroid) return true;
         try {
           final notif = FlutterLocalNotificationsPlugin()
               .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();

@@ -3,65 +3,137 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Wird\LogWirdProgressRequest;
+use App\Http\Requests\Wird\StoreWirdRequest;
+use App\Http\Requests\Wird\UpdateWirdRequest;
+use App\Http\Resources\WirdLogResource;
+use App\Http\Resources\WirdResource;
 use App\Models\Wird;
 use App\Models\WirdLog;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class WirdController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $userId = $request->user()?->id;
+        $user = $request->user();
+        $today = $user->userDateString();
 
-        $wirds = Wird::when($userId, fn($q) => $q->where('user_id', $userId))
+        // 1. Automatic Deduplication for user's active wirds
+        $allActive = $user->wirds()
             ->where('is_active', true)
-            ->latest()
+            ->latest('updated_at')
             ->get();
 
-        // Check if completed today
-        $today = Carbon::today()->toDateString();
-        $completedWirdIds = WirdLog::when($userId, fn($q) => $q->where('user_id', $userId))
+        $seenKeys = [];
+        $duplicateIds = [];
+        $uniqueWirds = collect();
+
+        foreach ($allActive as $wird) {
+            $type = strtolower(trim($wird->type));
+            $cleanTitle = mb_strtolower(trim($wird->title));
+            // Key based on core type (quran, adhkar, hadith, sleep, reading) or type + title
+            if (in_array($type, ['quran', 'adhkar', 'hadith', 'sleep', 'reading'])) {
+                $uniqueKey = $type;
+            } else {
+                $uniqueKey = $type . ':' . $cleanTitle;
+            }
+
+            if (isset($seenKeys[$uniqueKey])) {
+                $duplicateIds[] = $wird->id;
+            } else {
+                $seenKeys[$uniqueKey] = true;
+                $uniqueWirds->push($wird);
+            }
+        }
+
+        if (!empty($duplicateIds)) {
+            $user->wirds()->whereIn('id', $duplicateIds)->delete();
+        }
+
+        $wirds = $uniqueWirds;
+
+        // Check if completed today using indexed compound query
+        $completedWirdIds = WirdLog::where('user_id', $user->id)
             ->where('log_date', $today)
             ->pluck('wird_id')
             ->filter()
+            ->unique()
             ->toArray();
 
-        $data = $wirds->map(function ($wird) use ($completedWirdIds) {
-            $array = $wird->toArray();
-            $array['is_completed_today'] = in_array($wird->id, $completedWirdIds);
-            return $array;
+        $wirds->each(function ($wird) use ($completedWirdIds) {
+            $wird->is_completed_today = in_array($wird->id, $completedWirdIds);
         });
 
         return response()->json([
             'status' => true,
-            'data' => $data,
+            'data' => WirdResource::collection($wirds),
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function logs(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'type' => 'required|string|in:quran,reading,youtube,custom,hadith,sleep',
-            'schedule_type' => 'nullable|string|in:fixed_time,prayer_linked',
-            'fixed_time' => 'nullable|string',
-            'prayer_name' => 'nullable|string',
-            'offset_minutes' => 'nullable|integer',
-            'pre_alarm_minutes' => 'nullable|integer',
-            'target_units' => 'nullable|integer',
-            'unit_label' => 'nullable|string',
-            'frequency' => 'nullable|string',
-            'selected_days' => 'nullable|array',
-            'duration_plan' => 'nullable|string',
-            'media_link' => 'nullable|string',
-            'current_page' => 'nullable|integer',
+        $user = $request->user();
+        $limit = min(100, max(1, (int) $request->input('limit', 20)));
+
+        $logsQuery = WirdLog::where('user_id', $user->id)
+            ->when($request->filled('wird_id'), fn($q) => $q->where('wird_id', $request->input('wird_id')))
+            ->when($request->filled('khatmah_id'), fn($q) => $q->where('khatmah_id', $request->input('khatmah_id')))
+            ->orderBy('log_date', 'desc')
+            ->orderBy('id', 'desc');
+
+        $paginated = $logsQuery->paginate($limit);
+
+        return response()->json([
+            'status' => true,
+            'data' => WirdLogResource::collection($paginated->items()),
+            'pagination' => [
+                'current_page' => $paginated->currentPage(),
+                'last_page' => $paginated->lastPage(),
+                'total' => $paginated->total(),
+                'per_page' => $paginated->perPage(),
+            ],
         ]);
+    }
 
-        $userId = $request->user()?->id;
+    public function store(StoreWirdRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+        $cleanTitle = trim($validated['title']);
+        $wType = strtolower(trim($validated['type']));
 
-        // Validation against scheduling conflicts (Prayer, Sleep limit, Overlaps, Athkar)
+        // Check if an active wird already exists with that title or core type
+        $existing = $request->user()->wirds()
+            ->where('is_active', true)
+            ->where(function ($q) use ($wType, $cleanTitle) {
+                $q->where('title', $cleanTitle);
+                if (in_array($wType, ['quran', 'adhkar', 'hadith', 'sleep', 'reading'])) {
+                    $q->orWhere('type', $wType);
+                }
+            })
+            ->first();
+
+        if ($existing) {
+            // Validation against scheduling conflicts on update
+            if ($conflictError = $this->validateWirdSchedule($request, $existing->id)) {
+                return response()->json([
+                    'status' => false,
+                    'message' => $conflictError,
+                ], 422);
+            }
+
+            $existing->update($validated);
+            return response()->json([
+                'status' => true,
+                'message' => 'تم تحديث الورد بنجاح',
+                'data' => new WirdResource($existing->fresh()),
+            ], 200);
+        }
+
+        // Validation against scheduling conflicts
         if ($conflictError = $this->validateWirdSchedule($request)) {
             return response()->json([
                 'status' => false,
@@ -69,8 +141,7 @@ class WirdController extends Controller
             ], 422);
         }
 
-        $wird = Wird::create([
-            'user_id' => $userId,
+        $wird = $request->user()->wirds()->create([
             'title' => $validated['title'],
             'type' => $validated['type'],
             'schedule_type' => $validated['schedule_type'] ?? 'fixed_time',
@@ -92,36 +163,21 @@ class WirdController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'تم إنشاء الورد بنجاح',
-            'data' => $wird,
+            'data' => new WirdResource($wird),
         ], 201);
     }
 
-    public function update(Request $request, $id): JsonResponse
+    public function update(UpdateWirdRequest $request, $id): JsonResponse
     {
-        $validated = $request->validate([
-            'title' => 'sometimes|required|string|max:255',
-            'type' => 'sometimes|required|string|in:quran,reading,youtube,custom,hadith,sleep',
-            'schedule_type' => 'nullable|string|in:fixed_time,prayer_linked',
-            'fixed_time' => 'nullable|string',
-            'prayer_name' => 'nullable|string',
-            'offset_minutes' => 'nullable|integer',
-            'pre_alarm_minutes' => 'nullable|integer',
-            'target_units' => 'nullable|integer',
-            'unit_label' => 'nullable|string',
-            'frequency' => 'nullable|string',
-            'selected_days' => 'nullable|array',
-            'duration_plan' => 'nullable|string',
-            'media_link' => 'nullable|string',
-            'current_page' => 'nullable|integer',
-            'is_active' => 'nullable|boolean',
-        ]);
-
-        $wird = Wird::find($id);
+        $wird = $request->user()->wirds()->find($id);
         if (!$wird) {
-            $wird = new Wird();
-            $wird->id = $id;
-            $wird->user_id = $request->user()?->id;
+            return response()->json([
+                'status' => false,
+                'message' => 'الورد المحدد غير موجود أو غير تابع لهذا الحساب',
+            ], 404);
         }
+
+        $validated = $request->validated();
 
         // Validation against scheduling conflicts on update
         if ($conflictError = $this->validateWirdSchedule($request, $wird->id)) {
@@ -131,114 +187,135 @@ class WirdController extends Controller
             ], 422);
         }
 
-        $wird->fill($validated);
-        $wird->save();
+        $wird->update($validated);
 
         return response()->json([
             'status' => true,
             'message' => 'تم تعديل الورد بنجاح',
-            'data' => $wird->fresh(),
+            'data' => new WirdResource($wird->fresh()),
         ]);
     }
 
     public function toggleComplete(Request $request, $id): JsonResponse
     {
-        $wird = Wird::find($id);
+        $wird = $request->user()->wirds()->find($id);
         if (!$wird) {
             return response()->json([
+                'status' => false,
+                'message' => 'الورد غير موجود',
+            ], 404);
+        }
+
+        $user = $request->user();
+        $userId = $user->id;
+        $today = $user->userDateString();
+
+        return DB::transaction(function () use ($wird, $userId, $today) {
+            $existingLog = WirdLog::where('user_id', $userId)
+                ->where('wird_id', $wird->id)
+                ->where('log_date', $today)
+                ->first();
+
+            if ($existingLog) {
+                $existingLog->delete();
+                $completed = false;
+                $msg = 'تم إلغاء تحديد الورد لليوم';
+            } else {
+                WirdLog::create([
+                    'user_id' => $userId,
+                    'wird_id' => $wird->id,
+                    'log_date' => $today,
+                    'actual_units' => $wird->target_units,
+                    'bonus_units' => 0,
+                    'reading_mode' => 'in_app',
+                ]);
+                $completed = true;
+                $msg = 'ما شاء الله! تم إنجاز الورد بنجاح';
+            }
+
+            return response()->json([
                 'status' => true,
-                'message' => 'تم تحديد الورد',
-                'is_completed_today' => true,
+                'message' => $msg,
+                'is_completed_today' => $completed,
             ]);
-        }
-
-        $userId = $request->user()?->id;
-        $today = Carbon::today()->toDateString();
-
-        $existingLog = WirdLog::where('wird_id', $wird->id)
-            ->where('log_date', $today)
-            ->first();
-
-        if ($existingLog) {
-            $existingLog->delete();
-            $completed = false;
-            $msg = 'تم إلغاء تحديد الورد لليوم';
-        } else {
-            WirdLog::create([
-                'user_id' => $userId,
-                'wird_id' => $wird->id,
-                'log_date' => $today,
-                'actual_units' => $wird->target_units,
-                'bonus_units' => 0,
-                'reading_mode' => 'in_app',
-            ]);
-            $completed = true;
-            $msg = 'ما شاء الله! تم إنجاز الورد بنجاح';
-        }
-
-        return response()->json([
-            'status' => true,
-            'message' => $msg,
-            'is_completed_today' => $completed,
-        ]);
+        });
     }
 
-    public function logProgress(Request $request, $id): JsonResponse
+    public function logProgress(LogWirdProgressRequest $request, $id): JsonResponse
     {
-        $wird = Wird::findOrFail($id);
-        $validated = $request->validate([
-            'from_page' => 'required|integer|min:1|max:604',
-            'to_page' => 'required|integer|min:1|max:604',
-            'reading_mode' => 'nullable|string|in:in_app,physical_mushaf',
-            'notes' => 'nullable|string',
-        ]);
+        $wird = $request->user()->wirds()->find($id);
+        if (!$wird) {
+            return response()->json([
+                'status' => false,
+                'message' => 'الورد غير موجود أو غير تابع لهذا الحساب',
+            ], 404);
+        }
 
-        $userId = $request->user()?->id;
-        $today = Carbon::today()->toDateString();
+        $maxPage = ($wird->type === 'quran') ? 604 : 10000;
+        $validated = $request->validated();
+
+        $user = $request->user();
+        $userId = $user->id;
+        $today = $user->userDateString();
         $pagesRead = max(1, $validated['to_page'] - $validated['from_page'] + 1);
-        $bonus = max(0, $pagesRead - $wird->target_units);
 
-        // Record log
-        $log = WirdLog::updateOrCreate(
-            [
+        return DB::transaction(function () use ($wird, $userId, $today, $pagesRead, $validated, $maxPage) {
+            // Lock and calculate units read so far today across previous sessions
+            $todayReadSoFar = WirdLog::where('user_id', $userId)
+                ->where('wird_id', $wird->id)
+                ->where('log_date', $today)
+                ->sum('actual_units');
+
+            $newTotalToday = $todayReadSoFar + $pagesRead;
+            $bonus = $newTotalToday > $wird->target_units
+                ? max(0, $newTotalToday - max($wird->target_units, $todayReadSoFar))
+                : 0;
+
+            // Record this reading session without erasing morning logs
+            $log = WirdLog::create([
+                'user_id' => $userId,
                 'wird_id' => $wird->id,
                 'log_date' => $today,
-            ],
-            [
-                'user_id' => $userId,
                 'from_page' => $validated['from_page'],
                 'to_page' => $validated['to_page'],
                 'actual_units' => $pagesRead,
                 'bonus_units' => $bonus,
                 'reading_mode' => $validated['reading_mode'] ?? 'in_app',
                 'notes' => $validated['notes'] ?? null,
-            ]
-        );
+            ]);
 
-        // Next time will start from to_page + 1
-        $nextPage = min(604, $validated['to_page'] + 1);
-        $wird->update([
-            'current_page' => $nextPage,
-            'pending_physical_pledge' => false,
-        ]);
+            // Next time starts from to_page + 1
+            $nextPage = min($maxPage, $validated['to_page'] + 1);
+            $wird->update([
+                'current_page' => $nextPage,
+                'pending_physical_pledge' => false,
+            ]);
 
-        return response()->json([
-            'status' => true,
-            'message' => 'تقبل الله طاعتكم! تم تسجيل ورد اليوم بنجاح مبارك',
-            'data' => [
-                'wird' => $wird->fresh(),
-                'log' => $log,
-                'pages_read' => $pagesRead,
-                'bonus_units' => $bonus,
-                'next_start_page' => $nextPage,
-            ],
-            'is_completed_today' => true,
-        ]);
+            return response()->json([
+                'status' => true,
+                'message' => 'تقبل الله طاعتكم! تم تسجيل ورد اليوم بنجاح مبارك',
+                'data' => [
+                    'wird' => new WirdResource($wird->fresh()),
+                    'log' => new WirdLogResource($log),
+                    'pages_read' => $pagesRead,
+                    'bonus_units' => $bonus,
+                    'next_start_page' => $nextPage,
+                ],
+                'is_completed_today' => true,
+            ]);
+        });
     }
 
     public function setPendingPledge(Request $request, $id): JsonResponse
     {
-        $wird = Wird::findOrFail($id);
+        $wird = $request->user()->wirds()->find($id);
+        if (!$wird) {
+            return response()->json([
+                'status' => false,
+                'message' => 'الورد غير موجود',
+            ], 404);
+        }
+
         $validated = $request->validate([
             'pending' => 'required|boolean',
         ]);
@@ -250,21 +327,46 @@ class WirdController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'تم تحديث حالة الورد',
-            'data' => $wird,
+            'data' => new WirdResource($wird),
         ]);
     }
 
-    public function destroy($id): JsonResponse
+    public function destroy(Request $request, $id): JsonResponse
     {
-        $wird = Wird::find($id);
-        if ($wird) {
-            $wird->delete();
+        $wird = $request->user()->wirds()->find($id);
+        if (!$wird) {
+            return response()->json([
+                'status' => false,
+                'message' => 'تعذر العثور على الورد المطلوب حذفه',
+            ], 404);
         }
+
+        $wird->delete();
 
         return response()->json([
             'status' => true,
             'message' => 'تم حذف الورد بنجاح',
         ]);
+    }
+
+    public function destroyAll(Request $request): JsonResponse
+    {
+        $request->user()->wirds()->delete();
+
+        return response()->json([
+            'status' => true,
+            'message' => 'تم حذف جميع الأوراد بنجاح',
+        ]);
+    }
+
+    /**
+     * Circular difference in minutes on a 24-hour clock (0 to 1440).
+     * Correctly handles circular midnight transitions (e.g. 23:55 to 00:05 is 10 minutes).
+     */
+    private function circularMinuteDiff(int $m1, int $m2): int
+    {
+        $diff = abs($m1 - $m2);
+        return min($diff, 1440 - $diff);
     }
 
     private function timeToMinutes(?string $timeStr): ?int
@@ -277,67 +379,40 @@ class WirdController extends Controller
 
     private function validateWirdSchedule(Request $request, ?int $currentWirdId = null): ?string
     {
-        $title = $request->input('title', '');
-        $type = $request->input('type');
         $scheduleType = $request->input('schedule_type', 'fixed_time');
         $fixedTime = $request->input('fixed_time');
         $offsetMinutes = intval($request->input('offset_minutes', 0));
-        $userId = $request->user()?->id;
+        $user = $request->user();
 
-        // Fetch other active wirds for this user
-        $otherWirds = Wird::when($userId, fn($q) => $q->where('user_id', $userId))
-            ->where('is_active', true)
-            ->when($currentWirdId, fn($q) => $q->where('id', '!=', $currentWirdId))
-            ->get();
-
-        $sleepWird = $otherWirds->first(fn($w) => $w->type === 'sleep' || str_contains($w->title, 'نوم') || str_contains($w->title, 'النوم'));
-        $prayerTimes = $request->input('prayer_times');
+        if ($scheduleType === 'prayer_linked') {
+            if ($offsetMinutes < 0) {
+                return "يجب أن يكون وقت الورد بعد الأذان أو محدداً بدقة 🕌";
+            }
+            return null;
+        }
 
         if ($scheduleType === 'fixed_time' && $fixedTime) {
             $wirdMinutes = $this->timeToMinutes($fixedTime);
             if ($wirdMinutes === null) return null;
-            $wirdHour = intval(floor($wirdMinutes / 60));
 
-            // Rule 1: أذكار الصباح والمساء
-            if ((str_contains($title, 'صباح') || str_contains($title, 'الصباح')) && $wirdHour >= 12) {
-                return "أذكار الصباح يكون وقتها في أول النهار (من الفجر حتى الضحى قبل أذان الظهر). يرجى اختيار موعد صباحي.";
-            }
-            if ((str_contains($title, 'مساء') || str_contains($title, 'المساء')) && ($wirdHour < 15 && $wirdHour >= 4)) {
-                return "أذكار المساء يبدأ وقتها بعد صلاة العصر وحتى العشاء. يرجى اختيار موعد مسائي.";
-            }
+            // Fetch other active wirds for this user only
+            $otherWirds = $user->wirds()
+                ->where('is_active', true)
+                ->when($currentWirdId, fn($q) => $q->where('id', '!=', $currentWirdId))
+                ->get();
 
-            // Rule 2: ورد النوم
-            if ($type === 'sleep' || str_contains($title, 'نوم') || str_contains($title, 'النوم')) {
-                // Cannot be before Isha if Isha time is known
-                if ($prayerTimes && isset($prayerTimes['isha'])) {
-                    $ishaMin = $this->timeToMinutes($prayerTimes['isha']);
-                    if ($ishaMin && $wirdMinutes < $ishaMin) {
-                        return "لا يمكن جعل ورد النوم قبل صلاة العشاء! صلِّ العشاء أولاً ثم نم بارك الله فيك 🤲";
-                    }
-                } elseif ($wirdHour < 19 && $wirdHour >= 4) {
-                    return "لا يمكن جعل ورد النوم في أوقات النهار قبل صلاة العشاء! صلِّ العشاء أولاً ثم نم بارك الله فيك 🤲";
-                }
-
-                // Sleep must be the maximum limit of the day
-                foreach ($otherWirds as $other) {
-                    if ($other->schedule_type === 'fixed_time' && $other->fixed_time) {
-                        $otherMin = $this->timeToMinutes($other->fixed_time);
-                        if ($otherMin !== null && $otherMin > $wirdMinutes && $otherMin < 1440) {
-                            return "يوجد أوراد أخرى مجدولة بعد موعد النوم المحدد («{$other->title}» الساعة {$other->fixed_time}). ورد النوم هو ختام اليوم، يرجى تعديل مواعيدها أولاً لتكون قبل موعد نومك.";
-                        }
-                    }
-                }
-            } else {
-                // If this is NOT sleep, but a sleep wird exists: cannot schedule after sleep!
-                if ($sleepWird && $sleepWird->fixed_time) {
-                    $sleepMin = $this->timeToMinutes($sleepWird->fixed_time);
-                    if ($sleepMin !== null && $wirdMinutes >= $sleepMin) {
-                        return "لا يمكن إنشاء أو تعديل الورد ليكون بعد موعد ورد النوم المحدد («{$sleepWird->title}» الساعة {$sleepWird->fixed_time}). ورد النوم هو الحد الأقصى لليوم لتستيقظ لصلاة الفجر بنشاط 🌙";
+            // 1. Conflict with another fixed-time wird within 15 minutes (with proper circular midnight math)
+            foreach ($otherWirds as $other) {
+                if ($other->schedule_type === 'fixed_time' && $other->fixed_time) {
+                    $otherMin = $this->timeToMinutes($other->fixed_time);
+                    if ($otherMin !== null && $this->circularMinuteDiff($wirdMinutes, $otherMin) < 15) {
+                        return "يوجد تعارض في الموعد مع ورد «{$other->title}» المجدول في تمام الساعة {$other->fixed_time}. يرجى ترك فارق زمني ربع ساعة على الأقل بين الأوراد.";
                     }
                 }
             }
 
-            // Rule 3: التعارض مع أوقات الصلاة (ترك 15 دقيقة على الأقل)
+            // 2. Conflict with prayer times if provided by client (with circular midnight math)
+            $prayerTimes = $request->input('prayer_times');
             if ($prayerTimes && is_array($prayerTimes)) {
                 $prayerNamesArabic = [
                     'fajr' => 'الفجر',
@@ -349,7 +424,7 @@ class WirdController extends Controller
                 foreach ($prayerNamesArabic as $pKey => $pArabic) {
                     if (isset($prayerTimes[$pKey])) {
                         $pMin = $this->timeToMinutes($prayerTimes[$pKey]);
-                        if ($pMin !== null && abs($wirdMinutes - $pMin) < 15) {
+                        if ($pMin !== null && $this->circularMinuteDiff($wirdMinutes, $pMin) < 15) {
                             $suggestedMin = ($pMin + 15) % 1440;
                             $sH = intval(floor($suggestedMin / 60));
                             $sM = $suggestedMin % 60;
@@ -358,20 +433,6 @@ class WirdController extends Controller
                         }
                     }
                 }
-            }
-
-            // Rule 4: التعارض مع ورد آخر في نفس الوقت
-            foreach ($otherWirds as $other) {
-                if ($other->schedule_type === 'fixed_time' && $other->fixed_time) {
-                    $otherMin = $this->timeToMinutes($other->fixed_time);
-                    if ($otherMin !== null && abs($wirdMinutes - $otherMin) < 15) {
-                        return "يوجد تعارض في الموعد مع ورد «{$other->title}» المجدول في تمام الساعة {$other->fixed_time}. يرجى ترك فارق زمني ربع ساعة على الأقل بين الأوراد.";
-                    }
-                }
-            }
-        } elseif ($scheduleType === 'prayer_linked') {
-            if ($offsetMinutes < 15) {
-                return "عند ربط الورد بموعد الصلاة، يجب ترك 15 دقيقة على الأقل بعد الأذان للوضوء وأداء صلاة الفريضة وسننها 🕌";
             }
         }
 

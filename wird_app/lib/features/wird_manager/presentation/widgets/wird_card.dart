@@ -9,6 +9,8 @@ class WirdCard extends StatelessWidget {
   final VoidCallback onToggle;
   final VoidCallback? onDelete;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onOptionsTap;
   final bool enableDismissible;
 
   const WirdCard({
@@ -17,6 +19,8 @@ class WirdCard extends StatelessWidget {
     required this.onToggle,
     this.onDelete,
     this.onTap,
+    this.onLongPress,
+    this.onOptionsTap,
     this.enableDismissible = false,
   });
 
@@ -24,6 +28,8 @@ class WirdCard extends StatelessWidget {
     switch (type) {
       case 'quran':
         return Icons.menu_book_rounded;
+      case 'adhkar':
+        return Icons.auto_awesome_rounded;
       case 'sleep':
         return Icons.bedtime_rounded;
       case 'youtube':
@@ -33,6 +39,9 @@ class WirdCard extends StatelessWidget {
       case 'hadith':
         return Icons.format_quote_rounded;
       default:
+        if (wird.title.contains('أذكار') || wird.title.contains('اذكار')) {
+          return Icons.auto_awesome_rounded;
+        }
         return Icons.check_circle_rounded;
     }
   }
@@ -47,7 +56,12 @@ class WirdCard extends StatelessWidget {
         return const Color(0xFF1E88E5);
       case 'hadith':
         return const Color(0xFF8E24AA);
+      case 'adhkar':
+        return AppColors.accent;
       default:
+        if (wird.title.contains('أذكار') || wird.title.contains('اذكار')) {
+          return AppColors.accent;
+        }
         return AppColors.primary;
     }
   }
@@ -61,6 +75,7 @@ class WirdCard extends StatelessWidget {
 
     final cardContent = GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress ?? onOptionsTap,
       child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -83,19 +98,17 @@ class WirdCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              // Type Icon Tile
+              // Type Icon Tile (Always preserves the specific wird type identity)
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: isCompleted
-                      ? AppColors.success.withValues(alpha: 0.18)
-                      : iconColor.withValues(alpha: isDark ? 0.3 : 0.12),
+                  color: iconColor.withValues(alpha: isCompleted ? (isDark ? 0.15 : 0.08) : (isDark ? 0.28 : 0.12)),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Icon(
-                  isCompleted ? Icons.check_circle_rounded : _getTypeIcon(wird.type),
-                  color: isCompleted ? AppColors.success : iconColor,
-                  size: 26,
+                  _getTypeIcon(wird.type),
+                  color: isCompleted ? iconColor.withValues(alpha: 0.55) : iconColor,
+                  size: 24,
                 ),
               ),
               const SizedBox(width: 14),
@@ -220,21 +233,74 @@ class WirdCard extends StatelessWidget {
                 ),
               ),
 
-              // Completion check circle button
-              GestureDetector(
-                onTap: onToggle,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: isCompleted ? AppColors.success : Colors.grey.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
+              if (onOptionsTap != null) ...[
+                IconButton(
+                  icon: Icon(
+                    Icons.more_vert_rounded,
+                    size: 19,
+                    color: isDark ? Colors.white38 : Colors.grey.shade500,
                   ),
-                  child: Icon(
-                    Icons.check_rounded,
-                    color: isCompleted ? Colors.white : Colors.transparent,
-                    size: 22,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  tooltip: 'خيارات الورد',
+                  onPressed: onOptionsTap,
+                ),
+                const SizedBox(width: 4),
+              ],
+
+              // High-affordance Interactive Completion Checkbox (Min 44x44 touch target)
+              Semantics(
+                button: true,
+                checked: isCompleted,
+                label: isCompleted ? 'تم إنجاز الورد، اضغط للإلغاء' : 'اضغط لتسجيل إنجاز الورد',
+                child: Material(
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: onToggle,
+                    customBorder: const CircleBorder(),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: isCompleted
+                              ? AppColors.primary
+                              : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03)),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isCompleted
+                                ? AppColors.primary
+                                : (isDark ? Colors.white30 : AppColors.primary.withValues(alpha: 0.3)),
+                            width: 1.8,
+                          ),
+                          boxShadow: isCompleted
+                              ? [
+                                  BoxShadow(
+                                    color: AppColors.primary.withValues(alpha: 0.25),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 180),
+                          transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
+                          child: isCompleted
+                              ? const Icon(
+                                  Icons.check_rounded,
+                                  key: ValueKey('completed'),
+                                  color: Colors.white,
+                                  size: 19,
+                                )
+                              : const SizedBox.shrink(key: ValueKey('incomplete')),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
@@ -32,6 +33,8 @@ class PermissionManagerService {
   factory PermissionManagerService() => instance;
   PermissionManagerService._internal();
 
+  bool get _isAndroid => !kIsWeb && Platform.isAndroid;
+
   static const MethodChannel _channel = MethodChannel('com.wird.app/system_permissions');
   static const String _keyFirstLaunchCompleted = 'wird_permissions_first_launch_done';
 
@@ -56,7 +59,7 @@ class PermissionManagerService {
     // 2. Notifications & Exact Alarms
     bool notifsGranted = false;
     bool exactAlarmGranted = true;
-    if (Platform.isAndroid) {
+    if (_isAndroid) {
       final notifPlugin = FlutterLocalNotificationsPlugin()
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       notifsGranted = await notifPlugin?.areNotificationsEnabled() ?? false;
@@ -71,7 +74,7 @@ class PermissionManagerService {
     bool batteryOpt = false;
     bool guardRunning = false;
 
-    if (Platform.isAndroid) {
+    if (_isAndroid) {
       try {
         final res = await _channel.invokeMethod<Map>('checkPermissions');
         if (res != null) {
@@ -109,7 +112,7 @@ class PermissionManagerService {
 
   // 2. Request Notifications & Alarms
   Future<bool> requestNotificationPermission() async {
-    if (!Platform.isAndroid) return true;
+    if (!_isAndroid) return true;
     final notifPlugin = FlutterLocalNotificationsPlugin()
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     final granted = await notifPlugin?.requestNotificationsPermission() ?? false;
@@ -119,7 +122,7 @@ class PermissionManagerService {
 
   // 3. Request Usage Stats (للسوشيال ميديا وحارس الوقت)
   Future<void> requestUsageStatsPermission() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('requestUsageStats');
     } catch (_) {}
@@ -127,7 +130,7 @@ class PermissionManagerService {
 
   // 4. Request Draw Over Other Apps (الظهور فوق التطبيقات)
   Future<void> requestOverlayPermission() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('requestOverlay');
     } catch (_) {}
@@ -135,7 +138,7 @@ class PermissionManagerService {
 
   // 5. Request Battery Optimization Exemption (إيقاف موفر البطارية للمنبه)
   Future<void> requestBatteryOptimizationPermission() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('requestBatteryOptimization');
     } catch (_) {}
@@ -143,7 +146,7 @@ class PermissionManagerService {
 
   // 6. Social Media Guard Service Control
   Future<bool> startSocialGuard() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('startSocialGuard');
       return res ?? false;
@@ -153,7 +156,7 @@ class PermissionManagerService {
   }
 
   Future<bool> stopSocialGuard() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('stopSocialGuard');
       return res ?? false;
@@ -163,7 +166,7 @@ class PermissionManagerService {
   }
 
   Future<bool> isSocialGuardRunning() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<bool>('isSocialGuardRunning');
       return res ?? false;
@@ -174,7 +177,7 @@ class PermissionManagerService {
 
   /// Triggers a test mindful reminder immediately (Heads-up notification + floating overlay)
   Future<void> testSocialReminderMessage() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('testSocialReminder');
     } catch (_) {}
@@ -182,7 +185,7 @@ class PermissionManagerService {
 
   /// Schedules native Android AlarmManager wakeup with loud ringtone & vibration
   Future<void> scheduleNativeTestAlarm({int seconds = 10, String? rawName}) async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       final ringtone = await RingtoneService.instance.getSelectedRingtone();
       final sound = rawName ?? ringtone.rawName;
@@ -194,7 +197,7 @@ class PermissionManagerService {
   }
 
   Future<void> stopAlarm() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('stopAlarm');
     } catch (_) {}
@@ -202,7 +205,7 @@ class PermissionManagerService {
 
   /// Automatically starts the social guard if usage access is permitted
   Future<void> autoStartGuardIfPermitted() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       final status = await checkAllPermissions();
       if (status.usageStatsGranted && !status.isSocialGuardRunning) {
@@ -224,7 +227,7 @@ class PermissionManagerService {
     List<Map<String, dynamic>>? wirdWindows,
     List<Map<String, dynamic>>? prayerWindows,
   }) async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod('updateSocialGuardConfig', {
         'blockDuringWird': blockDuringWird,

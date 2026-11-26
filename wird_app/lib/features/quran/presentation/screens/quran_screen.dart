@@ -117,7 +117,7 @@ class _QuranScreenState extends State<QuranScreen> {
     _highestPageReached = _currentPage;
     _pageController = PageController(initialPage: _currentPage - 1);
     QuranAudioController.instance.addListener(_onAudioChanged);
-    _loadScrollDirection();
+    _loadPreferences();
     _startDwellTimer();
 
     _recitationController = MushafVoiceRecitationController(
@@ -161,22 +161,25 @@ class _QuranScreenState extends State<QuranScreen> {
   void _startDwellTimer() {
     _dwellTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      setState(() {
-        _pageDwellSeconds[_currentPage] = (_pageDwellSeconds[_currentPage] ?? 0) + 1;
-        _checkCurrentPageVerified();
-      });
+      _pageDwellSeconds[_currentPage] = (_pageDwellSeconds[_currentPage] ?? 0) + 1;
+      final newlyVerified = _checkCurrentPageVerified();
+      if (newlyVerified) {
+        setState(() {});
+      }
     });
   }
 
-  void _checkCurrentPageVerified() {
+  bool _checkCurrentPageVerified() {
     final dwell = _pageDwellSeconds[_currentPage] ?? 0;
     final scrolled = _pageScrolledToEnd[_currentPage] ?? false;
     if (dwell >= _minDwellSecondsPerPage && scrolled) {
       if (!_verifiedPages.contains(_currentPage)) {
         _verifiedPages.add(_currentPage);
         _checkAutoProgress();
+        return true;
       }
     }
+    return false;
   }
 
   void _triggerTamahalWarning() {
@@ -188,12 +191,21 @@ class _QuranScreenState extends State<QuranScreen> {
     });
   }
 
-  void _loadScrollDirection() async {
+  void _loadPreferences() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final isVertical = prefs.getBool('quran_scroll_vertical') ?? false;
-      if (mounted && isVertical) {
-        setState(() => _scrollDirection = Axis.vertical);
+      final savedFontSize = prefs.getDouble('quran_font_size');
+      final savedLineSpacing = prefs.getDouble('quran_line_spacing');
+      final savedTajweed = prefs.getBool('quran_is_tajweed');
+
+      if (mounted) {
+        setState(() {
+          if (isVertical) _scrollDirection = Axis.vertical;
+          if (savedFontSize != null) _fontSize = savedFontSize;
+          if (savedLineSpacing != null) _lineSpacing = savedLineSpacing;
+          if (savedTajweed != null) _isTajweed = savedTajweed;
+        });
       }
     } catch (_) {}
   }
@@ -408,12 +420,15 @@ class _QuranScreenState extends State<QuranScreen> {
       scrollDirection: _scrollDirection,
       onTajweedChanged: (val) {
         setState(() => _isTajweed = val);
+        SharedPreferences.getInstance().then((p) => p.setBool('quran_is_tajweed', val));
       },
       onFontSizeChanged: (val) {
         setState(() => _fontSize = val);
+        SharedPreferences.getInstance().then((p) => p.setDouble('quran_font_size', val));
       },
       onLineSpacingChanged: (val) {
         setState(() => _lineSpacing = val);
+        SharedPreferences.getInstance().then((p) => p.setDouble('quran_line_spacing', val));
       },
       onScrollDirectionChanged: _onScrollDirectionChanged,
     );
@@ -589,6 +604,9 @@ class _QuranScreenState extends State<QuranScreen> {
                         revealedAyahsOnPage: _recitationController.revealedAyahsOnPage,
                         revealedWordsCountPerAyah: _recitationController.revealedWordsCountPerAyah,
                         voiceActiveAyahNumber: _recitationController.voiceActiveAyahNumber,
+                        isRecitationError: _recitationController.isRecitationError,
+                        isVoiceActive: _recitationController.isMicActive,
+                        onSelectAyahForVoice: _recitationController.setVoiceAyah,
                         ayahKeys: _ayahKeys,
                         pageDwellSeconds: _pageDwellSeconds[pageNumber] ?? 0,
                         minDwellSecondsPerPage: _minDwellSecondsPerPage,

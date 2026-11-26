@@ -4,10 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Khatmah extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'user_id',
@@ -19,6 +20,7 @@ class Khatmah extends Model
         'start_date',
         'expected_end_date',
         'is_completed',
+        'is_active',
         'bonus_pages',
     ];
 
@@ -26,6 +28,7 @@ class Khatmah extends Model
         'start_date' => 'date',
         'expected_end_date' => 'date',
         'is_completed' => 'boolean',
+        'is_active' => 'boolean',
         'target_days' => 'integer',
         'start_page' => 'integer',
         'current_page' => 'integer',

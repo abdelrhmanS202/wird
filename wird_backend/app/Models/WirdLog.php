@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -23,12 +24,21 @@ class WirdLog extends Model
     ];
 
     protected $casts = [
-        'log_date' => 'date',
         'from_page' => 'integer',
         'to_page' => 'integer',
         'actual_units' => 'integer',
         'bonus_units' => 'integer',
     ];
+
+    public function getLogDateAttribute($value): ?Carbon
+    {
+        return $value ? Carbon::parse($value) : null;
+    }
+
+    public function setLogDateAttribute($value): void
+    {
+        $this->attributes['log_date'] = $value ? Carbon::parse($value)->toDateString() : null;
+    }
 
     public function user()
     {

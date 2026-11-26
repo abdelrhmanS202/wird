@@ -24,22 +24,23 @@ class ProtectionSettingsModel extends ProtectionSettingsEntity {
     List<TemptationAppModel> apps = [];
     final rawApps = json['temptationApps'] ?? json['temptation_apps'];
     if (rawApps is List) {
-      apps = rawApps
-          .whereType<Map<String, dynamic>>()
-          .map((e) => TemptationAppModel.fromJson(e))
-          .toList();
+      for (final item in rawApps) {
+        if (item is Map) {
+          apps.add(TemptationAppModel.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
     }
 
     List<String> websites = [];
     final rawWebsites = json['customWebsites'] ?? json['custom_websites'];
     if (rawWebsites is List) {
-      websites = rawWebsites.map((e) => e.toString()).toList();
+      websites = rawWebsites.map((e) => e.toString().trim()).where((s) => s.isNotEmpty).toList();
     }
 
     List<String> keywords = [];
     final rawKeywords = json['customKeywords'] ?? json['custom_keywords'];
     if (rawKeywords is List) {
-      keywords = rawKeywords.map((e) => e.toString()).toList();
+      keywords = rawKeywords.map((e) => e.toString().trim()).where((s) => s.isNotEmpty).toList();
     }
 
     return ProtectionSettingsModel(

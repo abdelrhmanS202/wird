@@ -10,7 +10,7 @@ void main() {
   group('Protection Settings Tests', () {
     test('Default ProtectionSettingsEntity has protection enabled', () {
       const settings = ProtectionSettingsEntity();
-      expect(settings.isWebProtectionEnabled, isTrue);
+      expect(settings.isWebProtectionEnabled, isFalse);
       expect(settings.isAppProtectionEnabled, isTrue);
       expect(settings.isKeywordFilteringEnabled, isTrue);
       expect(settings.blockDurationMinutes, 0); // Permanent/continuous

@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Khatmah\LogKhatmahProgressRequest;
+use App\Http\Requests\Khatmah\StoreKhatmahRequest;
 use App\Http\Resources\KhatmahResource;
 use App\Services\KhatmahService;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +18,7 @@ class KhatmahController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $userId = $request->user()?->id;
+        $userId = $request->user()->id;
         $khatmahs = $this->khatmahService->getAllByUser($userId);
 
         return response()->json([
@@ -28,7 +30,7 @@ class KhatmahController extends Controller
 
     public function current(Request $request): JsonResponse
     {
-        $userId = $request->user()?->id;
+        $userId = $request->user()->id;
         $khatmah = $this->khatmahService->getCurrentOrOrCreateDefault($userId);
 
         return response()->json([
@@ -38,15 +40,36 @@ class KhatmahController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function logs(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'title' => 'nullable|string|max:100',
-            'target_days' => 'required|integer|min:1|max:365',
-            'start_page' => 'nullable|integer|min:1|max:604',
-        ]);
+        $userId = $request->user()->id;
+        $limit = min(100, max(1, (int) $request->input('limit', 20)));
 
-        $userId = $request->user()?->id;
+        $logsQuery = \App\Models\WirdLog::where('user_id', $userId)
+            ->whereNotNull('khatmah_id')
+            ->when($request->filled('khatmah_id'), fn($q) => $q->where('khatmah_id', $request->input('khatmah_id')))
+            ->orderBy('log_date', 'desc')
+            ->orderBy('id', 'desc');
+
+        $paginated = $logsQuery->paginate($limit);
+
+        return response()->json([
+            'status' => true,
+            'data' => \App\Http\Resources\WirdLogResource::collection($paginated->items()),
+            'pagination' => [
+                'current_page' => $paginated->currentPage(),
+                'last_page' => $paginated->lastPage(),
+                'total' => $paginated->total(),
+                'per_page' => $paginated->perPage(),
+            ],
+        ]);
+    }
+
+    public function store(StoreKhatmahRequest $request): JsonResponse
+    {
+        $validated = $request->validated();
+
+        $userId = $request->user()->id;
         $startPage = $validated['start_page'] ?? 1;
 
         $khatmah = $this->khatmahService->startNewKhatmah(
@@ -63,13 +86,14 @@ class KhatmahController extends Controller
         ], 201);
     }
 
-    public function activate(int $id): JsonResponse
+    public function activate(int $id, Request $request): JsonResponse
     {
-        $khatmah = $this->khatmahService->activateKhatmah($id);
+        $userId = $request->user()->id;
+        $khatmah = $this->khatmahService->activateKhatmah($id, $userId);
         if (!$khatmah) {
             return response()->json([
                 'status' => false,
-                'message' => 'الختمة غير موجودة',
+                'message' => 'الختمة غير موجودة أو غير مصرح بالوصول إليها',
             ], 404);
         }
 
@@ -80,9 +104,10 @@ class KhatmahController extends Controller
         ]);
     }
 
-    public function destroy(int $id): JsonResponse
+    public function destroy(int $id, Request $request): JsonResponse
     {
-        $deleted = $this->khatmahService->deleteKhatmah($id);
+        $userId = $request->user()->id;
+        $deleted = $this->khatmahService->deleteKhatmah($id, $userId);
         if (!$deleted) {
             return response()->json([
                 'status' => false,
@@ -96,16 +121,19 @@ class KhatmahController extends Controller
         ]);
     }
 
-    public function logProgress(Request $request): JsonResponse
+    public function logProgress(LogKhatmahProgressRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'from_page' => 'required|integer|min:1|max:604',
-            'to_page' => 'required|integer|min:1|max:604|gte:from_page',
-            'notes' => 'nullable|string|max:500',
-        ]);
+        $validated = $request->validated();
 
-        $userId = $request->user()?->id;
+        $userId = $request->user()->id;
         $currentKhatmah = $this->khatmahService->getCurrentOrOrCreateDefault($userId);
+
+        if ($validated['from_page'] < $currentKhatmah->current_page) {
+            return response()->json([
+                'status' => false,
+                'message' => "صفحة البداية ({$validated['from_page']}) تسبق صفحتك الحالية ({$currentKhatmah->current_page}) في الختمة.",
+            ], 422);
+        }
 
         $result = $this->khatmahService->logProgress(
             $currentKhatmah,

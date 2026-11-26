@@ -5,17 +5,63 @@ import 'api_consumer.dart';
 
 class DioConsumer implements ApiConsumer {
   final Dio client;
+  Future<void> Function(String newToken)? onTokenRefreshed;
 
   DioConsumer({required this.client}) {
     client.options
       ..baseUrl = ApiEndpoints.defaultBaseUrl
       ..responseType = ResponseType.json
-      ..connectTimeout = const Duration(milliseconds: 1500)
-      ..receiveTimeout = const Duration(milliseconds: 2000)
+      ..connectTimeout = const Duration(seconds: 15)
+      ..receiveTimeout = const Duration(seconds: 20)
       ..headers = {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       };
+
+    client.interceptors.add(
+      InterceptorsWrapper(
+        onError: (DioException error, handler) async {
+          final statusCode = error.response?.statusCode;
+          final requestOptions = error.requestOptions;
+          final authHeader = requestOptions.headers['Authorization'];
+
+          // Auto-refresh token if 401 received on an authenticated non-auth endpoint
+          if (statusCode == 401 &&
+              authHeader != null &&
+              !requestOptions.extra.containsKey('isRetry') &&
+              !requestOptions.path.contains('/auth/login') &&
+              !requestOptions.path.contains('/auth/register')) {
+            try {
+              final refreshDio = Dio(
+                BaseOptions(
+                  baseUrl: ApiEndpoints.defaultBaseUrl,
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'Authorization': authHeader,
+                  },
+                ),
+              );
+
+              final refreshResponse = await refreshDio.post(ApiEndpoints.refreshToken);
+              if (refreshResponse.statusCode == 200 && refreshResponse.data?['data']?['token'] != null) {
+                final newToken = refreshResponse.data['data']['token'].toString();
+                setToken(newToken);
+                await onTokenRefreshed?.call(newToken);
+
+                requestOptions.extra['isRetry'] = true;
+                requestOptions.headers['Authorization'] = 'Bearer $newToken';
+                final clonedResponse = await client.fetch(requestOptions);
+                return handler.resolve(clonedResponse);
+              }
+            } catch (_) {
+              // Gracefully continue; don't break offline experience
+            }
+          }
+          return handler.next(error);
+        },
+      ),
+    );
   }
 
   @override

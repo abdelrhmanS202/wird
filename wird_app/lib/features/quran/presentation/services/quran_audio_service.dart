@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 class ReciterModel {
   final String id;
@@ -155,6 +158,88 @@ class QuranAudioService {
   void dispose() => _player.dispose();
 }
 
+/// High-speed local cache and prefetcher to ensure ZERO GAP continuous recitation
+class QuranAudioCacheManager {
+  static final Dio _dio = Dio(BaseOptions(connectTimeout: const Duration(seconds: 8)));
+  static Directory? _cacheDir;
+  static final Set<String> _inFlightDownloads = {};
+
+  static Future<Directory> getCacheDir() async {
+    if (_cacheDir != null) return _cacheDir!;
+    final temp = await getTemporaryDirectory();
+    final dir = Directory('${temp.path}/quran_audio_cache');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    _cacheDir = dir;
+    return dir;
+  }
+
+  static Future<File> getFile({
+    required String subfolder,
+    required int surahNumber,
+    required int ayahNumber,
+  }) async {
+    final dir = await getCacheDir();
+    final s = surahNumber.toString().padLeft(3, '0');
+    final a = ayahNumber.toString().padLeft(3, '0');
+    return File('${dir.path}/${subfolder}_${s}_$a.mp3');
+  }
+
+  static Future<String?> getCachedPath({
+    required String subfolder,
+    required int surahNumber,
+    required int ayahNumber,
+  }) async {
+    try {
+      final file = await getFile(
+        subfolder: subfolder,
+        surahNumber: surahNumber,
+        ayahNumber: ayahNumber,
+      );
+      if (await file.exists() && await file.length() > 2048) {
+        return file.path;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<void> prefetchAyah({
+    required String subfolder,
+    required int surahNumber,
+    required int ayahNumber,
+  }) async {
+    final key = '${subfolder}_${surahNumber}_$ayahNumber';
+    if (_inFlightDownloads.contains(key)) return;
+    _inFlightDownloads.add(key);
+
+    try {
+      final file = await getFile(
+        subfolder: subfolder,
+        surahNumber: surahNumber,
+        ayahNumber: ayahNumber,
+      );
+      if (await file.exists() && await file.length() > 2048) {
+        return;
+      }
+      final url = QuranAudioService.getAyahAudioUrl(
+        subfolder: subfolder,
+        surahNumber: surahNumber,
+        ayahNumber: ayahNumber,
+      );
+      final tempFile = File('${file.path}.tmp');
+      await _dio.download(url, tempFile.path);
+      if (await tempFile.exists() && await tempFile.length() > 2048) {
+        await tempFile.rename(file.path);
+      }
+    } catch (_) {
+      // Quiet fallback
+    } finally {
+      _inFlightDownloads.remove(key);
+    }
+  }
+}
+
 /// Central reactive audio controller for the entire Quran experience
 class QuranAudioController extends ChangeNotifier {
   static final QuranAudioController _instance = QuranAudioController._internal();
@@ -281,23 +366,66 @@ class QuranAudioController extends ChangeNotifier {
     _isPlaying = true;
     notifyListeners();
 
-    final url = QuranAudioService.getAyahAudioUrl(
-      subfolder: _selectedReciter.subfolder,
-      surahNumber: _currentSurahNumber!,
-      ayahNumber: _currentAyahNumber!,
+    final surahNum = _currentSurahNumber!;
+    final ayahNum = _currentAyahNumber!;
+    final subfolder = _selectedReciter.subfolder;
+
+    final cachedPath = await QuranAudioCacheManager.getCachedPath(
+      subfolder: subfolder,
+      surahNumber: surahNum,
+      ayahNumber: ayahNum,
     );
 
+    final Source source;
+    if (cachedPath != null) {
+      source = DeviceFileSource(cachedPath);
+      _isLoading = false;
+    } else {
+      final url = QuranAudioService.getAyahAudioUrl(
+        subfolder: subfolder,
+        surahNumber: surahNum,
+        ayahNumber: ayahNum,
+      );
+      source = UrlSource(url);
+      // Cache this ayah in background for instant replays
+      QuranAudioCacheManager.prefetchAyah(
+        subfolder: subfolder,
+        surahNumber: surahNum,
+        ayahNumber: ayahNum,
+      );
+    }
+
     try {
-      await _player.stop();
-      await _player.play(UrlSource(url));
+      await _player.play(source);
     } catch (_) {
       try {
-        await _player.setSourceUrl(url);
+        await _player.setSource(source);
         await _player.resume();
       } catch (e) {
         _isLoading = false;
         _isPlaying = false;
         notifyListeners();
+      }
+    }
+
+    // Prefetch upcoming 3 ayahs immediately in parallel while current ayah is playing
+    _prefetchUpcomingAyahs();
+  }
+
+  void _prefetchUpcomingAyahs() {
+    if (_currentSurahNumber == null || _currentAyahNumber == null) return;
+    final subfolder = _selectedReciter.subfolder;
+    final surahNum = _currentSurahNumber!;
+    final current = _currentAyahNumber!;
+
+    for (int offset = 1; offset <= 3; offset++) {
+      final nextAyah = current + offset;
+      if (nextAyah <= _toAyah) {
+        QuranAudioCacheManager.prefetchAyah(
+          subfolder: subfolder,
+          surahNumber: surahNum,
+          ayahNumber: nextAyah,
+        );
       }
     }
   }

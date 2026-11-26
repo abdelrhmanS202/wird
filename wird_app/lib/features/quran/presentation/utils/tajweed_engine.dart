@@ -249,6 +249,8 @@ class TajweedEngine {
     return result;
   }
 
+  static final Map<String, List<TextSpan>> _wordSpanCache = {};
+
   static List<TextSpan> _parseWord(
     String word,
     Color defaultColor,
@@ -256,6 +258,10 @@ class TajweedEngine {
     double height,
   ) {
     if (word.isEmpty) return [];
+
+    final cacheKey = '$word|${defaultColor.toARGB32()}|$fontSize|$height';
+    final cached = _wordSpanCache[cacheKey];
+    if (cached != null) return cached;
 
     final segments = <_WordSegment>[];
     final length = word.length;
@@ -392,7 +398,7 @@ class TajweedEngine {
     }
 
     // Return unified TextSpans with identical font style
-    return merged.map((seg) {
+    final spans = merged.map((seg) {
       return TextSpan(
         text: seg.text,
         style: GoogleFonts.amiri(
@@ -403,5 +409,11 @@ class TajweedEngine {
         ),
       );
     }).toList();
+
+    if (_wordSpanCache.length > 3000) {
+      _wordSpanCache.clear();
+    }
+    _wordSpanCache[cacheKey] = spans;
+    return spans;
   }
 }

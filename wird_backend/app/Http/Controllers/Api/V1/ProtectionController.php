@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\ProtectionResource;
 use App\Models\ProtectionSetting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,7 +35,7 @@ class ProtectionController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'تم استرجاع إعدادات الحماية بنجاح',
-            'data' => $this->formatSettings($settings),
+            'data' => new ProtectionResource($settings),
         ]);
     }
 
@@ -53,8 +54,11 @@ class ProtectionController extends Controller
             'preferred_dns_provider' => 'nullable|string|in:cloudflare_family,cleanbrowsing_family,adguard_family',
             'block_duration_minutes' => 'nullable|integer|min:0',
             'temptation_apps' => 'nullable|array',
+            'temptation_apps.*' => 'string|max:100',
             'custom_websites' => 'nullable|array',
+            'custom_websites.*' => 'string|max:255',
             'custom_keywords' => 'nullable|array',
+            'custom_keywords.*' => 'string|max:100',
         ]);
 
         $settings = ProtectionSetting::firstOrNew(['user_id' => $user->id]);
@@ -64,7 +68,7 @@ class ProtectionController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'تم تحديث إعدادات درع الحماية بنجاح',
-            'data' => $this->formatSettings($settings),
+            'data' => new ProtectionResource($settings),
         ]);
     }
 
@@ -74,6 +78,18 @@ class ProtectionController extends Controller
 
         $validated = $request->validate([
             'settings' => 'required|array',
+            'settings.is_web_protection_enabled' => 'nullable|boolean',
+            'settings.is_app_protection_enabled' => 'nullable|boolean',
+            'settings.is_keyword_filtering_enabled' => 'nullable|boolean',
+            'settings.block_social_during_prayer' => 'nullable|boolean',
+            'settings.prayer_block_duration_minutes' => 'nullable|integer|min:5|max:120',
+            'settings.block_social_during_wird' => 'nullable|boolean',
+            'settings.social_reminder_interval_minutes' => 'nullable|integer|min:1|max:40',
+            'settings.preferred_dns_provider' => 'nullable|string|in:cloudflare_family,cleanbrowsing_family,adguard_family',
+            'settings.block_duration_minutes' => 'nullable|integer|min:0',
+            'settings.temptation_apps' => 'nullable|array',
+            'settings.custom_websites' => 'nullable|array',
+            'settings.custom_keywords' => 'nullable|array',
         ]);
 
         $settingsData = $validated['settings'];
@@ -99,28 +115,7 @@ class ProtectionController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'تم مزامنة درع الحماية والمصيدة الشخصية بنجاح',
-            'data' => $this->formatSettings($settings),
+            'data' => new ProtectionResource($settings),
         ]);
-    }
-
-    private function formatSettings(ProtectionSetting $s): array
-    {
-        return [
-            'id' => $s->id,
-            'user_id' => $s->user_id,
-            'is_web_protection_enabled' => (bool) $s->is_web_protection_enabled,
-            'is_app_protection_enabled' => (bool) $s->is_app_protection_enabled,
-            'is_keyword_filtering_enabled' => (bool) $s->is_keyword_filtering_enabled,
-            'block_social_during_prayer' => (bool) $s->block_social_during_prayer,
-            'prayer_block_duration_minutes' => (int) $s->prayer_block_duration_minutes,
-            'block_social_during_wird' => (bool) $s->block_social_during_wird,
-            'social_reminder_interval_minutes' => (int) $s->social_reminder_interval_minutes,
-            'preferred_dns_provider' => $s->preferred_dns_provider ?? 'cloudflare_family',
-            'block_duration_minutes' => (int) $s->block_duration_minutes,
-            'temptation_apps' => $s->temptation_apps ?? [],
-            'custom_websites' => $s->custom_websites ?? [],
-            'custom_keywords' => $s->custom_keywords ?? [],
-            'updated_at' => $s->updated_at?->toISOString(),
-        ];
     }
 }

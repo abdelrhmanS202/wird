@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart' show rootBundle;
 import '../../../hifz/presentation/services/quran_speech_service.dart';
 import '../models/quran_models.dart';
@@ -124,6 +125,7 @@ class QuranDataSource {
   ];
 
   static final Map<int, List<AyahItem>> _pagesCache = {};
+  static final Map<int, Map<int, AyahItem>> _surahAyahIndex = {};
   static bool _isLoaded = false;
   static bool _isLoading = false;
 
@@ -145,23 +147,17 @@ class QuranDataSource {
       }
 
       if (jsonStr != null && jsonStr.isNotEmpty) {
-        final Map<String, dynamic> rawMap = jsonDecode(jsonStr);
-        rawMap.forEach((pageStr, ayahsRaw) {
-          final pageNum = int.tryParse(pageStr) ?? 1;
-          final list = (ayahsRaw as List).map((a) {
-            return AyahItem(
-              number: a['number'] as int,
-              numberInSurah: a['numberInSurah'] as int,
-              text: a['text'] as String,
-              page: a['page'] as int,
-              juz: a['juz'] as int,
-              surahName: a['surahName'] as String,
-              tafsir: a['tafsir'] as String,
-              surahNumber: a['surahNumber'] as int?,
-            );
-          }).toList();
-          _pagesCache[pageNum] = list;
-        });
+        final parsedPages = await compute(_parseQuranJsonInIsolate, jsonStr);
+        _pagesCache.addAll(parsedPages);
+
+        for (final entry in parsedPages.entries) {
+          final pageNum = entry.key;
+          final list = entry.value;
+          for (final ayah in list) {
+            final sNum = ayah.surahNumber ?? getSurahForPage(pageNum).number;
+            _surahAyahIndex.putIfAbsent(sNum, () => {})[ayah.numberInSurah] = ayah;
+          }
+        }
         _isLoaded = true;
         _searchIndex = null;
       }
@@ -200,21 +196,27 @@ class QuranDataSource {
     return ((page - 1) ~/ 20 + 1).clamp(1, 30);
   }
 
-  /// Retrieves a specific Ayah by Surah number and Ayah number within that Surah
+  /// Retrieves a specific Ayah by Surah number and Ayah number within that Surah with O(1) indexed lookup
   static AyahItem? getAyah(int surahNumber, int ayahNumber) {
-    for (final pageList in _pagesCache.values) {
-      for (final ayah in pageList) {
-        if (ayah.surahNumber == surahNumber && ayah.numberInSurah == ayahNumber) {
-          return ayah;
-        }
-      }
-    }
+    final indexed = _surahAyahIndex[surahNumber]?[ayahNumber];
+    if (indexed != null) return indexed;
+
     // Inspect start page of this Surah if not yet loaded in cache
     if (surahNumber >= 1 && surahNumber <= surahs.length) {
       final startPage = surahs[surahNumber - 1].startPage;
       final pageAyahs = getAyahsForPage(startPage);
       for (final ayah in pageAyahs) {
+        final sNum = ayah.surahNumber ?? surahNumber;
+        _surahAyahIndex.putIfAbsent(sNum, () => {})[ayah.numberInSurah] = ayah;
+      }
+      final afterLoad = _surahAyahIndex[surahNumber]?[ayahNumber];
+      if (afterLoad != null) return afterLoad;
+    }
+
+    for (final pageList in _pagesCache.values) {
+      for (final ayah in pageList) {
         if (ayah.surahNumber == surahNumber && ayah.numberInSurah == ayahNumber) {
+          _surahAyahIndex.putIfAbsent(surahNumber, () => {})[ayahNumber] = ayah;
           return ayah;
         }
       }
@@ -254,7 +256,12 @@ class QuranDataSource {
     if (!_isLoaded && !_isLoading) {
       loadQuranData();
     }
-    return _getFallbackAyahs(page);
+    final fallback = _getFallbackAyahs(page);
+    for (final a in fallback) {
+      final sNum = a.surahNumber ?? getSurahForPage(page).number;
+      _surahAyahIndex.putIfAbsent(sNum, () => {})[a.numberInSurah] = a;
+    }
+    return fallback;
   }
 
   static List<AyahItem> _getFallbackAyahs(int page) {
@@ -558,4 +565,28 @@ class NormalizedAyahEntry {
     required this.normalizedText,
     required this.words,
   });
+}
+
+/// Top-level parser for compute isolate decoding of 604 Quran pages
+Map<int, List<AyahItem>> _parseQuranJsonInIsolate(String jsonStr) {
+  final Map<String, dynamic> rawMap = jsonDecode(jsonStr);
+  final Map<int, List<AyahItem>> result = {};
+  rawMap.forEach((pageStr, ayahsRaw) {
+    final pageNum = int.tryParse(pageStr) ?? 1;
+    final list = (ayahsRaw as List).map((a) {
+      final map = a as Map<String, dynamic>;
+      return AyahItem(
+        number: map['number'] as int,
+        numberInSurah: map['numberInSurah'] as int,
+        text: map['text'] as String,
+        page: map['page'] as int,
+        juz: map['juz'] as int,
+        surahName: map['surahName'] as String,
+        tafsir: (map['tafsir'] ?? '') as String,
+        surahNumber: map['surahNumber'] as int?,
+      );
+    }).toList();
+    result[pageNum] = list;
+  });
+  return result;
 }

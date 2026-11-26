@@ -19,7 +19,7 @@ class ProtectionSettingsEntity extends Equatable {
   final List<String> customKeywords; // Custom indirect / adult search keywords
 
   const ProtectionSettingsEntity({
-    this.isWebProtectionEnabled = true,
+    this.isWebProtectionEnabled = false,
     this.isAppProtectionEnabled = true,
     this.isKeywordFilteringEnabled = true,
     this.blockDurationMinutes = 0,

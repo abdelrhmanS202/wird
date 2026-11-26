@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -14,9 +15,9 @@ use Laravel\Sanctum\HasApiTokens;
     'name',
     'email',
     'password',
-    'is_super_admin',
     'locale',
     'theme_mode',
+    'timezone',
     'notifications_enabled',
     'sound_enabled',
 ])]
@@ -52,9 +53,44 @@ class User extends Authenticatable
         return $this->hasMany(Wird::class);
     }
 
+    public function wirdLogs()
+    {
+        return $this->hasMany(WirdLog::class);
+    }
+
+    public function hifzPlans()
+    {
+        return $this->hasMany(HifzPlan::class);
+    }
+
+    public function hifzSessions()
+    {
+        return $this->hasMany(HifzSession::class);
+    }
+
     public function protectionSetting()
     {
         return $this->hasOne(ProtectionSetting::class);
+    }
+
+    public function spiritualAudits()
+    {
+        return $this->hasMany(DailySpiritualAudit::class);
+    }
+
+    public function userToday(): Carbon
+    {
+        $tz = $this->timezone ?: config('app.timezone', 'Africa/Cairo');
+        try {
+            return Carbon::now($tz);
+        } catch (\Throwable $e) {
+            return Carbon::now('Africa/Cairo');
+        }
+    }
+
+    public function userDateString(): string
+    {
+        return $this->userToday()->toDateString();
     }
 
     public function isSuperAdmin(): bool

@@ -32,11 +32,16 @@ class KhatmahEntity extends Equatable {
   int get todayStartPage => currentPage;
   int get todayEndPage => (currentPage + dailyTargetPages - 1).clamp(1, 604);
 
-  // Completion percentage
-  double get progressPercentage => (currentPage / 604).clamp(0.0, 1.0);
+  // Completion percentage taking startPage into account
+  double get progressPercentage {
+    if (isCompleted) return 1.0;
+    final totalToRead = (604 - startPage + 1).clamp(1, 604);
+    final readSoFar = (currentPage - startPage).clamp(0, totalToRead);
+    return (readSoFar / totalToRead).clamp(0.0, 1.0);
+  }
 
   // Pages remaining
-  int get remainingPages => (604 - currentPage).clamp(0, 604);
+  int get remainingPages => isCompleted ? 0 : (604 - currentPage + 1).clamp(0, 604);
 
   @override
   List<Object?> get props => [

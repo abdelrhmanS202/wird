@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/wird_entity.dart';
+import '../../domain/services/wird_schedule_validator.dart';
 import '../cubit/wird_cubit.dart';
 import '../cubit/wird_state.dart';
 
@@ -91,6 +92,7 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
 
   final List<Map<String, dynamic>> _types = [
     {'type': 'quran', 'label': 'ورد قرآن', 'icon': Icons.menu_book_rounded, 'color': AppColors.primary},
+    {'type': 'adhkar', 'label': 'أذكار الصباح والمساء', 'icon': Icons.auto_awesome_rounded, 'color': AppColors.accent},
     {'type': 'sleep', 'label': 'ورد النوم', 'icon': Icons.bedtime_rounded, 'color': const Color(0xFF3F51B5)},
     {'type': 'youtube', 'label': 'يوتيوب', 'icon': Icons.play_circle_fill_rounded, 'color': const Color(0xFFE53935)},
     {'type': 'reading', 'label': 'قراءة كتب', 'icon': Icons.auto_stories_rounded, 'color': const Color(0xFF1E88E5)},
@@ -124,6 +126,11 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
       if (type == 'quran') {
         _titleController.text = 'ورد القرآن الكريم';
         _unitsController.text = '5';
+      } else if (type == 'adhkar') {
+        _titleController.text = 'أذكار الصباح والمساء';
+        _unitsController.text = '1';
+        _scheduleType = 'prayer_linked';
+        _selectedPrayer = 'الفجر';
       } else if (type == 'sleep') {
         _titleController.text = 'ورد النوم والاستيقاظ المبكر';
         _unitsController.text = '7';
@@ -228,12 +235,6 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
     } catch (_) {}
   }
 
-  int _toMinutes(TimeOfDay time) => time.hour * 60 + time.minute;
-  int _strToMinutes(String timeStr) {
-    final parts = timeStr.split(':');
-    return (int.tryParse(parts[0]) ?? 0) * 60 + (int.tryParse(parts[1]) ?? 0);
-  }
-
   List<WirdEntity> _getExistingWirds(BuildContext context) {
     try {
       final state = context.read<WirdCubit>().state;
@@ -245,102 +246,16 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
   }
 
   String? _validateSchedule(BuildContext context) {
-    final title = _titleController.text.trim();
-    final isSleep = (_selectedType == 'sleep' || title.contains('نوم') || title.contains('النوم'));
-    final otherWirds = _getExistingWirds(context);
-
-    // Find if user already has an active sleep wird
-    WirdEntity? sleepWird;
-    for (final w in otherWirds) {
-      if (w.type == 'sleep' || w.title.contains('نوم') || w.title.contains('النوم')) {
-        sleepWird = w;
-        break;
-      }
-    }
-
-    if (_scheduleType == 'fixed_time') {
-      final selectedMinutes = _toMinutes(_selectedTime);
-      final hour = _selectedTime.hour;
-
-      // 1. أذكار الصباح والمساء
-      if ((title.contains('صباح') || title.contains('الصباح')) && hour >= 12) {
-        return 'أذكار الصباح يكون وقتها في أول النهار (من الفجر حتى الضحى قبل أذان الظهر). يرجى اختيار موعد صباحي ☀️';
-      }
-      if ((title.contains('مساء') || title.contains('المساء')) && (hour < 15 && hour >= 4)) {
-        return 'أذكار المساء يبدأ وقتها بعد صلاة العصر وحتى العشاء. يرجى اختيار موعد مسائي 🌙';
-      }
-
-      // 2. تعارض أوقات الصلاة (ترك 15 دقيقة على الأقل)
-      if (_prayerTimesMap != null) {
-        final prayers = {
-          'fajr': 'الفجر',
-          'dhuhr': 'الظهر',
-          'asr': 'العصر',
-          'maghrib': 'المغرب',
-          'isha': 'العشاء',
-        };
-
-        for (final entry in prayers.entries) {
-          final timeStr = _prayerTimesMap![entry.key];
-          if (timeStr != null) {
-            final pMin = _strToMinutes(timeStr);
-            if ((selectedMinutes - pMin).abs() < 15) {
-              final suggestedMin = (pMin + 15) % 1440;
-              final sH = (suggestedMin ~/ 60).toString().padLeft(2, '0');
-              final sM = (suggestedMin % 60).toString().padLeft(2, '0');
-              return 'يوجد تعارض مع موعد صلاة ${entry.value} (الساعة $timeStr) 🕌\nيجب ترك 15 دقيقة على الأقل بعد الأذان لأداء الصلاة والسنن.\nالموعد المقترح: $sH:$sM أو بعدها.';
-            }
-          }
-        }
-      }
-
-      // 3. قواعد ورد النوم
-      if (isSleep) {
-        // ورد النوم قبل العشاء
-        if (_prayerTimesMap != null && _prayerTimesMap!['isha'] != null) {
-          final ishaMin = _strToMinutes(_prayerTimesMap!['isha']!);
-          if (selectedMinutes < ishaMin) {
-            return 'لا يمكن جعل ورد النوم قبل صلاة العشاء! صلِّ العشاء أولاً ثم نم بارك الله فيك 🤲';
-          }
-        } else if (hour < 19 && hour >= 4) {
-          return 'لا يمكن جعل ورد النوم في أوقات النهار قبل صلاة العشاء! صلِّ العشاء أولاً ثم نم بارك الله فيك 🤲';
-        }
-
-        // ورد النوم هو الحد الأقصى لليوم: لا يجوز وجود أوراد بعده
-        for (final other in otherWirds) {
-          if (other.scheduleType == 'fixed_time' && other.fixedTime != null) {
-            final otherMin = _strToMinutes(other.fixedTime!);
-            if (otherMin > selectedMinutes && otherMin < 1440) {
-              return 'يوجد ورد آخر مجدول بعد موعد نومك المحدد («${other.title}» الساعة ${other.fixedTime}) 🌙\nورد النوم هو الحد الأقصى لليوم؛ يرجى تعديل مواعيد أورادك لتكون قبل موعد النوم.';
-            }
-          }
-        }
-      } else {
-        // إذا كان هناك ورد نوم موجود، لا يجوز إنشاء ورد بعده
-        if (sleepWird != null && sleepWird.fixedTime != null) {
-          final sleepMin = _strToMinutes(sleepWird.fixedTime!);
-          if (selectedMinutes >= sleepMin) {
-            return 'لا يمكن إنشاء أو تعديل الورد ليكون بعد موعد ورد النوم المحدد («${sleepWird.title}» الساعة ${sleepWird.fixedTime}) 🛌\nورد النوم هو الحد الأقصى لليوم لتستيقظ لصلاة الفجر بنشاط وبركة.';
-          }
-        }
-      }
-
-      // 4. تعارض المواعيد مع الأوراد الأخرى في نفس الوقت
-      for (final other in otherWirds) {
-        if (other.scheduleType == 'fixed_time' && other.fixedTime != null) {
-          final otherMin = _strToMinutes(other.fixedTime!);
-          if ((selectedMinutes - otherMin).abs() < 15) {
-            return 'يوجد تعارض في الموعد مع ورد «${other.title}» المجدول في تمام الساعة ${other.fixedTime} ⏰\nيرجى ترك فارق زمني 15 دقيقة على الأقل بين الأوراد لتتمكن من إتمامها.';
-          }
-        }
-      }
-    } else if (_scheduleType == 'prayer_linked') {
-      if (_preAlarm < 15) {
-        // Optional warning
-      }
-    }
-
-    return null;
+    return WirdScheduleValidator.validate(
+      title: _titleController.text,
+      type: _selectedType,
+      scheduleType: _scheduleType,
+      selectedHour: _selectedTime.hour,
+      selectedMinute: _selectedTime.minute,
+      otherWirds: _getExistingWirds(context),
+      prayerTimesMap: _prayerTimesMap,
+      preAlarm: _preAlarm,
+    );
   }
 
   void _showConflictDialog(BuildContext context, String message) {

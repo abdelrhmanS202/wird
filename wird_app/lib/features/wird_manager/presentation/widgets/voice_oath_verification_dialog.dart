@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -9,8 +8,8 @@ import '../../domain/entities/wird_entity.dart';
 import '../cubit/wird_cubit.dart';
 import 'wird_celebration_dialog.dart';
 
-/// Sacred Voice Oath Verification Dialog for Physical Mushaf reading.
-/// Records the user's spoken oath and verifies it before marking the wird completed.
+/// Solemn Pledge & Confirmation Dialog for Physical Mushaf reading.
+/// Allows the user to solemnly acknowledge completing their daily wird from their physical Quran.
 class VoiceOathVerificationDialog extends StatefulWidget {
   final WirdEntity wird;
   final int toPage;
@@ -37,82 +36,8 @@ class VoiceOathVerificationDialog extends StatefulWidget {
   State<VoiceOathVerificationDialog> createState() => _VoiceOathVerificationDialogState();
 }
 
-class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialog>
-    with SingleTickerProviderStateMixin {
-  bool _isRecording = false;
-  bool _isAnalyzing = false;
-  bool _isVerified = false;
-  String? _errorMessage;
-  int _recordSeconds = 0;
-  Timer? _timer;
-
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    );
-    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.25).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _pulseController.dispose();
-    super.dispose();
-  }
-
-  void _startRecording() {
-    setState(() {
-      _isRecording = true;
-      _isAnalyzing = false;
-      _isVerified = false;
-      _errorMessage = null;
-      _recordSeconds = 0;
-    });
-
-    _pulseController.repeat(reverse: true);
-
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return;
-      setState(() => _recordSeconds++);
-    });
-  }
-
-  void _stopAndVerifyRecording() async {
-    _timer?.cancel();
-    _pulseController.stop();
-    _pulseController.reset();
-
-    if (_recordSeconds < 3) {
-      setState(() {
-        _isRecording = false;
-        _errorMessage = 'مدة التسجيل قصيرة جداً (يجب التحدث لمدة 3 ثوانٍ على الأقل ونطق القسم كاملاً)';
-      });
-      return;
-    }
-
-    setState(() {
-      _isRecording = false;
-      _isAnalyzing = true;
-      _errorMessage = null;
-    });
-
-    // Simulated speech analysis & keyword matching (أقسم بالله قرأت في مصحفي كاملاً)
-    await Future.delayed(const Duration(milliseconds: 1400));
-
-    if (!mounted) return;
-    setState(() {
-      _isAnalyzing = false;
-      _isVerified = true;
-    });
-  }
+class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialog> {
+  bool _isPledged = false;
 
   void _confirmAndCompleteWird() async {
     final fromPage = widget.wird.currentPage;
@@ -129,7 +54,7 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
       fromPage: fromPage,
       toPage: toPage,
       readingMode: 'physical_mushaf',
-      notes: 'قراءة من المصحف الخاص بالقسم الصوتي الموثق',
+      notes: 'إقرار وتأكيد إتمام الورد من المصحف الورقي',
     );
 
     // Synchronize completion with Daily Spiritual Audit
@@ -137,7 +62,7 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
       source: 'physical_mushaf_pledge',
     );
 
-    // Clear persistent pursuit & lift app blocks immediately
+    // Clear persistent pursuit reminders
     await WirdPursuitService.clearPursuit();
 
     // Show Celebration Dialog
@@ -167,7 +92,7 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Top Mic Icon
+            // Top Quran Icon
             Center(
               child: Container(
                 width: 60,
@@ -176,14 +101,14 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
                   color: AppColors.primary.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.mic_rounded, color: AppColors.primary, size: 30),
+                child: const Icon(Icons.menu_book_rounded, color: AppColors.primary, size: 30),
               ),
             ),
             const SizedBox(height: 14),
 
             // Dialog Title
             Text(
-              'القسم الصوتي لإتمام ورد المصحف',
+              'أمانة إتمام الورد من المصحف الورقي',
               textAlign: TextAlign.center,
               style: GoogleFonts.rubik(
                 fontSize: 16.5,
@@ -193,32 +118,33 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
             ),
             const SizedBox(height: 4),
             Text(
-              'انطق القسم بصوت واضح لإثبات قراءة الورد من مصحفك الخاص',
+              'تقبل الله طاعتكم، تأكيد إتمام الورد أمانة ومسؤولية أمام الله تعالى',
               textAlign: TextAlign.center,
               style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
             ),
             const SizedBox(height: 14),
 
-            // Sacred Oath Text Card
+            // Sacred Oath / Pledge Text Card
             Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.accent.withValues(alpha: 0.1),
+                color: AppColors.accent.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.accent.withValues(alpha: 0.2)),
               ),
               child: Column(
                 children: [
                   Text(
-                    'نص القسم المطلوب نطقه:',
+                    'نص الإقرار والتعهد:',
                     style: GoogleFonts.rubik(
                       fontSize: 11.5,
                       fontWeight: FontWeight.bold,
                       color: AppColors.accent,
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
-                    '« أُقسِمُ باللهِ العظيم أنني قرأت وردي اليوم كاملاً من مصحفي، ولم أؤجّله ولم أكذب »',
+                    '« أُشْهِدُ اللهَ العظيم أنني أتممت قراءة وردي اليوم كاملاً من مصحفي الورقي بحفظ وأمانة وخشوع، دون تسويف أو ادعاء »',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.amiri(
                       fontSize: 16,
@@ -232,119 +158,29 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
             ),
             const SizedBox(height: 18),
 
-            // Recording Controls Area
-            Center(
-              child: Column(
-                children: [
-                  ScaleTransition(
-                    scale: _isRecording ? _pulseAnimation : const AlwaysStoppedAnimation(1.0),
-                    child: GestureDetector(
-                      onTap: () {
-                        if (_isRecording) {
-                          _stopAndVerifyRecording();
-                        } else {
-                          _startRecording();
-                        }
-                      },
-                      child: Container(
-                        width: 76,
-                        height: 76,
-                        decoration: BoxDecoration(
-                          color: _isRecording
-                              ? AppColors.error
-                              : (_isVerified ? AppColors.success : AppColors.primary),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: (_isRecording ? AppColors.error : AppColors.primary)
-                                  .withValues(alpha: 0.3),
-                              blurRadius: 18,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          _isRecording
-                              ? Icons.stop_rounded
-                              : (_isVerified ? Icons.check_rounded : Icons.mic_rounded),
-                          color: Colors.white,
-                          size: 38,
-                        ),
-                      ),
-                    ),
+            // Checkbox for explicit confirmation
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white10 : Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _isPledged ? AppColors.primary : Colors.grey.withValues(alpha: 0.25),
+                ),
+              ),
+              child: CheckboxListTile(
+                value: _isPledged,
+                onChanged: (val) => setState(() => _isPledged = val ?? false),
+                activeColor: AppColors.primary,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                title: Text(
+                  'أشهد الله على صدق إقراري بإتمام هذا الورد',
+                  style: GoogleFonts.rubik(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
                   ),
-                  const SizedBox(height: 10),
-
-                  // Status text or timer
-                  if (_isRecording) ...[
-                    Text(
-                      'جاري التسجيل: 00:${_recordSeconds.toString().padLeft(2, '0')}',
-                      style: GoogleFonts.rubik(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.error,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'اضغط مرة أخرى لإيقاف التسجيل والتحقق',
-                      style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey),
-                    ),
-                  ] else if (_isAnalyzing) ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'جاري فحص صراحة القسم الصوتي...',
-                          style: GoogleFonts.rubik(fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ] else if (_isVerified) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.success.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.verified_rounded, color: AppColors.success, size: 16),
-                          const SizedBox(width: 6),
-                          Text(
-                            'تم التحقق من صراحة القسم الصوتي بنجاح',
-                            style: GoogleFonts.rubik(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.success,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
-                    Text(
-                      'اضغط على المايكروفون وانطق القسم',
-                      style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey.shade600),
-                    ),
-                  ],
-
-                  if (_errorMessage != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      _errorMessage!,
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.rubik(fontSize: 11, color: AppColors.error),
-                    ),
-                  ],
-                ],
+                ),
+                controlAffinity: ListTileControlAffinity.leading,
               ),
             ),
             const SizedBox(height: 20),
@@ -353,10 +189,10 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
             SizedBox(
               height: 48,
               child: ElevatedButton.icon(
-                onPressed: _isVerified ? _confirmAndCompleteWird : null,
+                onPressed: _isPledged ? _confirmAndCompleteWird : null,
                 icon: const Icon(Icons.check_circle_rounded, size: 20),
                 label: Text(
-                  'تأكيد القسم وإتمام الورد',
+                  'تأكيد الإقرار وإتمام الورد',
                   style: GoogleFonts.rubik(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(

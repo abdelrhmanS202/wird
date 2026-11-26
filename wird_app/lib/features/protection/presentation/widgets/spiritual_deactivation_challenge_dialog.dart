@@ -61,8 +61,8 @@ class SpiritualDeactivationChallengeDialog extends StatefulWidget {
 
 class _SpiritualDeactivationChallengeDialogState
     extends State<SpiritualDeactivationChallengeDialog> {
-  // Reflection countdown: 40 seconds for short, focused Quranic passages
-  static const int _totalTimerSeconds = 40;
+  // Reflection countdown: 5 seconds for mindful reflection
+  static const int _totalTimerSeconds = 5;
   int _remainingSeconds = _totalTimerSeconds;
   Timer? _timer;
 

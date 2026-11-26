@@ -110,7 +110,10 @@ class PrayerTimesService {
                     'lon': position.longitude,
                     'accept-language': 'ar',
                   },
-                  options: Options(receiveTimeout: const Duration(seconds: 3)),
+                  options: Options(
+                    receiveTimeout: const Duration(seconds: 3),
+                    headers: {'User-Agent': 'WirdApp/1.0 (contact@wird.app)'},
+                  ),
                 );
                 if (geoRes.statusCode == 200 && geoRes.data != null) {
                   final addr = geoRes.data['address'] as Map<String, dynamic>?;

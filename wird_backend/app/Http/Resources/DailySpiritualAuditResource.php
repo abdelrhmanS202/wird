@@ -1,0 +1,27 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class DailySpiritualAuditResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'user_id' => $this->user_id,
+            'audit_date' => $this->audit_date?->toDateString(),
+            'prayers_completed' => (bool) $this->prayers_completed,
+            'wird_completed' => (bool) $this->wird_completed,
+            'dhikr_completed' => (bool) $this->dhikr_completed,
+            'gaze_completed' => (bool) $this->gaze_completed,
+            'witr_completed' => (bool) $this->witr_completed,
+            'wird_completion_source' => $this->wird_completion_source,
+            'notes' => $this->notes,
+            'created_at' => $this->created_at?->toIso8601String(),
+            'updated_at' => $this->updated_at?->toIso8601String(),
+        ];
+    }
+}

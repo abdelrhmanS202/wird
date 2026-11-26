@@ -6,6 +6,13 @@ wird_backend/.env
 wird_backend/.env.*
 !wird_backend/.env.example
 
+# Databases
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+database/*.sqlite
+
 # Dependencies
 vendor/
 node_modules/
@@ -15,11 +22,22 @@ wird_backend/node_modules/
 # Flutter / Dart
 .dart_tool/
 .flutter-plugins-dependencies
+.flutter-plugins
 .pub-cache/
 .pub/
 build/
+**/build/
+**/android/.gradle/
+**/android/local.properties
+**/android/.kotlin/
+**/ios/Pods/
+**/ios/.symlinks/
+**/windows/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+**/macos/Flutter/ephemeral/
 wird_app/.dart_tool/
 wird_app/.flutter-plugins-dependencies
+wird_app/.flutter-plugins
 wird_app/build/
 wird_app/.pub-cache/
 wird_app/.pub/
@@ -45,7 +63,8 @@ wird_backend/public/storage
 wird_backend/public/hot
 wird_backend/.phpunit.result.cache
 
-# Logs & temp
+# Logs, Archives & temp
 *.log
+*.zip
 .DS_Store
 Thumbs.db

@@ -1,6 +1,7 @@
 import 'package:dartz/dartz.dart';
 import '../../../../core/errors/exceptions.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../../core/services/offline_sync_service.dart';
 import '../../domain/entities/khatmah_entity.dart';
 import '../../domain/repositories/khatmah_repository.dart';
 import '../datasources/khatmah_local_data_source.dart';
@@ -10,14 +11,19 @@ import '../models/khatmah_model.dart';
 class KhatmahRepositoryImpl implements KhatmahRepository {
   final KhatmahRemoteDataSource remoteDataSource;
   final KhatmahLocalDataSource localDataSource;
+  final OfflineSyncService? offlineSyncService;
 
   KhatmahRepositoryImpl({
     required this.remoteDataSource,
     required this.localDataSource,
+    this.offlineSyncService,
   });
 
   @override
   Future<Either<Failure, KhatmahEntity>> getCurrentKhatmah() async {
+    if (offlineSyncService != null && offlineSyncService!.hasPendingSync()) {
+      offlineSyncService!.syncPendingData().catchError((_) => false);
+    }
     try {
       final remoteKhatmah = await remoteDataSource.getCurrentKhatmah();
       await localDataSource.cacheKhatmah(remoteKhatmah);
@@ -133,7 +139,12 @@ class KhatmahRepositoryImpl implements KhatmahRepository {
       await localDataSource.cacheKhatmah(remoteKhatmah);
       return Right(remoteKhatmah);
     } catch (_) {
-      // Offline mode: calculate progress and bonus locally!
+      // Offline mode: calculate progress and bonus locally and enqueue for sync!
+      offlineSyncService?.enqueueKhatmahProgress(
+        fromPage: fromPage,
+        toPage: toPage,
+        notes: notes,
+      );
       try {
         final current = await localDataSource.getLastKhatmah();
         final actualPagesRead = (toPage - fromPage + 1);
@@ -146,7 +157,7 @@ class KhatmahRepositoryImpl implements KhatmahRepository {
         final updated = current.copyWith(
           currentPage: nextStartPage,
           isCompleted: isFinished,
-          bonusPages: bonus,
+          bonusPages: current.bonusPages + bonus,
         );
 
         await localDataSource.cacheKhatmah(updated);

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../network/api_consumer.dart';
 import '../network/dio_consumer.dart';
+import '../services/offline_sync_service.dart';
 import '../theme/theme_cubit.dart';
 import '../localization/locale_cubit.dart';
 
@@ -81,6 +82,8 @@ Future<void> initServiceLocator() async {
       remoteDataSource: sl(),
       localDataSource: sl(),
       apiConsumer: sl(),
+      wirdLocalDataSource: sl(),
+      offlineSyncService: sl(),
     ),
   );
   sl.registerLazySingleton<AuthRemoteDataSource>(
@@ -108,7 +111,11 @@ Future<void> initServiceLocator() async {
   sl.registerLazySingleton(() => SetActiveKhatmahUseCase(sl()));
   sl.registerLazySingleton(() => DeleteKhatmahUseCase(sl()));
   sl.registerLazySingleton<KhatmahRepository>(
-    () => KhatmahRepositoryImpl(remoteDataSource: sl(), localDataSource: sl()),
+    () => KhatmahRepositoryImpl(
+      remoteDataSource: sl(),
+      localDataSource: sl(),
+      offlineSyncService: sl(),
+    ),
   );
   sl.registerLazySingleton<KhatmahRemoteDataSource>(
     () => KhatmahRemoteDataSourceImpl(apiConsumer: sl()),
@@ -164,7 +171,11 @@ Future<void> initServiceLocator() async {
   sl.registerLazySingleton(() => SetPendingPledgeUseCase(sl()));
   sl.registerLazySingleton(() => DeleteWirdUseCase(sl()));
   sl.registerLazySingleton<WirdRepository>(
-    () => WirdRepositoryImpl(remoteDataSource: sl(), localDataSource: sl()),
+    () => WirdRepositoryImpl(
+      remoteDataSource: sl(),
+      localDataSource: sl(),
+      offlineSyncService: sl(),
+    ),
   );
   sl.registerLazySingleton<WirdRemoteDataSource>(
     () => WirdRemoteDataSourceImpl(apiConsumer: sl()),
@@ -242,11 +253,26 @@ Future<void> initServiceLocator() async {
 
   //! Core
   final apiConsumer = DioConsumer(client: dio);
+  apiConsumer.onTokenRefreshed = (newToken) async {
+    try {
+      final authLocal = sl<AuthLocalDataSource>();
+      final user = await authLocal.getCachedUser();
+      if (user != null) {
+        await authLocal.cacheUser(user.copyWith(token: newToken));
+      }
+    } catch (_) {}
+  };
   final savedToken = sharedPreferences.getString('AUTH_TOKEN');
   if (savedToken != null && savedToken.isNotEmpty) {
     apiConsumer.setToken(savedToken);
   }
   sl.registerLazySingleton<ApiConsumer>(() => apiConsumer);
+  sl.registerLazySingleton(
+    () => OfflineSyncService(
+      apiConsumer: sl(),
+      sharedPreferences: sl(),
+    ),
+  );
   sl.registerFactory(() => ThemeCubit(sharedPreferences: sl()));
   sl.registerFactory(() => LocaleCubit(sharedPreferences: sl()));
 }

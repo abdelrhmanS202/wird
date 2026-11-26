@@ -243,6 +243,41 @@ class QuranSpeechService {
     } catch (_) {}
   }
 
+  /// Resets the speech recognition engine so recognized words restart from empty
+  Future<void> resetInputBuffer() async {
+    if (!_userWantsListening || _activeResultCallback == null || _isStartingOrStopping) return;
+    _isStartingOrStopping = true;
+    try {
+      if (_speech.isListening) {
+        await _speech.stop();
+        await Future.delayed(const Duration(milliseconds: 60));
+      }
+      if (_userWantsListening && _activeResultCallback != null) {
+        await _speech.listen(
+          onResult: (result) {
+            if (_userWantsListening && _activeResultCallback != null) {
+              _activeResultCallback!(result.recognizedWords);
+            }
+          },
+          listenOptions: SpeechListenOptions(
+            listenMode: ListenMode.dictation,
+            cancelOnError: false,
+            partialResults: true,
+            pauseFor: const Duration(seconds: 8),
+            listenFor: const Duration(minutes: 15),
+            localeId: _currentLocaleId,
+          ),
+        );
+        _isListening = true;
+        isListeningNotifier.value = true;
+      }
+    } catch (e) {
+      debugPrint('Reset input buffer notice: $e');
+    } finally {
+      _isStartingOrStopping = false;
+    }
+  }
+
   // -------------------------------------------------------------
   // Arabic Quranic Normalization & Fuzzy Word Alignment Engine
   // -------------------------------------------------------------
@@ -321,6 +356,41 @@ class QuranSpeechService {
     return text;
   }
 
+  /// Authentic pronunciations of Quranic Disjointed Letters (الحروف المقطعة)
+  static const Map<String, String> muqattaatPronunciations = {
+    'الم': 'الف لام ميم',
+    'المص': 'الف لام ميم صاد',
+    'الر': 'الف لام را',
+    'المر': 'الف لام ميم را',
+    'كهيعص': 'كاف ها يا عين صاد',
+    'طه': 'طا ها',
+    'طسم': 'طا سين ميم',
+    'طس': 'طا سين',
+    'يس': 'يا سين',
+    'ص': 'صاد',
+    'حم': 'حا ميم',
+    'عسق': 'عين سين قاف',
+    'ق': 'قاف',
+    'ن': 'نون',
+  };
+
+  /// Extracts the target words for Quranic recitation, expanding Muqatta'at (Disjointed letters)
+  /// to their authentic spoken names (e.g. "الم" -> "الف لام ميم") so voice recognition matches word-by-word.
+  static List<String> getRecitationTargetWords(String ayahText) {
+    final norm = normalizeArabic(ayahText);
+    final words = norm.split(' ').where((w) => w.isNotEmpty).toList();
+    final List<String> result = [];
+    for (final w in words) {
+      if (muqattaatPronunciations.containsKey(w)) {
+        final expanded = muqattaatPronunciations[w]!.split(' ');
+        result.addAll(expanded);
+      } else {
+        result.add(w);
+      }
+    }
+    return result;
+  }
+
   /// Calculates Levenshtein edit distance between two strings
   static int levenshtein(String s1, String s2) {
     if (s1 == s2) return 0;
@@ -378,7 +448,7 @@ class QuranSpeechService {
     return normSpoken == normTarget;
   }
 
-  /// Cleans optional opening recitations (Isti'adhah or Basmalah) when beginning a Surah
+  /// Cleans optional opening recitations (Isti'adhah or Basmalah) when beginning a Surah or Ayah
   static List<String> cleanRecitationPrefixes(
     List<String> words, {
     required int surahNumber,
@@ -386,27 +456,47 @@ class QuranSpeechService {
   }) {
     List<String> result = List<String>.from(words);
 
-    // 1. Strip Isti'adhah: "أعوذ بالله من الشيطان الرجيم" (5 words)
-    if (result.length >= 5) {
-      final w0 = normalizeArabic(result[0]);
-      final w1 = normalizeArabic(result[1]);
-      final w2 = normalizeArabic(result[2]);
-      final w3 = normalizeArabic(result[3]);
-      final w4 = normalizeArabic(result[4]);
-      if (w0 == 'اعوذ' && w1 == 'بالله' && w2 == 'من' && w3 == 'الشيطان' && w4 == 'الرجيم') {
-        result = result.sublist(5);
+    // 1. Strip Isti'adhah: "أعوذ بالله من الشيطان الرجيم" (or prefix thereof)
+    const istiadhah = ['اعوذ', 'بالله', 'من', 'الشيطان', 'الرجيم'];
+    int matchedIstiadhah = 0;
+    while (matchedIstiadhah < result.length && matchedIstiadhah < istiadhah.length) {
+      if (normalizeArabic(result[matchedIstiadhah]) == istiadhah[matchedIstiadhah]) {
+        matchedIstiadhah++;
+      } else {
+        break;
+      }
+    }
+    if (matchedIstiadhah > 0) {
+      result = result.sublist(matchedIstiadhah);
+    }
+
+    // 2. Strip Basmalah: "بسم الله الرحمن الرحيم" (or prefix thereof)
+    // Only strip if this is NOT Al-Fatiha Ayah 1 (where Basmalah IS Ayah 1)
+    if (!(surahNumber == 1 && ayahNumberInSurah == 1)) {
+      const basmalah = ['بسم', 'الله', 'الرحمن', 'الرحيم'];
+      int matchedBasmalah = 0;
+      while (matchedBasmalah < result.length && matchedBasmalah < basmalah.length) {
+        if (normalizeArabic(result[matchedBasmalah]) == basmalah[matchedBasmalah]) {
+          matchedBasmalah++;
+        } else {
+          break;
+        }
+      }
+      if (matchedBasmalah > 0) {
+        result = result.sublist(matchedBasmalah);
       }
     }
 
-    // 2. Strip Basmalah: "بسم الله الرحمن الرحيم" (4 words)
-    // Only strip if this is Ayah 1 of a Surah that isn't Al-Fatiha (where Basmalah is Ayah 1)
-    if (surahNumber != 1 && ayahNumberInSurah == 1 && result.length >= 4) {
-      final w0 = normalizeArabic(result[0]);
-      final w1 = normalizeArabic(result[1]);
-      final w2 = normalizeArabic(result[2]);
-      final w3 = normalizeArabic(result[3]);
-      if (w0 == 'بسم' && w1 == 'الله' && w2 == 'الرحمن' && w3 == 'الرحيم') {
-        result = result.sublist(4);
+    // 3. Strip optional Surah naming (e.g. "سورة الفاتحة", "سورة البقرة")
+    if (result.isNotEmpty && normalizeArabic(result.first) == 'سورة' && result.length >= 2) {
+      result = result.sublist(2);
+    }
+
+    // 4. Strip optional Ayah index announcement (e.g. "آية 1", "الآية الأولى")
+    if (result.isNotEmpty) {
+      final firstNorm = normalizeArabic(result.first);
+      if ((firstNorm == 'اية' || firstNorm == 'الاية') && result.length >= 2) {
+        result = result.sublist(2);
       }
     }
 
@@ -464,6 +554,29 @@ class QuranSpeechService {
             matched++;
             t++;
             k++;
+          } else if (muqattaatPronunciations.containsKey(targetW)) {
+            // Authentic verbal matching for Muqatta'at letters (e.g. target "الم" vs spoken ["الف", "لام", "ميم"])
+            final letters = muqattaatPronunciations[targetW]!.split(' ');
+            int lIdx = 0;
+            while (lIdx < letters.length && (k + lIdx) < spokenWords.length) {
+              if (isWordMatch(spokenWords[k + lIdx], letters[lIdx])) {
+                lIdx++;
+              } else {
+                break;
+              }
+            }
+            if (lIdx == letters.length) {
+              matched++;
+              t++;
+              k += letters.length;
+            } else if (lIdx > 0 && (k + lIdx) == spokenWords.length) {
+              // Partial in-flight prefix of the disjointed letters
+              break;
+            } else {
+              firstUnresolvedExp ??= targetW;
+              firstUnresolvedSpk ??= spokenW;
+              break;
+            }
           } else {
             // Mismatch: spokenW does NOT match targetW.
             // In strict Quranic recitation, missing or incorrect words must NOT be skipped.
@@ -514,6 +627,26 @@ class QuranSpeechService {
         isInFlightPrefix: true,
         isComplete: false,
       );
+    }
+
+    if (muqattaatPronunciations.containsKey(normExpected)) {
+      final letters = muqattaatPronunciations[normExpected]!.split(' ');
+      if (spokenWords.length <= letters.length) {
+        bool isSub = true;
+        for (int i = 0; i < spokenWords.length; i++) {
+          if (!isWordMatch(spokenWords[i], letters[i])) {
+            isSub = false;
+            break;
+          }
+        }
+        if (isSub) {
+          return WordAlignmentResult(
+            matchedWordsCount: confirmedCount,
+            isInFlightPrefix: true,
+            isComplete: false,
+          );
+        }
+      }
     }
 
     // C. Mismatch detected

@@ -3,10 +3,15 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/url_helper.dart';
+import '../../../adhkar/presentation/screens/adhkar_screen.dart';
+import '../../../hadith/presentation/screens/hadith_reader_screen.dart';
+import '../../../reading/presentation/screens/book_reading_screen.dart';
+import '../../../sleep/presentation/screens/sleep_wird_screen.dart';
 import '../../../quran/presentation/screens/quran_screen.dart';
 import '../../domain/entities/wird_entity.dart';
 import '../cubit/wird_cubit.dart';
 import '../screens/all_wirds_screen.dart';
+import 'add_wird_sheet.dart';
 import 'physical_mushaf_dialog.dart';
 
 class WirdOptionsSheet extends StatelessWidget {
@@ -65,14 +70,12 @@ class WirdOptionsSheet extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
+                  color: _getTypeColor(wird.type).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Icon(
-                  wird.type == 'quran'
-                      ? Icons.menu_book_rounded
-                      : (wird.type == 'youtube' ? Icons.play_circle_fill_rounded : Icons.check_circle_rounded),
-                  color: wird.type == 'youtube' ? const Color(0xFFE53935) : AppColors.primary,
+                  _getTypeIcon(wird.type),
+                  color: _getTypeColor(wird.type),
                   size: 28,
                 ),
               ),
@@ -223,54 +226,268 @@ class WirdOptionsSheet extends StatelessWidget {
                 ],
               ),
             ),
-          ] else if (wird.type == 'sleep') ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius: BorderRadius.circular(20),
+          ] else if (wird.type == 'sleep' ||
+              wird.title.contains('نوم') ||
+              wird.title.contains('السكينة')) ...[
+            // SLEEP & SERENITY WIRD VIEW
+            Text(
+              'اختر وسيلة إنجاز ورد النوم والسكينة:',
+              style: GoogleFonts.rubik(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.bedtime_rounded, color: Color(0xFF3F51B5), size: 26),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'موعد النوم: ${wird.fixedTime ?? '22:00'} • الحظر يبدأ قبلها بـ ${wird.preAlarmMinutes} دقيقة',
-                          style: GoogleFonts.rubik(fontSize: 13, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
+            ),
+            const SizedBox(height: 12),
+
+            // 1. Dedicated Sleep Screen
+            _buildOptionCard(
+              context: context,
+              isDark: isDark,
+              cardBg: cardBg,
+              icon: Icons.nightlight_round,
+              iconColor: const Color(0xFF3F51B5),
+              title: 'دخول وضع السكينة وأذكار النوم 🌙 (أوفلاين)',
+              subtitle: 'أذكار النوم الصحيحة، سُنن قبل النوم، واستماع خاشع لسورة الملك المنجية من عذاب القبر.',
+              badge: 'تفاعلي أوفلاين',
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  SleepWirdScreen.route(linkedWirdId: wird.id),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+
+            // 2. Direct Toggle
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  context.read<WirdCubit>().toggleComplete(wird.id);
+                  Navigator.pop(context);
+                },
+                icon: Icon(
+                  wird.isCompletedToday ? Icons.cancel_outlined : Icons.check_circle_rounded,
+                  size: 20,
+                ),
+                label: Text(
+                  wird.isCompletedToday ? 'إلغاء تحديد ورد النوم لليوم' : 'تأكيد نوم صحي واستيقاظ مبكر بنجاح ✨',
+                  style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: wird.isCompletedToday ? Colors.grey : const Color(0xFF3F51B5),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+          ] else if (wird.type == 'hadith' ||
+              wird.title.contains('حديث') ||
+              wird.title.contains('رياض') ||
+              wird.title.contains('الأربعين') ||
+              wird.title.contains('صحيح') ||
+              wird.title.contains('نبوي')) ...[
+            // HADITH WIRD VIEW
+            Text(
+              'اختر وسيلة قراءة ورد الحديث الشريف:',
+              style: GoogleFonts.rubik(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // 1. Hadith Reader Screen
+            _buildOptionCard(
+              context: context,
+              isDark: isDark,
+              cardBg: cardBg,
+              icon: Icons.format_quote_rounded,
+              iconColor: const Color(0xFF8E24AA),
+              title: 'قراءة أحاديث اليوم المحددة 📜 (أوفلاين)',
+              subtitle: 'مقرر اليوم (${wird.targetUnits} أحاديث من رياض الصالحين) مشكولة مع التخريج وشرح المفردات.',
+              badge: 'أوفلاين مشكول',
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  HadithReaderScreen.route(
+                    linkedWirdId: wird.id,
+                    targetUnits: wird.targetUnits,
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'يحظر التطبيق جميع المشتتات وشبكات الفيديو طوال فترة النوم لضمان الاستيقاظ لصلاة الفجر بنشاط 🤲✨',
-                    style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey, height: 1.4),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+
+            // 2. Direct Toggle
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  context.read<WirdCubit>().toggleComplete(wird.id);
+                  Navigator.pop(context);
+                },
+                icon: Icon(
+                  wird.isCompletedToday ? Icons.cancel_outlined : Icons.check_circle_rounded,
+                  size: 20,
+                ),
+                label: Text(
+                  wird.isCompletedToday ? 'إلغاء تحديد ورد الحديث' : 'تحديد مقرر الحديث كمنجز اليوم بنجاح',
+                  style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: wird.isCompletedToday ? Colors.grey : const Color(0xFF8E24AA),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+          ] else if (wird.type == 'reading' ||
+              wird.title.contains('قراءة') ||
+              wird.title.contains('كتاب') ||
+              wird.title.contains('كتب')) ...[
+            // BOOK READING WIRD VIEW
+            Text(
+              'اختر وسيلة قراءة ومتابعة الكتاب:',
+              style: GoogleFonts.rubik(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // 1. Book Reading Screen
+            _buildOptionCard(
+              context: context,
+              isDark: isDark,
+              cardBg: cardBg,
+              icon: Icons.auto_stories_rounded,
+              iconColor: const Color(0xFF1E88E5),
+              title: 'متابعة قراءة الكتاب وتسجيل الصفحات 📚',
+              subtitle: 'مقرر ${wird.targetUnits} صفحات يومياً، اختيار من أمهات الكتب المقترحة وتدوين الفوائد.',
+              badge: 'مكتبة تفاعلية',
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  BookReadingScreen.route(
+                    linkedWirdId: wird.id,
+                    targetPages: wird.targetUnits,
                   ),
-                  const SizedBox(height: 14),
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      context.read<WirdCubit>().toggleComplete(wird.id);
-                      Navigator.pop(context);
-                    },
-                    icon: Icon(
-                      wird.isCompletedToday ? Icons.cancel_outlined : Icons.check_circle_rounded,
-                      size: 20,
-                    ),
-                    label: Text(
-                      wird.isCompletedToday ? 'إلغاء تحديد ورد النوم لليوم' : 'تأكيد نوم صحي واستيقاظ مبكر بنجاح ✨',
-                      style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: wird.isCompletedToday ? Colors.grey : const Color(0xFF3F51B5),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+
+            // 2. Direct Toggle
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  context.read<WirdCubit>().toggleComplete(wird.id);
+                  Navigator.pop(context);
+                },
+                icon: Icon(
+                  wird.isCompletedToday ? Icons.cancel_outlined : Icons.check_circle_rounded,
+                  size: 20,
+                ),
+                label: Text(
+                  wird.isCompletedToday ? 'إلغاء تحديد ورد القراءة' : 'تحديد قراءة اليوم كمنجزة بنجاح',
+                  style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: wird.isCompletedToday ? Colors.grey : const Color(0xFF1E88E5),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+          ] else if (wird.type == 'adhkar' ||
+              wird.title.contains('أذكار') ||
+              wird.title.contains('اذكار') ||
+              wird.title.contains('الصباح والمساء')) ...[
+            // ADHKAR WIRD VIEW
+            Text(
+              'اختر وسيلة قراءة أو استماع الأذكار:',
+              style: GoogleFonts.rubik(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // 1. Interactive Offline Adhkar Reader
+            _buildOptionCard(
+              context: context,
+              isDark: isDark,
+              cardBg: cardBg,
+              icon: Icons.auto_awesome_rounded,
+              iconColor: AppColors.primary,
+              title: 'قراءة الأذكار تفاعلياً (أوفلاين)',
+              subtitle: 'نصوص الأذكار مشكولة، الفضل والتخريج، سبحة رقمية مع اهتزاز لمسي وتتبع الإنجاز.',
+              badge: 'تفاعلي أوفلاين',
+              onTap: () {
+                Navigator.pop(context);
+                final isMasaa = wird.title.contains('المساء') || wird.title.contains('مساء');
+                Navigator.push(
+                  context,
+                  AdhkarScreen.route(
+                    initialCategory: isMasaa ? 'masaa' : 'sabah',
+                    linkedWirdId: wird.id,
                   ),
-                ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+
+            // 2. YouTube Audio Playlist
+            _buildOptionCard(
+              context: context,
+              isDark: isDark,
+              cardBg: cardBg,
+              icon: Icons.play_circle_fill_rounded,
+              iconColor: const Color(0xFFE53935),
+              title: 'الاستماع لقائمة تشغيل يوتيوب',
+              subtitle: 'استماع صوتي خاشع لأذكار الصباح والمساء بصوت ندي في السيارة أو العمل.',
+              badge: 'يوتيوب 🎧',
+              onTap: () async {
+                Navigator.pop(context);
+                final isMasaa = wird.title.contains('المساء') || wird.title.contains('مساء');
+                final url = isMasaa
+                    ? 'https://www.youtube.com/watch?v=Fp6g0ZJ5qF8'
+                    : 'https://www.youtube.com/watch?v=kYJv-j27Nfs';
+                await UrlHelper.launchMediaUrl(context, url);
+              },
+            ),
+            const SizedBox(height: 14),
+
+            // 3. Direct Completion Toggle Button
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  context.read<WirdCubit>().toggleComplete(wird.id);
+                  Navigator.pop(context);
+                },
+                icon: Icon(
+                  wird.isCompletedToday ? Icons.cancel_outlined : Icons.check_circle_rounded,
+                  size: 20,
+                ),
+                label: Text(
+                  wird.isCompletedToday ? 'إلغاء تحديد الورد لليوم' : 'تحديد الورد كمنجز اليوم بنجاح',
+                  style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: wird.isCompletedToday ? Colors.grey : AppColors.primary,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
               ),
             ),
           ] else ...[
@@ -301,37 +518,160 @@ class WirdOptionsSheet extends StatelessWidget {
 
           const Divider(height: 24),
 
-          // Link to Settings / All Wirds Screen
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AllWirdsScreen()),
-                );
-              },
-              icon: const Icon(Icons.settings_outlined, size: 18),
-              label: Text(
-                'تعديل وتخصيص في إعدادات الأوراد ⚙️',
-                style: GoogleFonts.rubik(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
+          // Direct Actions: Edit Current Wird or View All Wirds
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    AddWirdSheet.show(
+                      context,
+                      existingWird: wird,
+                      initialType: wird.type,
+                      onSave: ({
+                        required String title,
+                        required String type,
+                        required String scheduleType,
+                        String? fixedTime,
+                        String? prayerName,
+                        int offsetMinutes = 0,
+                        int preAlarmMinutes = 10,
+                        int targetUnits = 1,
+                        String unitLabel = 'صفحة',
+                        String frequency = 'daily',
+                        List<int> selectedDays = const [],
+                        String durationPlan = 'lifetime',
+                        String? mediaLink,
+                        int currentPage = 1,
+                      }) {
+                        context.read<WirdCubit>().updateExistingWird(
+                              wirdId: wird.id,
+                              title: title,
+                              type: type,
+                              scheduleType: scheduleType,
+                              fixedTime: fixedTime,
+                              prayerName: prayerName,
+                              offsetMinutes: offsetMinutes,
+                              preAlarmMinutes: preAlarmMinutes,
+                              targetUnits: targetUnits,
+                              unitLabel: unitLabel,
+                              frequency: frequency,
+                              selectedDays: selectedDays,
+                              durationPlan: durationPlan,
+                              mediaLink: mediaLink,
+                              currentPage: currentPage,
+                            );
+                      },
+                    );
+                  },
+                  icon: const Icon(Icons.edit_note_rounded, size: 18),
+                  label: Text(
+                    'تعديل الورد ⚙️',
+                    style: GoogleFonts.rubik(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
                 ),
               ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const AllWirdsScreen()),
+                    );
+                  },
+                  icon: const Icon(Icons.format_list_bulleted_rounded, size: 16),
+                  label: Text(
+                    'كل الأوراد',
+                    style: GoogleFonts.rubik(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: isDark ? Colors.white70 : AppColors.textSecondaryLight,
+                    side: BorderSide(color: Colors.grey.withValues(alpha: 0.3)),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  IconData _getTypeIcon(String type) {
+    switch (type) {
+      case 'quran':
+        return Icons.menu_book_rounded;
+      case 'adhkar':
+        return Icons.auto_awesome_rounded;
+      case 'sleep':
+        return Icons.bedtime_rounded;
+      case 'youtube':
+        return Icons.play_circle_fill_rounded;
+      case 'reading':
+        return Icons.auto_stories_rounded;
+      case 'hadith':
+        return Icons.format_quote_rounded;
+      default:
+        if (wird.title.contains('أذكار') || wird.title.contains('اذكار')) {
+          return Icons.auto_awesome_rounded;
+        }
+        if (wird.title.contains('حديث') || wird.title.contains('رياض')) {
+          return Icons.format_quote_rounded;
+        }
+        if (wird.title.contains('نوم') || wird.title.contains('سكينة')) {
+          return Icons.bedtime_rounded;
+        }
+        if (wird.title.contains('قراءة') || wird.title.contains('كتاب')) {
+          return Icons.auto_stories_rounded;
+        }
+        return Icons.check_circle_rounded;
+    }
+  }
+
+  Color _getTypeColor(String type) {
+    switch (type) {
+      case 'sleep':
+        return const Color(0xFF3F51B5);
+      case 'youtube':
+        return const Color(0xFFE53935);
+      case 'reading':
+        return const Color(0xFF1E88E5);
+      case 'hadith':
+        return const Color(0xFF8E24AA);
+      case 'adhkar':
+        return AppColors.accent;
+      default:
+        if (wird.title.contains('أذكار') || wird.title.contains('اذكار')) {
+          return AppColors.accent;
+        }
+        if (wird.title.contains('حديث') || wird.title.contains('رياض')) {
+          return const Color(0xFF8E24AA);
+        }
+        if (wird.title.contains('نوم') || wird.title.contains('سكينة')) {
+          return const Color(0xFF3F51B5);
+        }
+        if (wird.title.contains('قراءة') || wird.title.contains('كتاب')) {
+          return const Color(0xFF1E88E5);
+        }
+        return AppColors.primary;
+    }
   }
 
   Widget _buildOptionCard({

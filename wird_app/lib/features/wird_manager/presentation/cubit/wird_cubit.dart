@@ -25,14 +25,33 @@ class WirdCubit extends Cubit<WirdState> {
     required this.deleteWirdUseCase,
   }) : super(WirdInitial());
 
+  List<WirdEntity> _deduplicateEntities(List<WirdEntity> list) {
+    final seen = <String>{};
+    final result = <WirdEntity>[];
+    for (final w in list) {
+      if (w.id == 102 || w.title == 'سلسلة نافعة على يوتيوب') continue;
+      final type = w.type.toLowerCase().trim();
+      final title = w.title.toLowerCase().trim();
+      final key = ['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(type)
+          ? type
+          : '$type:$title';
+      if (!seen.contains(key)) {
+        seen.add(key);
+        result.add(w);
+      }
+    }
+    return result;
+  }
+
   Future<void> loadWirds() async {
     emit(WirdLoading());
     final result = await getWirdsUseCase(NoParams());
     result.fold(
       (failure) => emit(WirdError(failure.message)),
       (wirds) {
-        emit(WirdLoaded(wirds));
-        NotificationService.instance.scheduleWirds(wirds);
+        final clean = _deduplicateEntities(wirds);
+        emit(WirdLoaded(clean));
+        NotificationService.instance.scheduleWirds(clean);
       },
     );
   }
@@ -76,7 +95,21 @@ class WirdCubit extends Cubit<WirdState> {
       (createdWird) {
         final currentState = state;
         final currentList = currentState is WirdLoaded ? currentState.wirds : <WirdEntity>[];
-        final updatedList = [createdWird, ...currentList.where((w) => w.id != createdWird.id)];
+        final cleanType = createdWird.type.toLowerCase().trim();
+        final cleanTitle = createdWird.title.toLowerCase().trim();
+        final isCore = ['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(cleanType);
+
+        final updatedList = [
+          createdWird,
+          ...currentList.where((w) {
+            if (w.id == createdWird.id) return false;
+            final wType = w.type.toLowerCase().trim();
+            final wTitle = w.title.toLowerCase().trim();
+            if (isCore && wType == cleanType) return false;
+            if (wTitle == cleanTitle) return false;
+            return true;
+          }),
+        ];
         emit(WirdLoaded(updatedList));
         NotificationService.instance.scheduleWirds(updatedList);
       },
@@ -184,13 +217,17 @@ class WirdCubit extends Cubit<WirdState> {
         }
       }
 
-      final baseId = wirdId.abs();
-      NotificationService.instance.cancel(baseId * 10);
-      NotificationService.instance.cancel(baseId * 10 + 1);
-      NotificationService.instance.cancel(baseId * 10 + 2);
+      NotificationService.instance.cancelWirdAlarms(wirdId);
 
-      // Trigger background sync
-      await toggleWirdCompleteUseCase(wirdId);
+      // Trigger background sync with rollback on failure
+      final toggleResult = await toggleWirdCompleteUseCase(wirdId);
+      toggleResult.fold(
+        (failure) {
+          emit(WirdError(failure.message));
+          loadWirds();
+        },
+        (_) {},
+      );
     }
   }
 
@@ -222,10 +259,7 @@ class WirdCubit extends Cubit<WirdState> {
           }).toList();
           emit(WirdLoaded(updatedList));
 
-          final baseId = wirdId.abs();
-          NotificationService.instance.cancel(baseId * 10);
-          NotificationService.instance.cancel(baseId * 10 + 1);
-          NotificationService.instance.cancel(baseId * 10 + 2);
+          NotificationService.instance.cancelWirdAlarms(wirdId);
         } else {
           loadWirds();
         }
@@ -282,10 +316,7 @@ class WirdCubit extends Cubit<WirdState> {
   }
 
   Future<void> removeWird(int wirdId) async {
-    final baseId = wirdId.abs();
-    NotificationService.instance.cancel(baseId * 10);
-    NotificationService.instance.cancel(baseId * 10 + 1);
-    NotificationService.instance.cancel(baseId * 10 + 2);
+    NotificationService.instance.cancelWirdAlarms(wirdId);
     await deleteWirdUseCase(wirdId);
     final currentState = state;
     if (currentState is WirdLoaded) {
@@ -301,10 +332,7 @@ class WirdCubit extends Cubit<WirdState> {
     final currentState = state;
     if (currentState is WirdLoaded) {
       for (final wird in currentState.wirds) {
-        final baseId = wird.id.abs();
-        NotificationService.instance.cancel(baseId * 10);
-        NotificationService.instance.cancel(baseId * 10 + 1);
-        NotificationService.instance.cancel(baseId * 10 + 2);
+        NotificationService.instance.cancelWirdAlarms(wird.id);
         deleteWirdUseCase(wird.id);
       }
     }

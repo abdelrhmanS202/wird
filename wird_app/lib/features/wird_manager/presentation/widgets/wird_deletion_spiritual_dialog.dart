@@ -36,7 +36,7 @@ class WirdDeletionSpiritualDialog extends StatefulWidget {
 
 class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialog>
     with SingleTickerProviderStateMixin {
-  int _remainingSeconds = 30;
+  int _remainingSeconds = 3;
   Timer? _countdownTimer;
   AudioPlayer? _audioPlayer;
   bool _isPlaying = false;

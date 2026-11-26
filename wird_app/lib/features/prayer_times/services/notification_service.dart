@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -23,14 +24,24 @@ class NotificationService {
 
   Future<void> init() async {
     if (_isInitialized) return;
+    if (kIsWeb) {
+      _isInitialized = true;
+      return;
+    }
 
     tz.initializeTimeZones();
     try {
-      final now = DateTime.now();
-      for (final loc in tz.timeZoneDatabase.locations.values) {
-        if (loc.currentTimeZone.offset == now.timeZoneOffset) {
-          tz.setLocalLocation(loc);
-          break;
+      final prefs = await SharedPreferences.getInstance();
+      final userTz = prefs.getString('USER_TIMEZONE') ?? 'Africa/Cairo';
+      if (tz.timeZoneDatabase.locations.containsKey(userTz)) {
+        tz.setLocalLocation(tz.getLocation(userTz));
+      } else {
+        final now = DateTime.now();
+        for (final loc in tz.timeZoneDatabase.locations.values) {
+          if (loc.currentTimeZone.offset == now.timeZoneOffset) {
+            tz.setLocalLocation(loc);
+            break;
+          }
         }
       }
     } catch (_) {}
@@ -54,7 +65,7 @@ class NotificationService {
       },
     );
 
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       final androidPlugin = _notifications.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
       await androidPlugin?.requestNotificationsPermission();
@@ -259,8 +270,6 @@ class NotificationService {
     final List<Map<String, dynamic>> windows = [];
 
     for (final wird in wirds) {
-      final baseId = wird.id.abs();
-
       if (wird.scheduleType == 'fixed_time' && wird.fixedTime != null && wird.fixedTime!.contains(':')) {
         try {
           final parts = wird.fixedTime!.split(':');
@@ -297,9 +306,7 @@ class NotificationService {
 
           // If completed today, cancel alarms for today
           if (wird.isCompletedToday) {
-            await cancel(baseId * 10);
-            await cancel(baseId * 10 + 1);
-            await cancel(baseId * 10 + 2);
+            await cancelWirdAlarms(wird.id);
             continue;
           }
 
@@ -311,7 +318,7 @@ class NotificationService {
 
           // 1. Exact Alarm at Wird Time (Heads-up alert with high priority and sound)
           await scheduleWirdReminder(
-            id: baseId * 10,
+            id: safeWirdNotificationId(wird.id, 0),
             title: isSleepWird ? 'موعد النوم الصحي والسكينة 🌙' : 'موعد وردك اليومي 🌿',
             body: isSleepWird
                 ? 'حان موعد نومك المبارك.. أُغلقت تطبيقات المشتتات لترتاح وتستيقظ لصلاة الفجر بنشاط 🤲'
@@ -324,7 +331,7 @@ class NotificationService {
             final preTime = target.subtract(Duration(minutes: wird.preAlarmMinutes));
             if (preTime.isAfter(now)) {
               await scheduleWirdReminder(
-                id: baseId * 10 + 1,
+                id: safeWirdNotificationId(wird.id, 1),
                 title: isSleepWird ? 'الاستعداد للنوم وإغلاق المشتتات 🌙' : 'اقترب موعد الورد ⏳',
                 body: isSleepWird
                     ? 'بقي ${wird.preAlarmMinutes} دقيقة على موعد نومك.. أُغلقت السوشيال ميديا لتهيئة نوم هادئ 🌿'
@@ -339,7 +346,7 @@ class NotificationService {
             final overdueTime = target.add(const Duration(minutes: 60));
             if (overdueTime.isAfter(now)) {
               await scheduleWirdReminder(
-                id: baseId * 10 + 2,
+                id: safeWirdNotificationId(wird.id, 2),
                 title: 'تذكير بورد متأخر 🌿',
                 body: 'مرت ساعة على موعد: ${wird.title}.. خذ دقائق لربك وسيرتاح قلبك 🤲',
                 targetTime: overdueTime,
@@ -348,9 +355,7 @@ class NotificationService {
           }
         } catch (_) {}
       } else if (wird.isCompletedToday) {
-        await cancel(baseId * 10);
-        await cancel(baseId * 10 + 1);
-        await cancel(baseId * 10 + 2);
+        await cancelWirdAlarms(wird.id);
       }
     }
 
@@ -385,7 +390,7 @@ class NotificationService {
   Future<void> testAlarmInSeconds({int seconds = 10, String? rawName}) async {
     await init();
 
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       // Cancel any previous flutter_local_notifications test id to avoid sound collision
       try {
         await cancel(99999);
@@ -491,5 +496,18 @@ class NotificationService {
 
   Future<void> cancel(int id) async {
     await _notifications.cancel(id: id);
+  }
+
+  /// Safe 32-bit integer Notification ID generator to prevent integer overflow crashes
+  static int safeWirdNotificationId(int rawId, int slot) {
+    final normalized = (rawId.abs() % 100000000) * 10 + (slot % 10);
+    return 10000 + normalized;
+  }
+
+  /// Cancels all scheduled reminder alarms for a specific wird safely
+  Future<void> cancelWirdAlarms(int rawId) async {
+    await cancel(safeWirdNotificationId(rawId, 0));
+    await cancel(safeWirdNotificationId(rawId, 1));
+    await cancel(safeWirdNotificationId(rawId, 2));
   }
 }

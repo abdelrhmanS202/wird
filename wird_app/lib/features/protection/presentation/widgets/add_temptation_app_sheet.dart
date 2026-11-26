@@ -253,6 +253,12 @@ class _AddTemptationAppSheetState extends State<AddTemptationAppSheet> {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: TextField(
             onChanged: (val) => setState(() => _searchQuery = val),
+            textInputAction: TextInputAction.search,
+            onSubmitted: (val) {
+              if (val.trim().isNotEmpty) {
+                _selectCustomQuery(val.trim());
+              }
+            },
             decoration: InputDecoration(
               hintText: 'ابحث في تطبيقات هاتفك (مثلاً: X، تويتر، متصفح)...',
               hintStyle: GoogleFonts.rubik(fontSize: 12.5, color: Colors.grey),

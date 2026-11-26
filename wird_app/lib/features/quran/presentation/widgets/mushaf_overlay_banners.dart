@@ -20,7 +20,14 @@ class MushafListeningBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (spokenText.isEmpty) return const SizedBox.shrink();
+    final String displayText;
+    if (isRecitationError && recitationErrorMessage != null) {
+      displayText = recitationErrorMessage!;
+    } else if (spokenText.isNotEmpty) {
+      displayText = 'يستمع: "$spokenText"';
+    } else {
+      displayText = 'الميكروفون يستمع.. اتلُ الآن كلمة بكلمة';
+    }
 
     return Center(
       child: Container(
@@ -56,9 +63,7 @@ class MushafListeningBanner extends StatelessWidget {
             UIUtils.hSpace8,
             Flexible(
               child: Text(
-                isRecitationError && recitationErrorMessage != null
-                    ? recitationErrorMessage!
-                    : 'يستمع: "$spokenText"',
+                displayText,
                 style: GoogleFonts.rubik(
                   fontSize: 11.sp,
                   fontWeight: FontWeight.w600,

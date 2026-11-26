@@ -70,59 +70,65 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
 
         const SizedBox(height: 10),
 
-        // CAROUSEL DOTS & TAB PILLS
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(3, (index) {
-            final isSelected = _currentPage == index;
-            return GestureDetector(
-              onTap: () {
-                _pageController.animateToPage(
-                  index,
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeInOut,
-                );
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 250),
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                padding: EdgeInsets.symmetric(
-                  horizontal: isSelected ? 12 : 6,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppColors.primary
-                      : (isDark ? Colors.white12 : Colors.black12),
+        // PREDICTABLE & ACCESSIBLE SEGMENTED INDICATOR
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF13251D) : const Color(0xFFF0EBE1),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? Colors.white10 : const Color(0xFFE2D9C8),
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            children: List.generate(3, (index) {
+              final isSelected = _currentPage == index;
+              return Expanded(
+                child: InkWell(
+                  onTap: () {
+                    _pageController.animateToPage(
+                      index,
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeInOut,
+                    );
+                  },
                   borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (isSelected) ...[
-                      Text(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeInOut,
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    decoration: BoxDecoration(
+                      color: isSelected ? AppColors.primary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: isSelected
+                          ? [
+                              BoxShadow(
+                                color: AppColors.primary.withValues(alpha: 0.25),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Center(
+                      child: Text(
                         _pageTitles[index],
                         style: GoogleFonts.rubik(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                          color: isSelected
+                              ? Colors.white
+                              : (isDark ? Colors.white60 : AppColors.textSecondaryLight),
                         ),
                       ),
-                      const SizedBox(width: 4),
-                    ],
-                    Container(
-                      width: isSelected ? 5 : 6,
-                      height: isSelected ? 5 : 6,
-                      decoration: BoxDecoration(
-                        color: isSelected ? AppColors.accent : Colors.grey,
-                        shape: BoxShape.circle,
-                      ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            );
-          }),
+              );
+            }),
+          ),
         ),
       ],
     );
@@ -409,6 +415,7 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
                           backgroundColor: Colors.white.withValues(alpha: 0.16),
                           foregroundColor: Colors.white,
                           elevation: 0,
+                          side: const BorderSide(color: Colors.white38, width: 1.2),
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),

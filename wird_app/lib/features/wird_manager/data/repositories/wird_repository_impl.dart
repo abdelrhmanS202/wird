@@ -1,5 +1,6 @@
 import 'package:dartz/dartz.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../../core/services/offline_sync_service.dart';
 import '../../domain/entities/wird_entity.dart';
 import '../../domain/repositories/wird_repository.dart';
 import '../datasources/wird_local_data_source.dart';
@@ -9,24 +10,52 @@ import '../models/wird_model.dart';
 class WirdRepositoryImpl implements WirdRepository {
   final WirdRemoteDataSource remoteDataSource;
   final WirdLocalDataSource localDataSource;
+  final OfflineSyncService? offlineSyncService;
 
   WirdRepositoryImpl({
     required this.remoteDataSource,
     required this.localDataSource,
+    this.offlineSyncService,
   });
+
+  List<WirdModel> _deduplicateModels(List<WirdModel> list) {
+    final seen = <String>{};
+    final result = <WirdModel>[];
+    for (final w in list) {
+      if (w.id == 102 || w.title == 'سلسلة نافعة على يوتيوب') continue;
+      final type = w.type.toLowerCase().trim();
+      final title = w.title.toLowerCase().trim();
+      final key = ['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(type)
+          ? type
+          : '$type:$title';
+      if (!seen.contains(key)) {
+        seen.add(key);
+        result.add(w);
+      }
+    }
+    return result;
+  }
 
   @override
   Future<Either<Failure, List<WirdEntity>>> getWirds() async {
-    final localList = await localDataSource.getCachedWirds();
-
-    // Background sync with backend without blocking UI
-    remoteDataSource.getWirds().then((remoteList) async {
-      if (remoteList.isNotEmpty) {
-        await localDataSource.cacheWirds(remoteList);
+    // 1. Sync any pending offline changes if available
+    try {
+      if (offlineSyncService != null && offlineSyncService!.hasPendingSync()) {
+        await offlineSyncService!.syncPendingData();
       }
-    }).catchError((_) {});
+    } catch (_) {}
 
-    return Right(localList);
+    // 2. Fetch fresh truth from remote server
+    try {
+      final remoteList = await remoteDataSource.getWirds();
+      final cleanList = _deduplicateModels(remoteList);
+      await localDataSource.cacheWirds(cleanList);
+      return Right(cleanList);
+    } catch (_) {
+      // 3. Fallback to local cache if network is down or offline
+      final localList = await localDataSource.getCachedWirds();
+      return Right(_deduplicateModels(localList));
+    }
   }
 
   @override
@@ -38,14 +67,27 @@ class WirdRepositoryImpl implements WirdRepository {
 
     // Save locally first for instant response
     final currentCached = await localDataSource.getCachedWirds();
-    await localDataSource.cacheWirds([localWird, ...currentCached]);
+    final updatedList = [
+      localWird,
+      ...currentCached.where((w) => w.id != generatedId && (w.type != localWird.type || !['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(w.type.toLowerCase())))
+    ];
+    await localDataSource.cacheWirds(updatedList);
 
-    // Fire-and-forget background sync to backend
+    // Background sync to backend; if offline, enqueue for batch sync
     remoteDataSource.createWird(mapWithId).then((remoteWird) async {
       final latest = await localDataSource.getCachedWirds();
-      final replaced = latest.map((w) => w.id == generatedId ? remoteWird : w).toList();
+      final replaced = latest.map((w) {
+        if (w.id == generatedId || (w.type == remoteWird.type && ['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(w.type.toLowerCase()))) {
+          return remoteWird;
+        }
+        return w;
+      }).toList();
       await localDataSource.cacheWirds(replaced);
-    }).catchError((_) {});
+    }).catchError((_) {
+      final queuePayload = Map<String, dynamic>.from(mapWithId);
+      queuePayload['client_id'] = generatedId;
+      offlineSyncService?.enqueueCreatedWird(queuePayload);
+    });
 
     return Right(localWird);
   }
@@ -156,7 +198,15 @@ class WirdRepositoryImpl implements WirdRepository {
         'reading_mode': readingMode,
         'notes': notes,
       });
-    } catch (_) {}
+    } catch (_) {
+      offlineSyncService?.enqueueWirdLog(
+        wirdId: wirdId,
+        fromPage: fromPage,
+        toPage: toPage,
+        readingMode: readingMode,
+        notes: notes,
+      );
+    }
 
     // Update local cache
     final current = await localDataSource.getCachedWirds();
@@ -216,7 +266,10 @@ class WirdRepositoryImpl implements WirdRepository {
 
   @override
   Future<Either<Failure, void>> clearAllWirds() async {
-    await localDataSource.cacheWirds([]);
+    try {
+      await remoteDataSource.deleteAllWirds();
+    } catch (_) {}
+    await localDataSource.clearCachedWirds();
     return const Right(null);
   }
 }

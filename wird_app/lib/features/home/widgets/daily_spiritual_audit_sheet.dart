@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/di/injection_container.dart' as di;
+import '../../../../core/network/api_consumer.dart';
+import '../../../../core/services/offline_sync_service.dart';
 import '../../../../core/services/wird_audit_sync_helper.dart';
 import '../../../../core/theme/app_colors.dart';
 
@@ -92,6 +95,29 @@ class _DailySpiritualAuditSheetState extends State<DailySpiritualAuditSheet> {
     if (mounted) {
       setState(() => _isLoading = false);
     }
+
+    // Asynchronously synchronize with Backend
+    try {
+      if (di.sl.isRegistered<ApiConsumer>()) {
+        final api = di.sl<ApiConsumer>();
+        api.get('/audit/today').then((res) async {
+          if (res != null && res is Map && res['data'] != null) {
+            final data = res['data'] as Map<String, dynamic>;
+            for (final q in _questions) {
+              final key = '${q.id}_completed';
+              if (data.containsKey(key) && data[key] != null) {
+                final val = data[key] == true;
+                if (val != _answers[q.id]) {
+                  _answers[q.id] = val;
+                  await prefs.setBool('${_todayDateKey}_${q.id}', val);
+                }
+              }
+            }
+            if (mounted) setState(() {});
+          }
+        }).catchError((_) {});
+      }
+    } catch (_) {}
   }
 
   Future<void> _toggleQuestion(String id) async {
@@ -112,6 +138,30 @@ class _DailySpiritualAuditSheetState extends State<DailySpiritualAuditSheet> {
       }
       if (mounted) setState(() {});
     }
+
+    // Asynchronously synchronize toggle with Backend
+    try {
+      if (di.sl.isRegistered<ApiConsumer>()) {
+        final api = di.sl<ApiConsumer>();
+        api.post('/audit/toggle', body: {
+          'question_id': id,
+          'status': updated,
+        }).catchError((_) {
+          if (di.sl.isRegistered<OfflineSyncService>()) {
+            final now = DateTime.now();
+            final todayStr = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+            di.sl<OfflineSyncService>().enqueueAudit(
+              auditDate: todayStr,
+              prayersCompleted: id == 'prayers' ? updated : null,
+              wirdCompleted: id == 'wird' ? updated : null,
+              dhikrCompleted: id == 'dhikr' ? updated : null,
+              gazeCompleted: id == 'gaze' ? updated : null,
+              witrCompleted: id == 'witr' ? updated : null,
+            );
+          }
+        });
+      }
+    } catch (_) {}
   }
 
   int get _scoreCount => _answers.values.where((v) => v).length;

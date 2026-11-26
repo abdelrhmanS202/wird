@@ -21,7 +21,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await di.initServiceLocator();
   await NotificationService.instance.init();
-  await QuranDataSource.loadQuranData();
+  QuranDataSource.loadQuranData();
   runApp(const WirdApp());
 }
 
@@ -42,19 +42,19 @@ class WirdApp extends StatelessWidget {
           create: (_) => di.sl<AuthCubit>()..checkAuthStatus(),
         ),
         BlocProvider(
-          create: (_) => di.sl<KhatmahCubit>()..loadCurrentKhatmah(),
+          create: (_) => di.sl<KhatmahCubit>(),
         ),
         BlocProvider(
-          create: (_) => di.sl<HifzCubit>()..loadCurrentPlan(),
+          create: (_) => di.sl<HifzCubit>(),
         ),
         BlocProvider(
-          create: (_) => di.sl<WirdCubit>()..loadWirds(),
+          create: (_) => di.sl<WirdCubit>(),
         ),
         BlocProvider(
           create: (_) => di.sl<PrayerTimesCubit>()..loadPrayerTimes(),
         ),
         BlocProvider(
-          create: (_) => di.sl<ProtectionCubit>()..loadProtectionData(),
+          create: (_) => di.sl<ProtectionCubit>(),
         ),
       ],
       child: BlocBuilder<ThemeCubit, ThemeMode>(

@@ -112,7 +112,6 @@ class KhatmahCubit extends Cubit<KhatmahState> {
       currentLoaded = currentState;
     }
 
-    emit(KhatmahLoading());
     final result = await logKhatmahProgressUseCase(
       LogProgressParams(
         fromPage: fromPage,
@@ -126,7 +125,11 @@ class KhatmahCubit extends Cubit<KhatmahState> {
       (updatedKhatmah) async {
         final pagesRead = toPage - fromPage + 1;
         final target = currentLoaded?.khatmah.dailyTargetPages ?? 20;
-        final bonus = pagesRead > target ? pagesRead - target : 0;
+        final previousBonus = currentLoaded?.khatmah.bonusPages ?? 0;
+        final newTotalBonus = updatedKhatmah.bonusPages;
+        final sessionBonus = newTotalBonus > previousBonus 
+            ? (newTotalBonus - previousBonus) 
+            : (pagesRead > target ? pagesRead - target : 0);
 
         // Synchronize with Daily Spiritual Audit
         WirdAuditSyncHelper.markQuranWirdCompletedToday(source: 'khatmah');
@@ -137,8 +140,8 @@ class KhatmahCubit extends Cubit<KhatmahState> {
         emit(KhatmahLoaded(
           khatmah: updatedKhatmah,
           allKhatmahs: allList,
-          justCelebratedBonus: bonus > 0,
-          bonusAmount: bonus,
+          justCelebratedBonus: sessionBonus > 0,
+          bonusAmount: sessionBonus,
         ));
       },
     );

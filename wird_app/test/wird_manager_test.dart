@@ -1,8 +1,83 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wird_app/features/wird_manager/data/datasources/wird_local_data_source.dart';
 import 'package:wird_app/features/wird_manager/data/models/wird_model.dart';
 import 'package:wird_app/features/wird_manager/domain/entities/wird_entity.dart';
+import 'package:wird_app/features/wird_manager/domain/services/wird_schedule_validator.dart';
 
 void main() {
+  group('WirdScheduleValidator Tests', () {
+    test('Warns when morning Athkar scheduled in the afternoon', () {
+      final warning = WirdScheduleValidator.validate(
+        title: 'أذكار الصباح المباركة',
+        type: 'custom',
+        scheduleType: 'fixed_time',
+        selectedHour: 14,
+        selectedMinute: 0,
+        otherWirds: [],
+      );
+      expect(warning, contains('أذكار الصباح'));
+    });
+
+    test('Warns when evening Athkar scheduled before Asr', () {
+      final warning = WirdScheduleValidator.validate(
+        title: 'أذكار المساء وحصن المسلم',
+        type: 'custom',
+        scheduleType: 'fixed_time',
+        selectedHour: 11,
+        selectedMinute: 0,
+        otherWirds: [],
+      );
+      expect(warning, contains('أذكار المساء'));
+    });
+
+    test('Warns on prayer collision within 15 minutes', () {
+      final warning = WirdScheduleValidator.validate(
+        title: 'قراءة تفسير',
+        type: 'reading',
+        scheduleType: 'fixed_time',
+        selectedHour: 11,
+        selectedMinute: 50,
+        otherWirds: [],
+        prayerTimesMap: {
+          'dhuhr': '11:45',
+        },
+      );
+      expect(warning, contains('الظهر'));
+      expect(warning, contains('تعارض مع موعد صلاة'));
+    });
+
+    test('Warns when sleep wird is scheduled before Isha', () {
+      final warning = WirdScheduleValidator.validate(
+        title: 'ورد النوم والسكينة',
+        type: 'sleep',
+        scheduleType: 'fixed_time',
+        selectedHour: 17,
+        selectedMinute: 30,
+        otherWirds: [],
+        prayerTimesMap: {
+          'isha': '18:20',
+        },
+      );
+      expect(warning, contains('لا يمكن جعل ورد النوم قبل صلاة العشاء'));
+    });
+
+    test('Returns null for completely valid schedule', () {
+      final warning = WirdScheduleValidator.validate(
+        title: 'ورد القرآن الكريم',
+        type: 'quran',
+        scheduleType: 'fixed_time',
+        selectedHour: 6,
+        selectedMinute: 30,
+        otherWirds: [],
+        prayerTimesMap: {
+          'fajr': '05:00',
+          'dhuhr': '11:45',
+        },
+      );
+      expect(warning, isNull);
+    });
+  });
   group('WirdEntity & WirdModel Tests', () {
     test('Correctly calculates page ranges when not completed today', () {
       const wird = WirdEntity(
@@ -123,6 +198,57 @@ void main() {
       expect(fromJson.id, 200);
       expect(fromJson.selectedDays, [0, 2, 4]);
       expect(fromJson.mediaLink, 'https://youtube.com/watch?v=example');
+    });
+
+    test('WirdLocalDataSource correctly deduplicates duplicate wirds of same core type or title', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final localDataSource = WirdLocalDataSourceImpl(sharedPreferences: prefs);
+
+      final duplicateList = [
+        const WirdModel(
+          id: 1,
+          title: 'رياض الصالحين',
+          type: 'hadith',
+          targetUnits: 3,
+        ),
+        const WirdModel(
+          id: 2,
+          title: 'رياض الصالحين',
+          type: 'hadith',
+          targetUnits: 5,
+        ),
+        const WirdModel(
+          id: 3,
+          title: 'أذكار الصباح والمساء',
+          type: 'adhkar',
+          targetUnits: 1,
+        ),
+        const WirdModel(
+          id: 4,
+          title: 'أذكار الصباح والمساء',
+          type: 'adhkar',
+          targetUnits: 1,
+        ),
+        const WirdModel(
+          id: 5,
+          title: 'حفظ سورة النور (1-10)',
+          type: 'hifz',
+          targetUnits: 10,
+        ),
+      ];
+
+      await localDataSource.cacheWirds(duplicateList);
+      final cached = await localDataSource.getCachedWirds();
+
+      // Duplicates should be automatically pruned: 1 hadith, 1 adhkar, 1 hifz = 3 items total
+      expect(cached.length, 3);
+      expect(cached.map((w) => w.type).toList(), containsAll(['hadith', 'adhkar', 'hifz']));
+
+      // Clear cache works
+      await localDataSource.clearCachedWirds();
+      final empty = await localDataSource.getCachedWirds();
+      expect(empty.isEmpty, true);
     });
   });
 }

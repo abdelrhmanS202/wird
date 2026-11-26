@@ -36,6 +36,9 @@ class QuranAppearanceSheet extends StatelessWidget {
     required ValueChanged<double> onLineSpacingChanged,
     required ValueChanged<Axis> onScrollDirectionChanged,
   }) {
+    bool currentTajweed = isTajweedEnabled;
+    double currentFontSize = fontSize;
+    double currentLineSpacing = lineSpacing;
     Axis currentDirection = scrollDirection;
 
     showModalBottomSheet(
@@ -45,19 +48,22 @@ class QuranAppearanceSheet extends StatelessWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) {
           return QuranAppearanceSheet(
-            isTajweedEnabled: isTajweedEnabled,
-            fontSize: fontSize,
-            lineSpacing: lineSpacing,
+            isTajweedEnabled: currentTajweed,
+            fontSize: currentFontSize,
+            lineSpacing: currentLineSpacing,
             scrollDirection: currentDirection,
             onTajweedChanged: (val) {
+              currentTajweed = val;
               onTajweedChanged(val);
               setModalState(() {});
             },
             onFontSizeChanged: (val) {
+              currentFontSize = val;
               onFontSizeChanged(val);
               setModalState(() {});
             },
             onLineSpacingChanged: (val) {
+              currentLineSpacing = val;
               onLineSpacingChanged(val);
               setModalState(() {});
             },
@@ -287,7 +293,78 @@ class QuranAppearanceSheet extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+
+          // Live Quran Text Preview Box (معاينة حية فورية للخط والتباعد)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF0D1912) : const Color(0xFFFDF7EC),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: isDark ? 0.35 : 0.18),
+                width: 1.2,
+              ),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.remove_red_eye_rounded, size: 15, color: AppColors.accent),
+                        const SizedBox(width: 6),
+                        Text(
+                          'معاينة حية للمصحف',
+                          style: GoogleFonts.rubik(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      '${fontSize.toInt()} نقطة • ${lineSpacing == 2.2 ? 'متوسط' : (lineSpacing > 2.2 ? 'مريح' : 'مدمج')}',
+                      style: GoogleFonts.rubik(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ\n',
+                        style: GoogleFonts.amiri(
+                          fontSize: (fontSize * 0.95).clamp(16.0, 34.0),
+                          fontWeight: FontWeight.bold,
+                          height: lineSpacing,
+                          color: isDark ? const Color(0xFFE2D6C0) : const Color(0xFF1B3D2F),
+                        ),
+                      ),
+                      TextSpan(
+                        text: 'إِنَّآ أَنزَلْنَٰهُ فِى لَيْلَةِ ٱلْقَدْرِ ۝ وَمَآ أَدْرَىٰكَ مَا لَيْلَةُ ٱلْقَدْرِ ۝',
+                        style: GoogleFonts.amiri(
+                          fontSize: fontSize,
+                          height: lineSpacing,
+                          color: isDark ? AppColors.textPrimaryDark : const Color(0xFF0E2F20),
+                        ),
+                      ),
+                    ],
+                  ),
+                  textAlign: TextAlign.center,
+                  textDirection: TextDirection.rtl,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
 
           // Section: اتجاه التصفح والسكرول (Scroll Direction: Horizontal vs Vertical)
           Container(
@@ -513,10 +590,10 @@ class QuranAppearanceSheet extends StatelessWidget {
                     overlayColor: AppColors.accent.withValues(alpha: 0.2),
                   ),
                   child: Slider(
-                    value: fontSize,
-                    min: 18.0,
-                    max: 34.0,
-                    divisions: 8,
+                    value: fontSize.clamp(16.0, 36.0),
+                    min: 16.0,
+                    max: 36.0,
+                    divisions: 20,
                     onChanged: onFontSizeChanged,
                   ),
                 ),
@@ -563,10 +640,10 @@ class QuranAppearanceSheet extends StatelessWidget {
                     overlayColor: AppColors.accent.withValues(alpha: 0.2),
                   ),
                   child: Slider(
-                    value: lineSpacing,
-                    min: 1.8,
-                    max: 2.8,
-                    divisions: 5,
+                    value: lineSpacing.clamp(1.6, 3.0),
+                    min: 1.6,
+                    max: 3.0,
+                    divisions: 14,
                     onChanged: onLineSpacingChanged,
                   ),
                 ),

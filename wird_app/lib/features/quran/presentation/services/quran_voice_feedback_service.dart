@@ -75,6 +75,12 @@ class QuranVoiceFeedbackService {
     await _playSound('audio/tone_serene.wav');
   }
 
+  /// Plays a gentle success chime and haptic feedback when an Ayah is completed correctly
+  Future<void> playSuccessSound() async {
+    HapticFeedback.lightImpact();
+    await _playSound('audio/tone_ping.wav');
+  }
+
   void dispose() {
     try {
       _player?.dispose();

@@ -112,8 +112,8 @@ class ProtectionRepositoryImpl implements ProtectionRepository {
       await nativeDataSource.stopAppGuard();
     }
 
-    // 3. Sync to VPN
-    if (settings.isWebProtectionEnabled) {
+    // 3. Sync to VPN (Only start if enabled AND there are specific apps to blackhole)
+    if (settings.isWebProtectionEnabled && blackholeApps.isNotEmpty) {
       await nativeDataSource.startVpnService(
         dnsProvider: settings.preferredDnsProvider,
         blockedKeywords: allKeywords.toList(),

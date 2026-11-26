@@ -1,6 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/usecases/usecase.dart';
-import '../../domain/entities/user_entity.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/usecases/auth_usecases.dart';
 import 'auth_state.dart';
@@ -113,9 +112,12 @@ class AuthCubit extends Cubit<AuthState> {
     emit(Unauthenticated());
   }
 
-  void continueAsGuest() {
-    emit(const Authenticated(
-      UserEntity(id: 0, name: 'ضيف كريم', email: 'guest@wird.app'),
-    ));
+  Future<void> continueAsGuest() async {
+    emit(AuthLoading());
+    final result = await authRepository.saveGuestUser();
+    result.fold(
+      (failure) => emit(AuthError(failure.message)),
+      (user) => emit(Authenticated(user)),
+    );
   }
 }

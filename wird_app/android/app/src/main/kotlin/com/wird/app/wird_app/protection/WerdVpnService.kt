@@ -106,6 +106,13 @@ class WerdVpnService : VpnService() {
     private fun startVpn() {
         if (isVpnRunning) return
 
+        // Safety: If there are no specific apps configured for internet blackhole,
+        // do NOT start the VPN as it will drop packets and break device DNS/internet.
+        if (activeBlackholeApps.isEmpty()) {
+            stopVpn()
+            return
+        }
+
         try {
             val notification = buildVpnNotification()
             startForeground(VPN_NOTIFICATION_ID, notification)
@@ -115,45 +122,19 @@ class WerdVpnService : VpnService() {
                 .setMtu(1500)
                 .addAddress("10.200.0.2", 32)
 
-            // Upstream Family DNS Configuration (Zero cost, high speed, adult/malware blocking)
-            when (activeDnsProvider) {
-                "cleanbrowsing_family" -> {
-                    builder.addDnsServer("185.228.168.168")
-                    builder.addDnsServer("185.228.169.168")
-                }
-                "adguard_family" -> {
-                    builder.addDnsServer("94.140.14.15")
-                    builder.addDnsServer("94.140.15.16")
-                }
-                else -> {
-                    // Default: Cloudflare 1.1.1.3 Family Protection
-                    builder.addDnsServer("1.1.1.3")
-                    builder.addDnsServer("1.0.0.3")
-                }
-            }
-
             // Exclude Werd application to avoid network loopbacks
             try {
                 builder.addDisallowedApplication(packageName)
             } catch (e: Exception) {}
 
-            // Handle Per-App Internet Blocking (Blackhole selected apps)
-            if (activeBlackholeApps.isNotEmpty()) {
-                for (pkg in activeBlackholeApps) {
-                    try {
-                        builder.addAllowedApplication(pkg)
-                    } catch (e: Exception) {}
-                }
-                builder.addRoute("0.0.0.0", 0)
-            } else {
-                // Route DoH bypass IPs (Cloudflare standard, Google DNS, Quad9) into tunnel drop
-                // This forces all system DNS resolution through the configured Family DNS (e.g. 1.1.1.3)
-                builder.addRoute("1.1.1.1", 32)
-                builder.addRoute("1.0.0.1", 32)
-                builder.addRoute("8.8.8.8", 32)
-                builder.addRoute("8.8.4.4", 32)
-                builder.addRoute("9.9.9.9", 32)
+            // Handle Per-App Internet Blocking (Blackhole ONLY selected apps)
+            // We do NOT add global DNS servers to avoid breaking Android Private DNS
+            for (pkg in activeBlackholeApps) {
+                try {
+                    builder.addAllowedApplication(pkg)
+                } catch (e: Exception) {}
             }
+            builder.addRoute("0.0.0.0", 0)
 
             vpnInterface = builder.establish()
             if (vpnInterface != null) {
