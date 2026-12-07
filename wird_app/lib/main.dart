@@ -8,6 +8,7 @@ import 'core/localization/locale_cubit.dart';
 import 'core/theme/theme_cubit.dart';
 import 'core/theme/theme_manager.dart';
 import 'features/auth/presentation/cubit/auth_cubit.dart';
+import 'features/auth/presentation/cubit/auth_state.dart';
 import 'features/khatmah/presentation/cubit/khatmah_cubit.dart';
 import 'features/hifz/presentation/cubit/hifz_cubit.dart';
 import 'features/prayer_times/presentation/cubit/prayer_times_cubit.dart';
@@ -16,11 +17,14 @@ import 'features/splash/screens/splash_screen.dart';
 import 'features/quran/data/datasources/quran_data_source.dart';
 import 'features/wird_manager/presentation/cubit/wird_cubit.dart';
 import 'features/protection/presentation/cubit/protection_cubit.dart';
+import 'core/services/wird_widget_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await di.initServiceLocator();
   await NotificationService.instance.init();
+  await WirdWidgetService.initialize();
+  WirdWidgetService.updateWidgetData();
   QuranDataSource.loadQuranData();
   runApp(const WirdApp());
 }
@@ -57,7 +61,12 @@ class WirdApp extends StatelessWidget {
           create: (_) => di.sl<ProtectionCubit>(),
         ),
       ],
-      child: BlocBuilder<ThemeCubit, ThemeMode>(
+      child: BlocListener<AuthCubit, AuthState>(
+        listenWhen: (prev, curr) => curr is Authenticated && prev is! Authenticated,
+        listener: (context, state) {
+          context.read<PrayerTimesCubit>().syncFromBackendAndReload();
+        },
+        child: BlocBuilder<ThemeCubit, ThemeMode>(
         builder: (context, themeMode) {
           return BlocBuilder<LocaleCubit, Locale>(
             builder: (context, locale) {
@@ -98,6 +107,7 @@ class WirdApp extends StatelessWidget {
             },
           );
         },
+        ),
       ),
     );
   }

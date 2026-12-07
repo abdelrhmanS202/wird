@@ -184,7 +184,10 @@ class ProtectionChannelHandler(
                         .apply()
 
                     val nativePrefs = activity.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
-                    nativePrefs.edit().putStringSet("temptation_packages", temptationPkgs).apply()
+                    nativePrefs.edit()
+                        .putStringSet("temptation_packages", temptationPkgs)
+                        .putStringSet("custom_social_packages", pkgs.toSet())
+                        .apply()
 
                     result.success(true)
                 } catch (e: Exception) {

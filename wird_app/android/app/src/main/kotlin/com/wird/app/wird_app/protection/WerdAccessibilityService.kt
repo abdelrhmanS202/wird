@@ -558,7 +558,15 @@ class WerdAccessibilityService : AccessibilityService() {
     }
 
     private fun checkIsPrayerTimeNow(prefs: android.content.SharedPreferences): Pair<Boolean, String?> {
-        val jsonString = prefs.getString("prayer_windows_json", null) ?: return Pair(false, null)
+        var jsonString = prefs.getString("prayer_windows_json", null)
+        if (jsonString.isNullOrEmpty() || jsonString == "[]") {
+            try {
+                val flutterPrefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                jsonString = flutterPrefs.getString("flutter.cached_prayer_windows_json", null)
+            } catch (_: Exception) {}
+        }
+        if (jsonString.isNullOrEmpty() || jsonString == "[]") return Pair(false, null)
+
         val calendar = java.util.Calendar.getInstance()
         val nowMinuteOfDay = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
 
@@ -575,7 +583,16 @@ class WerdAccessibilityService : AccessibilityService() {
                     val startMinute = hour * 60 + minute
                     val endMinute = startMinute + duration
 
-                    if (nowMinuteOfDay in (startMinute - 2)..endMinute) {
+                    val isMatch = if (endMinute >= 1440) {
+                        val wrapEnd = endMinute % 1440
+                        nowMinuteOfDay >= (startMinute - 2) || nowMinuteOfDay <= wrapEnd
+                    } else if (startMinute - 2 < 0) {
+                        nowMinuteOfDay >= (1440 + startMinute - 2) || nowMinuteOfDay <= endMinute
+                    } else {
+                        nowMinuteOfDay in (startMinute - 2)..endMinute
+                    }
+
+                    if (isMatch) {
                         return Pair(true, name)
                     }
                 }
@@ -596,11 +613,14 @@ class WerdAccessibilityService : AccessibilityService() {
                 val isCompleted = obj.optBoolean("isCompletedToday", false)
                 if (isCompleted) continue
 
+                val type = obj.optString("type", "quran")
+                val blockSocialMedia = obj.optBoolean("blockSocialMedia", type == "sleep")
+                if (!blockSocialMedia) continue
+
                 val hour = obj.optInt("hour", -1)
                 val minute = obj.optInt("minute", -1)
                 val duration = obj.optInt("durationMinutes", 45)
                 val title = obj.optString("title", "الورد اليومي")
-                val type = obj.optString("type", "quran")
 
                 if (hour in 0..23 && minute in 0..59) {
                     val startMinute = hour * 60 + minute

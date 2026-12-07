@@ -8,6 +8,8 @@ class HadithItemModel extends Equatable {
   final String text;
   final String takhrij;
   final String explanation;
+  final String? topic;
+  final String? book;
 
   const HadithItemModel({
     required this.id,
@@ -17,6 +19,8 @@ class HadithItemModel extends Equatable {
     required this.text,
     required this.takhrij,
     required this.explanation,
+    this.topic,
+    this.book,
   });
 
   factory HadithItemModel.fromJson(Map<String, dynamic> json) {
@@ -28,9 +32,11 @@ class HadithItemModel extends Equatable {
       text: json['text'] as String? ?? '',
       takhrij: json['takhrij'] as String? ?? '',
       explanation: json['explanation'] as String? ?? '',
+      topic: json['topic'] as String?,
+      book: json['book'] as String?,
     );
   }
 
   @override
-  List<Object?> get props => [id, number, chapter, narrator, text, takhrij, explanation];
+  List<Object?> get props => [id, number, chapter, narrator, text, takhrij, explanation, topic, book];
 }

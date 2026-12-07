@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -75,6 +76,93 @@
                 <action android:name="com.wird.app.ACTION_DISMISS_ALARM" />
             </intent-filter>
         </receiver>
+
+        <!-- Interactive Sleep Wird Reminder & Snooze Receiver -->
+        <receiver
+            android:name=".SleepWirdAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.wird.app.ACTION_SLEEP_NOTIFY" />
+                <action android:name="com.wird.app.ACTION_OPEN_SLEEP_ADHKAR" />
+                <action android:name="com.wird.app.ACTION_CLOSE_PHONE_SLEEP" />
+                <action android:name="com.wird.app.ACTION_SLEEP_IGNORED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Native Prayer Adhan & Pre-Prayer Alarm Receiver -->
+        <receiver
+            android:name=".PrayerAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.wird.app.ACTION_PRAYER_ALARM" />
+                <action android:name="com.wird.app.ACTION_STOP_PRAYER_AUDIO" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Foreground Service for Full Adhan & Pre-Prayer Audio Playback -->
+        <service
+            android:name=".PrayerAudioService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Home Screen App Widget Provider (Prayer & Wirds) -->
+        <receiver
+            android:name=".WirdWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wird_widget_info" />
+        </receiver>
+
+        <!-- Home Screen App Widget Provider (Hijri Calendar & Qibla) -->
+        <receiver
+            android:name=".HijriQiblaWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hijri_qibla_widget_info" />
+        </receiver>
+
+        <!-- Home Screen App Widget Provider (Smart Sebha & Dhikr Dial) -->
+        <receiver
+            android:name=".SebhaWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sebha_widget_info" />
+        </receiver>
+
+        <!-- RemoteViewsService for Scrollable Wirds List -->
+        <service
+            android:name=".WirdListRemoteViewsService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
+
+        <!-- HomeWidget Background Action Receiver for Interactivity -->
+        <receiver
+            android:name="es.antonborri.home_widget.HomeWidgetBackgroundReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="es.antonborri.home_widget.action.BACKGROUND" />
+            </intent-filter>
+        </receiver>
+
 
         <!-- Social Media Guard & Mindful Reminders Service -->
         <service

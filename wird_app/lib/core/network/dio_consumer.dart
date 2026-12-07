@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import '../constants/api_endpoints.dart';
 import '../errors/exceptions.dart';
 import 'api_consumer.dart';
@@ -20,10 +21,38 @@ class DioConsumer implements ApiConsumer {
 
     client.interceptors.add(
       InterceptorsWrapper(
+        onRequest: (options, handler) {
+          debugPrint('🌐 ─── [HTTP REQUEST] ──────────────────────────────────────');
+          debugPrint('➡️ Method: ${options.method}');
+          debugPrint('🔗 URL: ${options.uri}');
+          if (options.data != null) {
+            debugPrint('📦 Payload: ${options.data}');
+          }
+          debugPrint('───────────────────────────────────────────────────────────');
+          return handler.next(options);
+        },
+        onResponse: (response, handler) {
+          debugPrint('✅ ─── [HTTP RESPONSE] ─────────────────────────────────────');
+          debugPrint('🔗 URL: ${response.requestOptions.uri}');
+          debugPrint('📊 Status: ${response.statusCode}');
+          debugPrint('📄 Data: ${response.data}');
+          debugPrint('───────────────────────────────────────────────────────────');
+          return handler.next(response);
+        },
         onError: (DioException error, handler) async {
           final statusCode = error.response?.statusCode;
           final requestOptions = error.requestOptions;
           final authHeader = requestOptions.headers['Authorization'];
+
+          debugPrint('❌ ─── [HTTP ERROR] ────────────────────────────────────────');
+          debugPrint('🔗 URL: ${error.requestOptions.uri}');
+          debugPrint('📊 Status: $statusCode');
+          debugPrint('⚠️ Error Type: ${error.type}');
+          if (error.error != null) {
+            debugPrint('🔍 Error Details: ${error.error}');
+          }
+          debugPrint('💬 Response Data: ${error.response?.data}');
+          debugPrint('───────────────────────────────────────────────────────────');
 
           // Auto-refresh token if 401 received on an authenticated non-auth endpoint
           if (statusCode == 401 &&
@@ -165,18 +194,33 @@ class DioConsumer implements ApiConsumer {
         if (responseData is Map<String, dynamic>) {
           if (responseData['message'] != null) {
             message = responseData['message'].toString();
-          } else if (responseData['errors'] != null && responseData['errors'] is Map) {
+          }
+          if (responseData['errors'] != null && responseData['errors'] is Map) {
             final errors = responseData['errors'] as Map;
-            if (errors.isNotEmpty) {
-              final firstField = errors.values.first;
-              if (firstField is List && firstField.isNotEmpty) {
-                message = firstField.first.toString();
+            final errorLines = <String>[];
+            for (final entry in errors.entries) {
+              if (entry.value is List && (entry.value as List).isNotEmpty) {
+                errorLines.add('${entry.key}: ${(entry.value as List).join(", ")}');
               } else {
-                message = firstField.toString();
+                errorLines.add('${entry.key}: ${entry.value}');
+              }
+            }
+            if (errorLines.isNotEmpty) {
+              debugPrint('📋 [تفاصيل أخطاء السيرفر حسب الحقول]:');
+              for (final line in errorLines) {
+                debugPrint('   • $line');
+              }
+              final firstVal = errors.values.first;
+              if (firstVal is List && firstVal.isNotEmpty) {
+                final firstMsg = firstVal.first.toString();
+                if (message.contains('and ') || message.contains('validation') || message == 'حدث خطأ في معالجة الطلب') {
+                  message = firstMsg;
+                }
               }
             }
           }
         }
+        debugPrint('🛑 [ServerException Result]: $message');
         throw ServerException(message);
       default:
         throw const ServerException('حدث خطأ غير متوقع');

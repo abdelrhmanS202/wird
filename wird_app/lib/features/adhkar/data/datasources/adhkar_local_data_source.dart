@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../models/dhikr_model.dart';
+import 'adhkar_embedded_data.dart';
 
 class AdhkarLocalDataSource {
   static final AdhkarLocalDataSource instance = AdhkarLocalDataSource._internal();
@@ -10,10 +12,23 @@ class AdhkarLocalDataSource {
   List<DhikrItem>? _cachedAdhkar;
   Map<String, AdhkarPlaylistInfo>? _cachedPlaylists;
 
-  Future<void> init() async {
-    if (_cachedAdhkar != null) return;
+  Future<void> init({bool forceRefresh = false}) async {
+    if (_cachedAdhkar != null && _cachedAdhkar!.length >= 79 && !forceRefresh) return;
     try {
-      final jsonStr = await rootBundle.loadString('assets/data/adhkar.json');
+      String jsonStr;
+      try {
+        jsonStr = await rootBundle.loadString('assets/data/adhkar.json');
+        final testData = json.decode(jsonStr) as Map<String, dynamic>;
+        final list = testData['adhkar'] as List<dynamic>? ?? [];
+        if (list.length < 79) {
+          debugPrint('⚠️ [AdhkarDataSource] Asset bundle contains only ${list.length} items. Using embedded full dataset (79 items).');
+          jsonStr = kEmbeddedAdhkarJson;
+        }
+      } catch (assetErr) {
+        debugPrint('⚠️ [AdhkarDataSource] rootBundle failed ($assetErr). Using embedded full dataset.');
+        jsonStr = kEmbeddedAdhkarJson;
+      }
+
       final data = json.decode(jsonStr) as Map<String, dynamic>;
 
       final rawList = data['adhkar'] as List<dynamic>? ?? [];
@@ -28,25 +43,59 @@ class AdhkarLocalDataSource {
           AdhkarPlaylistInfo.fromJson(value as Map<String, dynamic>),
         ),
       );
-    } catch (e) {
-      _cachedAdhkar = [];
-      _cachedPlaylists = {};
+
+      debugPrint('✅ [AdhkarDataSource] تم تحميل ${_cachedAdhkar!.length} ذكراً بنجاح في الذاكرة.');
+    } catch (e, stack) {
+      debugPrint('❌ [AdhkarDataSource] خطأ أثناء قراءة الأذكار: $e\n$stack');
+      if (_cachedAdhkar == null) {
+        _cachedAdhkar = [];
+        _cachedPlaylists = {};
+      }
     }
   }
 
-  Future<List<DhikrItem>> getSabahAdhkar() async {
+  Future<List<DhikrItem>> getAdhkarByCategory(String category) async {
     await init();
-    return _cachedAdhkar!
-        .where((d) => d.category == 'sabah' || d.category == 'both')
-        .toList();
+    var list = <DhikrItem>[];
+    if (category == 'sabah') {
+      list = _cachedAdhkar!
+          .where((d) => d.category == 'sabah' || d.category == 'both')
+          .toList();
+    } else if (category == 'masaa') {
+      list = _cachedAdhkar!
+          .where((d) => d.category == 'masaa' || d.category == 'both')
+          .toList();
+    } else {
+      list = _cachedAdhkar!
+          .where((d) => d.category == category)
+          .toList();
+    }
+
+    if (list.isEmpty) {
+      debugPrint('⚠️ [AdhkarDataSource] لم يُعثر على أذكار للقسم: "$category"، جاري إعادة التحميل الإجباري من البيانات المضمنة...');
+      await init(forceRefresh: true);
+      if (category == 'sabah') {
+        list = _cachedAdhkar!
+            .where((d) => d.category == 'sabah' || d.category == 'both')
+            .toList();
+      } else if (category == 'masaa') {
+        list = _cachedAdhkar!
+            .where((d) => d.category == 'masaa' || d.category == 'both')
+            .toList();
+      } else {
+        list = _cachedAdhkar!
+            .where((d) => d.category == category)
+            .toList();
+      }
+    }
+
+    debugPrint('📌 [AdhkarDataSource] القسم المستدعى: "$category" -> عدد الأذكار: ${list.length}');
+    return list;
   }
 
-  Future<List<DhikrItem>> getMasaaAdhkar() async {
-    await init();
-    return _cachedAdhkar!
-        .where((d) => d.category == 'masaa' || d.category == 'both')
-        .toList();
-  }
+  Future<List<DhikrItem>> getSabahAdhkar() async => getAdhkarByCategory('sabah');
+
+  Future<List<DhikrItem>> getMasaaAdhkar() async => getAdhkarByCategory('masaa');
 
   Future<AdhkarPlaylistInfo?> getPlaylist(String category) async {
     await init();

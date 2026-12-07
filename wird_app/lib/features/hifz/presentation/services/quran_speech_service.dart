@@ -523,6 +523,7 @@ class QuranSpeechService {
 
     // Track best alignment across all possible starting positions in spokenWords and targetWords
     int bestMatchedCount = confirmedCount;
+    int bestConsumedEnd = 0;
     bool bestHasUnresolved = false;
     String? bestUnresolvedExpected;
     String? bestUnresolvedSpoken;
@@ -591,6 +592,7 @@ class QuranSpeechService {
           final totalProgress = tStart + matched;
           if (totalProgress > bestMatchedCount || (totalProgress == bestMatchedCount && firstUnresolvedExp == null)) {
             bestMatchedCount = totalProgress;
+            bestConsumedEnd = k;
             bestHasUnresolved = firstUnresolvedExp != null;
             bestUnresolvedExpected = firstUnresolvedExp;
             bestUnresolvedSpoken = firstUnresolvedSpk;
@@ -604,6 +606,7 @@ class QuranSpeechService {
       final isFullyComplete = bestMatchedCount >= targetWords.length && !bestHasUnresolved;
       return WordAlignmentResult(
         matchedWordsCount: bestMatchedCount,
+        consumedSpokenEnd: bestConsumedEnd,
         isComplete: isFullyComplete,
         hasMismatch: bestHasUnresolved,
         expectedWord: bestUnresolvedExpected,
@@ -665,6 +668,7 @@ class QuranSpeechService {
 
 class WordAlignmentResult {
   final int matchedWordsCount;
+  final int consumedSpokenEnd;
   final bool hasMismatch;
   final String? expectedWord;
   final String? spokenWord;
@@ -676,6 +680,7 @@ class WordAlignmentResult {
 
   const WordAlignmentResult({
     required this.matchedWordsCount,
+    this.consumedSpokenEnd = 0,
     this.hasMismatch = false,
     this.expectedWord,
     this.spokenWord,

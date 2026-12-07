@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/asset_constants.dart';
+import '../../../../core/di/injection_container.dart' as di;
+import '../../../../core/services/offline_sync_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../cubit/protection_cubit.dart';
 
@@ -36,6 +38,13 @@ class _SpiritualInterruptionSheetState extends State<SpiritualInterruptionSheet>
   @override
   void initState() {
     super.initState();
+    if (widget.blockedTarget != null && widget.blockedTarget!.trim().isNotEmpty) {
+      di.sl<OfflineSyncService>().enqueueProtectionEvent(
+        eventType: 'blocked_site',
+        target: widget.blockedTarget!.trim(),
+        category: 'research_site',
+      );
+    }
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),

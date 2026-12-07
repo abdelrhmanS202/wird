@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/wird_entity.dart';
 import '../cubit/wird_cubit.dart';
@@ -23,13 +24,13 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
   String _selectedFilter = 'all';
 
   final List<Map<String, dynamic>> _filters = const [
-    {'id': 'all', 'label': 'جميع الأوراد', 'icon': Icons.apps_rounded},
-    {'id': 'quran', 'label': 'القرآن والتلاوة', 'icon': Icons.menu_book_rounded},
-    {'id': 'sleep', 'label': 'ورد النوم', 'icon': Icons.bedtime_rounded},
-    {'id': 'custom', 'label': 'أذكار وتسبيح', 'icon': Icons.favorite_rounded},
-    {'id': 'hadith', 'label': 'الحديث والسنّة', 'icon': Icons.format_quote_rounded},
-    {'id': 'youtube', 'label': 'يوتيوب ودروس', 'icon': Icons.play_circle_fill_rounded},
-    {'id': 'reading', 'label': 'قراءة الكتب', 'icon': Icons.auto_stories_rounded},
+    {'id': 'all', 'labelKey': 'filter_all', 'icon': Icons.apps_rounded},
+    {'id': 'quran', 'labelKey': 'filter_quran', 'icon': Icons.menu_book_rounded},
+    {'id': 'sleep', 'labelKey': 'filter_sleep', 'icon': Icons.bedtime_rounded},
+    {'id': 'custom', 'labelKey': 'filter_adhkar', 'icon': Icons.favorite_rounded},
+    {'id': 'hadith', 'labelKey': 'filter_hadith', 'icon': Icons.format_quote_rounded},
+    {'id': 'youtube', 'labelKey': 'filter_youtube', 'icon': Icons.play_circle_fill_rounded},
+    {'id': 'reading', 'labelKey': 'filter_reading', 'icon': Icons.auto_stories_rounded},
   ];
 
   IconData _getTypeIcon(String type) {
@@ -64,17 +65,17 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
     }
   }
 
-  String _getFrequencyLabel(WirdEntity wird) {
+  String _getFrequencyLabel(BuildContext context, WirdEntity wird) {
     if (wird.frequency == 'daily') {
-      return 'يومياً';
+      return context.tr('freq_daily');
     } else if (wird.frequency == 'every_other_day') {
-      return 'يوم بعد يوم (يوم ويوم)';
+      return context.tr('freq_every_other_day');
     } else if (wird.frequency == 'custom_days') {
-      return 'أيام محددة أسبوعياً (${wird.selectedDays.length} أيام)';
+      return '${context.tr('freq_custom_days')} (${wird.selectedDays.length} ${context.tr('days_unit')})';
     } else if (wird.frequency == 'weekly') {
-      return 'أسبوعياً';
+      return context.tr('freq_weekly');
     }
-    return 'مستمر';
+    return context.tr('freq_continuous');
   }
 
   void _openEditWird(BuildContext context, WirdEntity wird) {
@@ -89,6 +90,8 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
         String? prayerName,
         int offsetMinutes = 0,
         int preAlarmMinutes = 10,
+        String sleepGuardMode = 'auto_block',
+        int sleepSnoozeMinutes = 10,
         int targetUnits = 1,
         String unitLabel = 'صفحة',
         String frequency = 'daily',
@@ -106,6 +109,8 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
           prayerName: prayerName,
           offsetMinutes: offsetMinutes,
           preAlarmMinutes: preAlarmMinutes,
+          sleepGuardMode: sleepGuardMode,
+          sleepSnoozeMinutes: sleepSnoozeMinutes,
           targetUnits: targetUnits,
           unitLabel: unitLabel,
           frequency: frequency,
@@ -116,7 +121,7 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
         );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('تم حفظ وتعديل الورد بنجاح ✨', style: GoogleFonts.rubik()),
+            content: Text(context.tr('wird_saved_success'), style: GoogleFonts.rubik()),
             backgroundColor: AppColors.primary,
             duration: const Duration(seconds: 2),
           ),
@@ -134,17 +139,17 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
           children: [
             const Icon(Icons.warning_amber_rounded, color: AppColors.error),
             const SizedBox(width: 8),
-            Text('مسح جميع الأوراد', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 16)),
+            Text(context.tr('clear_all_wirds'), style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 16)),
           ],
         ),
         content: Text(
-          'هل تريد بالتأكيد مسح كافة الأوراد الحالية وإعادة تعيين القائمة بالكامل في الداتابيز؟',
+          context.tr('clear_all_wirds_confirm'),
           style: GoogleFonts.rubik(fontSize: 14),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('إلغاء', style: GoogleFonts.rubik(color: Colors.grey)),
+            child: Text(context.tr('cancel'), style: GoogleFonts.rubik(color: Colors.grey)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -156,12 +161,12 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
               context.read<WirdCubit>().clearAllWirds();
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text('تم مسح جميع الأوراد من الداتابيز بنجاح', style: GoogleFonts.rubik()),
+                  content: Text(context.tr('all_wirds_cleared'), style: GoogleFonts.rubik()),
                   backgroundColor: AppColors.error,
                 ),
               );
             },
-            child: Text('مسح الكل', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, color: Colors.white)),
+            child: Text(context.tr('clear_all'), style: GoogleFonts.rubik(fontWeight: FontWeight.bold, color: Colors.white)),
           ),
         ],
       ),
@@ -187,19 +192,19 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
       backgroundColor: isDark ? AppColors.scaffoldDark : const Color(0xFFF8F5EE),
       appBar: AppBar(
         title: Text(
-          'قائمة جميع الأوراد والسنن',
+          context.tr('all_wirds_title'),
           style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 18),
         ),
         centerTitle: true,
         actions: [
           IconButton(
             icon: const Icon(Icons.delete_sweep_outlined, color: AppColors.error),
-            tooltip: 'مسح جميع الأوراد (إعادة ضبط الداتابيز)',
+            tooltip: context.tr('clear_all_wirds_tooltip'),
             onPressed: () => _confirmClearAllWirds(context),
           ),
           IconButton(
             icon: const Icon(Icons.add_circle_outline_rounded, color: AppColors.accent),
-            tooltip: 'إضافة ورد جديد',
+            tooltip: context.tr('add_new_wird'),
             onPressed: () {
               AddWirdSheet.show(
                 context,
@@ -212,6 +217,8 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                   String? prayerName,
                   int offsetMinutes = 0,
                   int preAlarmMinutes = 10,
+                  String sleepGuardMode = 'auto_block',
+                  int sleepSnoozeMinutes = 10,
                   int targetUnits = 1,
                   String unitLabel = 'صفحة',
                   String frequency = 'daily',
@@ -228,6 +235,8 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                     prayerName: prayerName,
                     offsetMinutes: offsetMinutes,
                     preAlarmMinutes: preAlarmMinutes,
+                    sleepGuardMode: sleepGuardMode,
+                    sleepSnoozeMinutes: sleepSnoozeMinutes,
                     targetUnits: targetUnits,
                     unitLabel: unitLabel,
                     frequency: frequency,
@@ -261,7 +270,9 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
           // Filter wirds
           final filteredWirds = _selectedFilter == 'all'
               ? allWirds
-              : allWirds.where((w) => w.type == _selectedFilter).toList();
+              : _selectedFilter == 'custom'
+                  ? allWirds.where((w) => w.type == 'custom' || w.type == 'adhkar').toList()
+                  : allWirds.where((w) => w.type == _selectedFilter).toList();
 
           return CustomScrollView(
             physics: const BouncingScrollPhysics(),
@@ -292,11 +303,11 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _buildStatColumn('إجمالي الأوراد', '${allWirds.length}', Icons.format_list_bulleted_rounded),
+                        _buildStatColumn(context.tr('total_wirds'), '${allWirds.length}', Icons.format_list_bulleted_rounded),
                         Container(width: 1, height: 36, color: Colors.white24),
-                        _buildStatColumn('مقررة لليوم', '$dueTodayCount', Icons.today_rounded),
+                        _buildStatColumn(context.tr('due_today_stat'), '$dueTodayCount', Icons.today_rounded),
                         Container(width: 1, height: 36, color: Colors.white24),
-                        _buildStatColumn('أُنجزت اليوم', '$completedTodayCount', Icons.check_circle_rounded),
+                        _buildStatColumn(context.tr('completed_today_stat'), '$completedTodayCount', Icons.check_circle_rounded),
                       ],
                     ),
                   ),
@@ -343,7 +354,7 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                item['label'] as String,
+                                context.tr(item['labelKey'] as String),
                                 style: GoogleFonts.rubik(
                                   fontSize: 12.5,
                                   fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
@@ -370,7 +381,7 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                         Icon(Icons.inventory_2_outlined, size: 54, color: Colors.grey.withValues(alpha: 0.5)),
                         const SizedBox(height: 12),
                         Text(
-                          'لا توجد أوراد مسجلة في هذا القسم',
+                          context.tr('no_wirds_in_section'),
                           style: GoogleFonts.rubik(fontSize: 15, color: Colors.grey),
                         ),
                       ],
@@ -443,10 +454,10 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                                         const SizedBox(height: 3),
                                         Text(
                                           wird.type == 'quran'
-                                              ? 'الحصة المقررة: ${wird.targetUnits} صفحة (الصفحة الحالية: ${wird.currentPage})'
+                                              ? '${context.tr('quran_quota')}: ${wird.targetUnits} ${context.tr('page_unit')} (${context.tr('current_page')}: ${wird.currentPage})'
                                               : (wird.type == 'sleep'
-                                                  ? 'هدف النوم: ${wird.targetUnits} ساعات نوم (يبدأ الحظر قبلها بـ ${wird.preAlarmMinutes} د)'
-                                                  : 'الكمية: ${wird.targetUnits} ${wird.unitLabel}'),
+                                                  ? '${context.tr('sleep_goal')}: ${wird.targetUnits} ${context.tr('sleep_hours_prefix')} ${wird.preAlarmMinutes} ${context.tr('minute_short')})'
+                                                  : '${context.tr('quantity_label')}: ${wird.targetUnits} ${wird.unitLabel}'),
                                           style: GoogleFonts.rubik(
                                             fontSize: 12,
                                             color: isDark ? Colors.white60 : Colors.black54,
@@ -489,8 +500,8 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                                         const SizedBox(width: 4),
                                         Text(
                                           isDueToday
-                                              ? (isCompletedToday ? 'أُنجز اليوم' : 'مقرر اليوم')
-                                              : 'يوم استراحة',
+                                              ? (isCompletedToday ? context.tr('completed_today_badge') : context.tr('due_today_badge'))
+                                              : context.tr('rest_day_badge'),
                                           style: GoogleFonts.rubik(
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.bold,
@@ -513,22 +524,22 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                                 children: [
                                   _buildTag(
                                     icon: Icons.repeat_rounded,
-                                    label: _getFrequencyLabel(wird),
+                                    label: _getFrequencyLabel(context, wird),
                                     isDark: isDark,
                                   ),
                                   _buildTag(
                                     icon: Icons.access_time_rounded,
                                     label: wird.scheduleType == 'prayer_linked'
-                                        ? 'بعد صلاة ${wird.prayerName ?? 'الفجر'}'
-                                        : 'الساعة ${wird.fixedTime ?? '08:00'}',
+                                        ? '${context.tr('after_prayer')} ${wird.prayerName ?? context.tr('fajr')}'
+                                        : '${context.tr('at_time')} ${wird.fixedTime ?? '08:00'}',
                                     isDark: isDark,
                                   ),
                                   if (wird.preAlarmMinutes > 0)
                                     _buildTag(
                                       icon: Icons.notifications_active_outlined,
                                       label: wird.type == 'sleep'
-                                          ? 'قفل المشتتات قبل النوم بـ ${wird.preAlarmMinutes} د'
-                                          : 'منبه مسبق بـ ${wird.preAlarmMinutes} د',
+                                          ? '${context.tr('block_before_sleep')} ${wird.preAlarmMinutes} ${context.tr('minute_short')}'
+                                          : '${context.tr('pre_alarm_short')} ${wird.preAlarmMinutes} ${context.tr('minute_short')}',
                                       isDark: isDark,
                                     ),
                                 ],
@@ -546,7 +557,7 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                                     onPressed: () => _openEditWird(context, wird),
                                     icon: const Icon(Icons.edit_rounded, size: 15),
                                     label: Text(
-                                      'تعديل',
+                                      context.tr('edit'),
                                       style: GoogleFonts.rubik(fontSize: 12, fontWeight: FontWeight.bold),
                                     ),
                                     style: OutlinedButton.styleFrom(
@@ -563,7 +574,7 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                                   IconButton(
                                     onPressed: () => _confirmDeleteWird(context, wird),
                                     icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 18),
-                                    tooltip: 'حذف الورد',
+                                    tooltip: context.tr('delete_wird'),
                                     constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                                     padding: EdgeInsets.zero,
                                     style: IconButton.styleFrom(
@@ -578,7 +589,7 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
                                     onPressed: () => WirdOptionsSheet.show(context, wird: wird),
                                     icon: const Icon(Icons.touch_app_rounded, size: 15, color: Colors.white),
                                     label: Text(
-                                      'خيارات الورد',
+                                      context.tr('wird_options'),
                                       style: GoogleFonts.rubik(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
                                     ),
                                     style: ElevatedButton.styleFrom(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 
 class WirdCelebrationDialog extends StatelessWidget {
@@ -92,8 +93,8 @@ class WirdCelebrationDialog extends StatelessWidget {
             // Title
             Text(
               isExtraReading
-                  ? 'ما شاء الله! قراءة إضافية مباركة'
-                  : 'مبارك إتمام وردك لليوم',
+                  ? context.tr('celeb_extra_title')
+                  : context.tr('celeb_done_title'),
               textAlign: TextAlign.center,
               style: GoogleFonts.rubik(
                 fontSize: 17.5,
@@ -129,13 +130,13 @@ class WirdCelebrationDialog extends StatelessWidget {
                   Row(
                     children: [
                       Text(
-                        isExtraReading ? 'المقروء إضافياً:' : 'المقروء:',
+                        isExtraReading ? context.tr('celeb_read_extra') : context.tr('celeb_read'),
                         style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey),
                       ),
                       const Spacer(),
                       Flexible(
                         child: Text(
-                          'ص $fromPage - $toPage ($pagesRead صفحة)',
+                          '${context.tr('celeb_page_short')} $fromPage - $toPage ($pagesRead ${context.tr('celeb_page_word')})',
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.rubik(fontSize: 12.5, fontWeight: FontWeight.bold),
                         ),
@@ -149,13 +150,13 @@ class WirdCelebrationDialog extends StatelessWidget {
                         const Icon(Icons.stars_rounded, color: Color(0xFFD4AF37), size: 16),
                         const SizedBox(width: 4),
                         Text(
-                          'إنجاز إضافي:',
+                          context.tr('celeb_bonus_label'),
                           style: GoogleFonts.rubik(fontSize: 12, color: const Color(0xFFD4AF37)),
                         ),
                         const Spacer(),
                         Flexible(
                           child: Text(
-                            '+$bonusPages صفحة بونص',
+                            '+$bonusPages ${context.tr('celeb_bonus_pages')}',
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.rubik(
                               fontSize: 12,
@@ -172,7 +173,7 @@ class WirdCelebrationDialog extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'الورد القادم يبدأ من:',
+                          context.tr('celeb_next_starts'),
                           style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -185,7 +186,7 @@ class WirdCelebrationDialog extends StatelessWidget {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          'صفحة $nextStartPage',
+                          '${context.tr('celeb_page_word')} $nextStartPage',
                           style: GoogleFonts.rubik(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -209,7 +210,7 @@ class WirdCelebrationDialog extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        'مسار ختم المصحف الشريف:',
+                        context.tr('celeb_khatmah_path'),
                         style: GoogleFonts.rubik(fontSize: 11.5, fontWeight: FontWeight.w600),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -236,7 +237,7 @@ class WirdCelebrationDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'متبقي $remainingPages صفحة • ستختم القرآن كاملاً بإذن الله في غضون $daysToFinish يوماً',
+                  '${context.tr('celeb_remaining_prefix')} $remainingPages ${context.tr('celeb_remaining_mid')} $daysToFinish ${context.tr('celeb_days_word')}',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey),
                 ),
@@ -255,7 +256,7 @@ class WirdCelebrationDialog extends StatelessWidget {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 ),
                 child: Text(
-                  'الحمد لله، تم الحفظ بنجاح',
+                  context.tr('celeb_save_btn'),
                   style: GoogleFonts.rubik(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
               ),

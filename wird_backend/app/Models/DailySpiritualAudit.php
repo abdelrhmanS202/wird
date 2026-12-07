@@ -17,6 +17,8 @@ class DailySpiritualAudit extends Model
         'prayers_completed',
         'wird_completed',
         'dhikr_completed',
+        'sabah_adhkar_completed',
+        'masaa_adhkar_completed',
         'gaze_completed',
         'witr_completed',
         'wird_completion_source',
@@ -27,6 +29,8 @@ class DailySpiritualAudit extends Model
         'prayers_completed' => 'boolean',
         'wird_completed' => 'boolean',
         'dhikr_completed' => 'boolean',
+        'sabah_adhkar_completed' => 'boolean',
+        'masaa_adhkar_completed' => 'boolean',
         'gaze_completed' => 'boolean',
         'witr_completed' => 'boolean',
     ];

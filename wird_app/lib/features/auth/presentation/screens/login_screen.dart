@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../../../../core/constants/asset_constants.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../home/screens/main_navigation_screen.dart';
 import '../cubit/auth_cubit.dart';
@@ -98,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 22),
                       Text(
-                        'مرحباً بك في وِرد',
+                        context.tr('welcome_wird'),
                         textAlign: TextAlign.center,
                         style: GoogleFonts.rubik(
                           fontSize: 26,
@@ -108,7 +110,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'نظّم أورادك اليومية واجعل القرآن رفيق دربك',
+                        context.tr('login_subtitle'),
                         textAlign: TextAlign.center,
                         style: GoogleFonts.rubik(
                           fontSize: 14,
@@ -122,11 +124,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
                         decoration: InputDecoration(
-                          labelText: 'البريد الإلكتروني',
+                          labelText: context.tr('email'),
                           prefixIcon: const Icon(Icons.email_outlined, color: AppColors.primary),
                           fillColor: fieldBg,
                         ),
-                        validator: (val) => val == null || val.isEmpty ? 'يرجى إدخال البريد الإلكتروني' : null,
+                        validator: (val) => val == null || val.isEmpty ? context.tr('email_required') : null,
                       ),
                       const SizedBox(height: 16),
 
@@ -135,7 +137,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _passwordController,
                         obscureText: _obscurePassword,
                         decoration: InputDecoration(
-                          labelText: 'كلمة المرور',
+                          labelText: context.tr('password'),
                           prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.primary),
                           fillColor: fieldBg,
                           suffixIcon: IconButton(
@@ -146,7 +148,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
                         ),
-                        validator: (val) => val == null || val.length < 6 ? 'كلمة المرور 6 أحرف على الأقل' : null,
+                        validator: (val) => val == null || val.length < 6 ? context.tr('password_min') : null,
                       ),
                       const SizedBox(height: 24),
 
@@ -158,9 +160,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               ? null
                               : () {
                                   if (_formKey.currentState!.validate()) {
+                                    final email = _emailController.text.trim();
+                                    final password = _passwordController.text;
+                                    debugPrint('🔘 [تم النقر على زر تسجيل الدخول] الإيميل: "$email"');
                                     context.read<AuthCubit>().login(
-                                          _emailController.text.trim(),
-                                          _passwordController.text,
+                                          email,
+                                          password,
                                         );
                                   }
                                 },
@@ -180,21 +185,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 )
                               : Text(
-                                  'تسجيل الدخول',
+                                  context.tr('login'),
                                   style: GoogleFonts.rubik(fontSize: 16, fontWeight: FontWeight.bold),
                                 ),
                         ),
                       ),
                       const SizedBox(height: 18),
 
-                      // Divider "أو"
+                      // Divider
                       Row(
                         children: [
                           Expanded(child: Divider(color: Colors.grey.withValues(alpha: 0.25))),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: Text(
-                              'أو عبر',
+                              context.tr('or_via'),
                               style: GoogleFonts.rubik(
                                 color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                                 fontSize: 13,
@@ -210,16 +215,43 @@ class _LoginScreenState extends State<LoginScreen> {
                       InkWell(
                         onTap: isLoading
                             ? null
-                            : () {
-                                GoogleAccountPickerSheet.show(
-                                  context,
-                                  onSelectAccount: (name, email) {
-                                    context.read<AuthCubit>().loginWithGoogle(
-                                          name: name,
-                                          email: email,
-                                        );
-                                  },
-                                );
+                            : () async {
+                                debugPrint('🔘 [تم النقر على زر تسجيل الدخول بحساب Google]');
+                                try {
+                                  final googleSignIn = GoogleSignIn(scopes: ['email']);
+                                  final account = await googleSignIn.signIn();
+                                  if (account != null) {
+                                    debugPrint('✅ [Google SDK] تم اختيار الحساب من الجهاز: ${account.email}');
+                                    final auth = await account.authentication;
+                                    debugPrint('🎫 [Google SDK] رمز idToken: ${auth.idToken != null ? "متوفر" : "غير متوفر"}');
+                                    if (context.mounted) {
+                                      context.read<AuthCubit>().loginWithGoogle(
+                                            name: account.displayName ?? context.tr('google_user'),
+                                            email: account.email,
+                                            idToken: auth.idToken,
+                                          );
+                                    }
+                                    return;
+                                  } else {
+                                    debugPrint('ℹ️ [Google SDK] المستخدم ألغى نافذة تسجيل الدخول.');
+                                    return;
+                                  }
+                                } catch (e) {
+                                  debugPrint('⚠️ [Google SDK] تعذر تشغيل GoogleSignIn SDK ($e)');
+                                  debugPrint('📋 فتح نافذة اختيار الحساب اليدوية...');
+                                }
+                                if (context.mounted) {
+                                  GoogleAccountPickerSheet.show(
+                                    context,
+                                    onSelectAccount: (name, email) {
+                                      debugPrint('📋 [Google Picker] تم اختيار حساب: $email ($name)');
+                                      context.read<AuthCubit>().loginWithGoogle(
+                                            name: name,
+                                            email: email,
+                                          );
+                                    },
+                                  );
+                                }
                               },
                         borderRadius: BorderRadius.circular(16),
                         child: Container(
@@ -248,7 +280,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(width: 12),
                               Text(
-                                'الدخول بواسطة حساب Google',
+                                context.tr('google_login'),
                                 style: GoogleFonts.rubik(
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.bold,
@@ -267,7 +299,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ? null
                             : () => context.read<AuthCubit>().continueAsGuest(),
                         child: Text(
-                          'تخطي والمتابعة كزائر بدون حساب',
+                          context.tr('guest_mode'),
                           style: GoogleFonts.rubik(
                             color: AppColors.accent,
                             fontSize: 14,
@@ -282,7 +314,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            'ليس لديك حساب بعد؟ ',
+                            context.tr('no_account'),
                             style: GoogleFonts.rubik(
                               color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                               fontSize: 14,
@@ -296,7 +328,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               );
                             },
                             child: Text(
-                              'إنشاء حساب جديد',
+                              context.tr('register'),
                               style: GoogleFonts.rubik(
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.bold,

@@ -243,6 +243,7 @@ class AuthController extends Controller
             $user->hifzSessions()->delete();
             $user->spiritualAudits()->delete();
             $user->protectionSetting()?->delete();
+            $user->prayerSetting()?->delete();
             $user->delete();
         });
 

@@ -10,9 +10,14 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/theme_cubit.dart';
 import '../../auth/presentation/cubit/auth_cubit.dart';
 import '../../auth/presentation/cubit/auth_state.dart';
+import '../../prayer_times/data/models/azan_voices_catalog.dart';
 import '../../prayer_times/presentation/cubit/prayer_times_cubit.dart';
 import '../../prayer_times/presentation/cubit/prayer_times_state.dart';
-import '../../prayer_times/presentation/widgets/prayer_settings_sheet.dart';
+import '../../adhkar/presentation/screens/general_dhikr_screen.dart';
+import '../../prayer_times/presentation/screens/prayer_location_screen.dart';
+import '../../prayer_times/presentation/screens/prayer_sounds_screen.dart';
+import '../../prayer_times/presentation/screens/prayer_alerts_status_screen.dart';
+import '../../wird_manager/presentation/screens/wird_reminders_screen.dart';
 import '../../prayer_times/services/notification_service.dart';
 import '../../protection/presentation/screens/app_management_screen.dart';
 import '../../protection/presentation/screens/protection_dashboard_screen.dart';
@@ -103,103 +108,222 @@ class ProfileSettingsView extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 18),
 
-              // 2. LANGUAGE SWITCHER (العربية / English)
-              _buildSectionTitle(tr.translate('language')),
-              const SizedBox(height: 8),
-              BlocBuilder<LocaleCubit, Locale>(
-                builder: (context, locale) {
-                  return Container(
-                    decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
-                    child: Column(
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.language_rounded, color: AppColors.primary),
-                          title: Text(tr.translate('language'), style: GoogleFonts.rubik()),
-                          subtitle: Text(
-                            locale.languageCode == 'ar' ? 'العربية' : 'English',
-                            style: GoogleFonts.rubik(color: AppColors.accent, fontWeight: FontWeight.bold),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _buildLangChip(
-                                context,
-                                code: 'ar',
-                                label: 'عربي',
-                                isSelected: locale.languageCode == 'ar',
-                              ),
-                              const SizedBox(width: 8),
-                              _buildLangChip(
-                                context,
-                                code: 'en',
-                                label: 'EN',
-                                isSelected: locale.languageCode == 'en',
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+              // 1.5 PROMINENT PROTECTION SHIELD HERO CARD (الفتن)
+              InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ProtectionDashboardScreen()),
                   );
                 },
-              ),
-              const SizedBox(height: 22),
-
-              // 3. THEME SELECTION (Default = Device/System Theme)
-              _buildSectionTitle(tr.translate('appearance')),
-              const SizedBox(height: 8),
-              BlocBuilder<ThemeCubit, ThemeMode>(
-                builder: (context, themeMode) {
-                  return Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                borderRadius: BorderRadius.circular(24),
+                child: Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: isDark
+                          ? [const Color(0xFF132B20), const Color(0xFF1D3E2F)]
+                          : [const Color(0xFFE6F4ED), const Color(0xFFD0ECDE)],
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft,
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: isDark ? 0.3 : 0.2),
+                      width: 1.2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: isDark ? 0.2 : 0.08),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: isDark ? 0.25 : 0.15),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.shield_rounded,
+                          color: AppColors.primary,
+                          size: 32,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: _buildThemeSegment(
-                                context,
-                                label: 'الهاتف (System)',
-                                icon: Icons.phone_android_rounded,
-                                isSelected: themeMode == ThemeMode.system,
-                                onTap: () => context.read<ThemeCubit>().setTheme(ThemeMode.system),
-                              ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'الحماية من الفتن',
+                                    style: GoogleFonts.rubik(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF10B981),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'نشط',
+                                    style: GoogleFonts.rubik(
+                                      fontSize: 10,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _buildThemeSegment(
-                                context,
-                                label: 'فاتح',
-                                icon: Icons.light_mode_rounded,
-                                isSelected: themeMode == ThemeMode.light,
-                                onTap: () => context.read<ThemeCubit>().setTheme(ThemeMode.light),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _buildThemeSegment(
-                                context,
-                                label: 'داكن',
-                                icon: Icons.dark_mode_rounded,
-                                isSelected: themeMode == ThemeMode.dark,
-                                onTap: () => context.read<ThemeCubit>().setTheme(ThemeMode.dark),
+                            const SizedBox(height: 4),
+                            Text(
+                              'حظر المواقع والتطبيقات الإباحية، وإحصائيات الاستعاذة',
+                              style: GoogleFonts.rubik(
+                                fontSize: 11.5,
+                                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                               ),
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                  );
-                },
+                      ),
+                      const Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(height: 22),
 
-              // 4. NOTIFICATIONS & SOUNDS
-              _buildSectionTitle(tr.translate('notifications')),
+              // 2. PRAYER TIMES & AZAN (الأذان ومواقيت الصلاة)
+              _buildSectionTitle('الأذان ومواقيت الصلاة', icon: Icons.mosque_rounded),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.location_on_rounded, color: AppColors.primary),
+                      title: Text('الموقع الجغرافي للمواقيت', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: BlocBuilder<PrayerTimesCubit, PrayerTimesState>(
+                        builder: (context, state) {
+                          final service = context.read<PrayerTimesCubit>().service;
+                          return Text(
+                            service.savedFullAddress,
+                            style: GoogleFonts.rubik(fontSize: 12),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          );
+                        },
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const PrayerLocationScreen()),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.volume_up_rounded, color: AppColors.primary),
+                      title: Text('أصوات الأذان والفجر وتنبيه الاستعداد', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: BlocBuilder<PrayerTimesCubit, PrayerTimesState>(
+                        builder: (context, state) {
+                          final service = context.read<PrayerTimesCubit>().service;
+                          final regularName = (service.customAzanPath != null && service.customAzanPath!.isNotEmpty)
+                              ? (service.customAzanName ?? 'صوت مخصص')
+                              : AzanVoicesCatalog.findVoiceById(service.savedAzanVoice).name;
+                          final fajrName = (service.customFajrAzanPath != null && service.customFajrAzanPath!.isNotEmpty)
+                              ? (service.customFajrAzanName ?? 'فجر مخصص')
+                              : AzanVoicesCatalog.findVoiceById(service.savedFajrAzanVoice).name;
+                          return Text(
+                            'العادي: $regularName • الفجر: $fajrName',
+                            style: GoogleFonts.rubik(fontSize: 11.5),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          );
+                        },
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const PrayerSoundsScreen()),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    BlocBuilder<PrayerTimesCubit, PrayerTimesState>(
+                      builder: (context, state) {
+                        bool enableAzan = true;
+                        bool enablePre = true;
+                        if (state is PrayerTimesLoaded) {
+                          enableAzan = state.enableAzan;
+                          enablePre = state.enablePreAlert;
+                        }
+                        return ListTile(
+                          leading: const Icon(Icons.notifications_active_rounded, color: AppColors.accent),
+                          title: Text('حالة تنبيهات الصلاة', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                          subtitle: Text(
+                            'الأذان: ${enableAzan ? "مفعل" : "متوقف"} • التنبيه المسبق (15 د): ${enablePre ? "مفعل" : "متوقف"}',
+                            style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
+                          ),
+                          trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const PrayerAlertsStatusScreen()),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+
+              // 2.5 GENERAL DHIKR REMINDERS (التذكير العام بالله)
+              _buildSectionTitle('التذكير العام بالله (اذكر الله)', icon: Icons.favorite_rounded),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: ListTile(
+                  leading: const Icon(Icons.auto_awesome_rounded, color: AppColors.primary),
+                  title: Text('تذكير دوري بذكر الله', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    'حدد الفترة الزمنية، صيغة الذكر، وساعات الهدوء + رفع صوت مخصص',
+                    style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const GeneralDhikrScreen()),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+
+              // 3. WIRD REMINDERS & FOCUS (تنبيهات الورد والتركيز)
+              _buildSectionTitle('تنبيهات الورد والتركيز', icon: Icons.alarm_rounded),
               const SizedBox(height: 8),
               Container(
                 decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
@@ -230,27 +354,19 @@ class ProfileSettingsView extends StatelessWidget {
                     ),
                     const Divider(height: 1),
                     ListTile(
-                      leading: const Icon(Icons.ring_volume_rounded, color: AppColors.accent),
-                      title: Text('تجربة رنين المنبه (بعد 10 ثوانٍ)', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('اضغط هنا، واقفل الأبليكيشن فوراً لتجربة رنين المنبه في الخلفية', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
-                      trailing: const Icon(Icons.play_arrow_rounded, color: AppColors.accent),
-                      onTap: () async {
-                        await NotificationService.instance.testAlarmInSeconds(seconds: 10);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('تم ضبط المنبه بعد 10 ثوانٍ! اقفل الأبليكيشن الآن أو ضع الهاتف في جيبك'),
-                              backgroundColor: AppColors.primary,
-                              duration: Duration(seconds: 4),
-                            ),
-                          );
-                        }
-                      },
+                      leading: const Icon(Icons.tune_rounded, color: AppColors.primary),
+                      title: Text('إعدادات تنبيهات الأوراد والتركيز', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('حظر السوشيال ميديا وقت الورد، الورد الذكي، ومكتبة الأصوات المرفوعة', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const WirdRemindersScreen()),
+                      ),
                     ),
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.music_note_rounded, color: AppColors.accent),
-                      title: Text('صوت ورنات المنبه وحارس الوقت', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      title: Text('صوت ورنات تنبيه الورد', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
                       subtitle: FutureBuilder<RingtoneItem>(
                         future: RingtoneService.instance.getSelectedRingtone(),
                         builder: (context, snap) {
@@ -265,130 +381,22 @@ class ProfileSettingsView extends StatelessWidget {
                     ),
                     const Divider(height: 1),
                     ListTile(
-                      leading: const Icon(Icons.security_rounded, color: AppColors.primary),
-                      title: Text('صلاحيات الحماية وحارس الوقت', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('التحكم في أذونات الموقع، التنبيهات، وقفل السوشيال ميديا', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
-                      onTap: () => PermissionsOnboardingSheet.showManually(context),
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.notifications_active_rounded, color: AppColors.accent),
-                      title: Text('تجربة رسالة حارس السوشيال ميديا', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('إظهار التنبيه العائم الآن لتجربة شكله وصوته', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      leading: const Icon(Icons.ring_volume_rounded, color: AppColors.accent),
+                      title: Text('تجربة رنين منبه الورد (بعد 10 ثوانٍ)', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('اضغط هنا، واقفل الأبليكيشن فوراً لتجربة رنين المنبه في الخلفية', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
                       trailing: const Icon(Icons.play_arrow_rounded, color: AppColors.accent),
                       onTap: () async {
-                        await PermissionManagerService.instance.testSocialReminderMessage();
+                        await NotificationService.instance.testAlarmInSeconds(seconds: 10);
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('تم إرسال رسالة التنبيه العائمة الآن'),
+                              content: Text('تم ضبط المنبه بعد 10 ثوانٍ! اقفل الأبليكيشن الآن أو ضع الهاتف في جيبك'),
                               backgroundColor: AppColors.primary,
-                              duration: Duration(seconds: 3),
+                              duration: Duration(seconds: 4),
                             ),
                           );
                         }
                       },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
-
-              // 4.6 SMART PROTECTION SYSTEM SECTION
-              _buildSectionTitle('درع الحماية والاستقامة'),
-              const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.shield_rounded, color: AppColors.accent),
-                      title: Text('لوحة درع الحماية والإحصائيات', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('حظر المواقع الإباحية، التطبيقات، وإحصائيات الاستعاذة', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const ProtectionDashboardScreen()),
-                        );
-                      },
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.app_blocking_rounded, color: AppColors.primary),
-                      title: Text('إدارة التطبيقات المحظورة', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('قائمة التطبيقات الممنوعة وتحديد مدة الحظر', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const AppManagementScreen()),
-                        );
-                      },
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.security_rounded, color: AppColors.primary),
-                      title: Text('إعدادات درع الحماية وحظر الفتن الكاملة', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('حظر السوشيال ميديا وقت الصلاة والورد، تطبيقات الفتن، وفلترة DNS', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const ProtectionSettingsScreen()),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
-
-              // 4.5 PRAYER TIMES & AZAN SETTINGS
-              _buildSectionTitle('مواقيت الصلاة والأذان'),
-              const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.location_on_rounded, color: AppColors.primary),
-                      title: Text('الموقع الجغرافي للمواقيت', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: BlocBuilder<PrayerTimesCubit, PrayerTimesState>(
-                        builder: (context, state) {
-                          final service = context.read<PrayerTimesCubit>().service;
-                          return Text(
-                            service.savedFullAddress,
-                            style: GoogleFonts.rubik(fontSize: 12),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          );
-                        },
-                      ),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
-                      onTap: () => PrayerSettingsSheet.show(context),
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.volume_up_rounded, color: AppColors.primary),
-                      title: Text('صوت المؤذن وتنبيه الاستعداد', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: BlocBuilder<PrayerTimesCubit, PrayerTimesState>(
-                        builder: (context, state) {
-                          final service = context.read<PrayerTimesCubit>().service;
-                          String voiceName = 'الحرم المكي الشريف';
-                          if (service.savedAzanVoice == 'refaat') voiceName = 'الشيخ محمد رفعت';
-                          if (service.savedAzanVoice == 'madinah') voiceName = 'المسجد النبوي';
-                          if (service.savedAzanVoice == 'abdulbasit') voiceName = 'الشيخ عبد الباسط';
-                          if (service.savedAzanVoice == 'alafasy') voiceName = 'الشيخ العفاسي';
-                          return Text(
-                            'المؤذن: $voiceName (مع إمكانية الاستماع)',
-                            style: GoogleFonts.rubik(fontSize: 12),
-                          );
-                        },
-                      ),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
-                      onTap: () => PrayerSettingsSheet.show(context),
                     ),
                     const Divider(height: 1),
                     ListTile(
@@ -414,18 +422,7 @@ class ProfileSettingsView extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
-
-              // 5. FOCUS MODE & SOCIAL BLOCKER
-              _buildSectionTitle(tr.translate('focus_mode')),
-              const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
-                child: Column(
-                  children: [
+                    const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.block_rounded, color: AppColors.primary),
                       title: Text(tr.translate('focus_mode'), style: GoogleFonts.rubik()),
@@ -446,19 +443,179 @@ class ProfileSettingsView extends StatelessWidget {
                       title: Text(tr.translate('pre_alarm'), style: GoogleFonts.rubik()),
                       trailing: Text('10 ${tr.translate('minutes')}', style: GoogleFonts.rubik(fontWeight: FontWeight.bold)),
                     ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.chat_bubble_outline_rounded, color: AppColors.accent),
+                      title: Text('تجربة رسالة التذكير العائم', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('إظهار التنبيه العائم الآن لتجربة شكله وصوته', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      trailing: const Icon(Icons.play_arrow_rounded, color: AppColors.accent),
+                      onTap: () async {
+                        await PermissionManagerService.instance.testSocialReminderMessage();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('تم إرسال رسالة التنبيه العائمة الآن'),
+                              backgroundColor: AppColors.primary,
+                              duration: Duration(seconds: 3),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+
+              // 4. TEMPTATION & PORN BLOCKING (الفتن)
+              _buildSectionTitle('الفتن', icon: Icons.shield_rounded, color: AppColors.error),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.shield_rounded, color: AppColors.accent),
+                      title: Text('لوحة الحماية من الفتن والإحصائيات', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('حظر المواقع الإباحية، التطبيقات، وإحصائيات الاستعاذة', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ProtectionDashboardScreen()),
+                        );
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.app_blocking_rounded, color: AppColors.primary),
+                      title: Text('إدارة التطبيقات المحظورة', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('قائمة التطبيقات الممنوعة وتحديد مدة الحظر', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const AppManagementScreen()),
+                        );
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.security_rounded, color: AppColors.primary),
+                      title: Text('إعدادات حظر الفتن الكاملة', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('حظر المحتوى الإباحي، فلترة DNS، وحظر السوشيال ميديا وقت الصلاة والورد', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ProtectionSettingsScreen()),
+                        );
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.admin_panel_settings_rounded, color: AppColors.primary),
+                      title: Text('صلاحيات الحماية وحظر الفتن', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('التحكم في أذونات الوصول، الظهور فوق التطبيقات، والتنبيهات', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
+                      onTap: () => PermissionsOnboardingSheet.showManually(context),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+
+              // 5. APPEARANCE & LANGUAGE (المظهر واللغة)
+              _buildSectionTitle('المظهر واللغة', icon: Icons.palette_outlined),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+                child: Column(
+                  children: [
+                    BlocBuilder<LocaleCubit, Locale>(
+                      builder: (context, locale) {
+                        return ListTile(
+                          leading: const Icon(Icons.language_rounded, color: AppColors.primary),
+                          title: Text(tr.translate('language'), style: GoogleFonts.rubik()),
+                          subtitle: Text(
+                            locale.languageCode == 'ar' ? 'العربية' : 'English',
+                            style: GoogleFonts.rubik(color: AppColors.accent, fontWeight: FontWeight.bold),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildLangChip(
+                                context,
+                                code: 'ar',
+                                label: 'عربي',
+                                isSelected: locale.languageCode == 'ar',
+                              ),
+                              const SizedBox(width: 8),
+                              _buildLangChip(
+                                context,
+                                code: 'en',
+                                label: 'EN',
+                                isSelected: locale.languageCode == 'en',
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    const Divider(height: 1),
+                    BlocBuilder<ThemeCubit, ThemeMode>(
+                      builder: (context, themeMode) {
+                        return Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _buildThemeSegment(
+                                  context,
+                                  label: 'الهاتف (System)',
+                                  icon: Icons.phone_android_rounded,
+                                  isSelected: themeMode == ThemeMode.system,
+                                  onTap: () => context.read<ThemeCubit>().setTheme(ThemeMode.system),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _buildThemeSegment(
+                                  context,
+                                  label: 'فاتح',
+                                  icon: Icons.light_mode_rounded,
+                                  isSelected: themeMode == ThemeMode.light,
+                                  onTap: () => context.read<ThemeCubit>().setTheme(ThemeMode.light),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _buildThemeSegment(
+                                  context,
+                                  label: 'داكن',
+                                  icon: Icons.dark_mode_rounded,
+                                  isSelected: themeMode == ThemeMode.dark,
+                                  onTap: () => context.read<ThemeCubit>().setTheme(ThemeMode.dark),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                   ],
                 ),
               ),
               const SizedBox(height: 22),
 
               // 6. CLOUD SYNC & BACKUP
-              _buildSectionTitle(tr.translate('cloud_sync')),
+              _buildSectionTitle(tr.translate('cloud_sync'), icon: Icons.cloud_sync_outlined),
               const SizedBox(height: 8),
               _SyncButtonSection(cardBg: cardBg),
               const SizedBox(height: 22),
 
               // 7. APP INFO & SUPPORT
-              _buildSectionTitle(tr.translate('app_version')),
+              _buildSectionTitle(tr.translate('app_version'), icon: Icons.info_outline_rounded),
               const SizedBox(height: 8),
               Container(
                 decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
@@ -567,10 +724,19 @@ class ProfileSettingsView extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionTitle(String title) {
-    return Text(
-      title,
-      style: GoogleFonts.rubik(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.primary),
+  Widget _buildSectionTitle(String title, {IconData? icon, Color? color}) {
+    final effectiveColor = color ?? AppColors.primary;
+    return Row(
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 17, color: effectiveColor),
+          const SizedBox(width: 6),
+        ],
+        Text(
+          title,
+          style: GoogleFonts.rubik(fontSize: 14.5, fontWeight: FontWeight.bold, color: effectiveColor),
+        ),
+      ],
     );
   }
 

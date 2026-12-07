@@ -38,9 +38,9 @@ class WirdRepositoryImpl implements WirdRepository {
 
   @override
   Future<Either<Failure, List<WirdEntity>>> getWirds() async {
-    // 1. Sync any pending offline changes if available
+    // 1. Sync any pending offline/widget changes if available
     try {
-      if (offlineSyncService != null && offlineSyncService!.hasPendingSync()) {
+      if (offlineSyncService != null) {
         await offlineSyncService!.syncPendingData();
       }
     } catch (_) {}
@@ -107,6 +107,15 @@ class WirdRepositoryImpl implements WirdRepository {
           prayerName: data['prayer_name'] as String?,
           offsetMinutes: data['offset_minutes'] as int?,
           preAlarmMinutes: data['pre_alarm_minutes'] as int?,
+          sleepGuardMode: data['sleep_guard_mode'] as String?,
+          sleepSnoozeMinutes: data['sleep_snooze_minutes'] as int?,
+          blockSocialMedia: data['block_social_media'] as bool?,
+          blockBeforeMinutes: data['block_before_minutes'] as int?,
+          alertSoundRaw: data['alert_sound_raw'] as String?,
+          alertRingMode: data['alert_ring_mode'] as String?,
+          ringOnSilent: data['ring_on_silent'] as bool?,
+          boostVolume: data['boost_volume'] as bool?,
+          customSoundName: data['custom_sound_name'] as String?,
           targetUnits: data['target_units'] as int?,
           unitLabel: data['unit_label'] as String?,
           frequency: data['frequency'] as String?,
@@ -151,7 +160,7 @@ class WirdRepositoryImpl implements WirdRepository {
       final updated = current.map((w) {
         if (w.id == wirdId) {
           return w.copyWith(
-            lastCompletedDate: result ? todayStr : null,
+            isCompletedToday: result,
             todayCompletedFromPage: result ? w.todayStartPage : null,
             todayCompletedToPage: result ? w.todayEndPage : null,
           );
@@ -167,7 +176,7 @@ class WirdRepositoryImpl implements WirdRepository {
         if (w.id == wirdId) {
           newStatus = !w.isCompletedToday;
           return w.copyWith(
-            lastCompletedDate: newStatus ? todayStr : null,
+            isCompletedToday: newStatus,
             todayCompletedFromPage: newStatus ? w.todayStartPage : null,
             todayCompletedToPage: newStatus ? w.todayEndPage : null,
           );
@@ -175,6 +184,11 @@ class WirdRepositoryImpl implements WirdRepository {
         return w;
       }).toList();
       await localDataSource.cacheWirds(updated);
+      await offlineSyncService?.enqueueWirdToggle(
+        wirdId: wirdId,
+        completed: newStatus,
+        logDate: todayStr,
+      );
       return Right(newStatus);
     }
   }
@@ -187,7 +201,10 @@ class WirdRepositoryImpl implements WirdRepository {
     String readingMode = 'in_app',
     String? notes,
   }) async {
-    final nextPage = (toPage + 1).clamp(1, 604);
+    final current = await localDataSource.getCachedWirds();
+    final isQuran = current.any((w) => w.id == wirdId && w.type == 'quran');
+    final maxPage = isQuran ? 604 : 10000;
+    final nextPage = (toPage + 1).clamp(1, maxPage);
     final now = DateTime.now();
     final todayStr = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
 
@@ -209,7 +226,6 @@ class WirdRepositoryImpl implements WirdRepository {
     }
 
     // Update local cache
-    final current = await localDataSource.getCachedWirds();
     WirdModel? updatedWird;
     final updatedList = current.map((w) {
       if (w.id == wirdId) {

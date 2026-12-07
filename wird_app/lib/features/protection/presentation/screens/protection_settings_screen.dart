@@ -72,10 +72,10 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
               _buildSpiritualHeader(isDark),
               const SizedBox(height: 20),
 
-              // 2. SOCIAL MEDIA & WORSHIP TIME SHIELD (PRAYER & WIRD)
+              // 2. FLOATING SOCIAL REMINDER COOLDOWN (Prayer & Wird blocking moved to their own sections)
               _buildSectionTitle(
-                'حارس السوشيال ميديا وأوقات العبادة (الصلاة والورد)',
-                subtitle: 'إغلاق السوشيال ميديا نهائياً عند دخول وقت الصلاة وموعد الورد المقرر',
+                'التذكير العائم أثناء تصفح السوشيال ميديا',
+                subtitle: 'تذكير هادئ خارج أوقات الصلاة والورد (حظر وقت الصلاة في إعدادات الصلاة، وحظر وقت الورد في إعدادات الأوراد)',
               ),
               const SizedBox(height: 8),
               Container(
@@ -84,121 +84,6 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Prayer Time Social Block Toggle
-                    SwitchListTile(
-                      secondary: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD4AF37).withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.mosque_rounded, color: Color(0xFFB8860B), size: 22),
-                      ),
-                      title: Text(
-                        'حظر السوشيال ميديا وقت الصلاة 🕌',
-                        style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5),
-                      ),
-                      subtitle: Text(
-                        'عند دخول وقت أي صلاة مفروضة، تُحظر السوشيال ميديا فوراً بالكامل حتى تفرغ لصلاتك',
-                        style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey),
-                      ),
-                      value: settings.blockSocialDuringPrayer,
-                      activeThumbColor: AppColors.accent,
-                      onChanged: (val) async {
-                        if (val) {
-                          context.read<ProtectionCubit>().toggleBlockSocialDuringPrayer(true);
-                        } else {
-                          final confirmed = await SpiritualDeactivationChallengeDialog.verify(
-                            context,
-                            featureTitle: 'حظر السوشيال ميديا وقت الصلاة',
-                          );
-                          if (confirmed && context.mounted) {
-                            context.read<ProtectionCubit>().toggleBlockSocialDuringPrayer(false);
-                          }
-                        }
-                      },
-                    ),
-
-                    if (settings.blockSocialDuringPrayer) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'مدة الحظر بعد الأذان:',
-                              style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey),
-                            ),
-                            InkWell(
-                              onTap: () => _showPrayerDurationPicker(context, settings.prayerBlockDurationMinutes),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primary.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '${settings.prayerBlockDurationMinutes} دقيقة',
-                                      style: GoogleFonts.rubik(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                        color: AppColors.primary,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    const Icon(Icons.arrow_drop_down_rounded, size: 18, color: AppColors.primary),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-
-                    const Divider(height: 1),
-
-                    // Wird Time Social Block Toggle
-                    SwitchListTile(
-                      secondary: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE53935).withValues(alpha: 0.12),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.menu_book_rounded, color: Color(0xFFE53935), size: 22),
-                      ),
-                      title: Text(
-                        'حظر السوشيال ميديا وقت الورد 📖',
-                        style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5),
-                      ),
-                      subtitle: Text(
-                        'أي ورد مجدول له وقت محدد، تُحظر السوشيال ميديا بالكامل في موعده حتى تؤدي وردك لربك',
-                        style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey),
-                      ),
-                      value: settings.blockSocialDuringWird,
-                      activeThumbColor: AppColors.accent,
-                      onChanged: (val) async {
-                        if (val) {
-                          context.read<ProtectionCubit>().toggleBlockSocialDuringWird(true);
-                        } else {
-                          final confirmed = await SpiritualDeactivationChallengeDialog.verify(
-                            context,
-                            featureTitle: 'حظر السوشيال ميديا وقت الورد',
-                          );
-                          if (confirmed && context.mounted) {
-                            context.read<ProtectionCubit>().toggleBlockSocialDuringWird(false);
-                          }
-                        }
-                      },
-                    ),
-
-                    const Divider(height: 1),
 
                     // Reminder Cooldown Outside Worship Times
                     Padding(
@@ -1043,38 +928,6 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
           color: isGranted ? AppColors.accent : Colors.red,
         ),
       ),
-    );
-  }
-
-  void _showPrayerDurationPicker(BuildContext context, int currentDuration) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('مدة حظر السوشيال ميديا بعد الأذان', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 16)),
-              const SizedBox(height: 6),
-              Text('تبدأ من لحظة الأذان وتستمر حتى تؤدي الصلاة المكتوبة بقلب حاضر', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
-              const SizedBox(height: 16),
-              ...[15, 30, 45, 60].map((mins) {
-                final isSelected = mins == currentDuration;
-                return ListTile(
-                  title: Text('$mins دقيقة ${mins == 30 ? '(الافتراضي الموصى به)' : ''}', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                  trailing: isSelected ? const Icon(Icons.check, color: AppColors.accent) : null,
-                  onTap: () {
-                    context.read<ProtectionCubit>().setPrayerBlockDuration(mins);
-                    Navigator.pop(context);
-                  },
-                );
-              }),
-            ],
-          ),
-        );
-      },
     );
   }
 

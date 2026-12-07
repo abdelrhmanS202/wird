@@ -3,6 +3,11 @@ import '../entities/wird_entity.dart';
 class WirdScheduleValidator {
   static int toMinutes(int hour, int minute) => hour * 60 + minute;
 
+  static int circularMinuteDiff(int m1, int m2) {
+    final diff = (m1 - m2).abs();
+    return diff < (1440 - diff) ? diff : (1440 - diff);
+  }
+
   static int strToMinutes(String timeStr) {
     final parts = timeStr.split(':');
     return (int.tryParse(parts[0]) ?? 0) * 60 + (int.tryParse(parts[1]) ?? 0);
@@ -59,7 +64,7 @@ class WirdScheduleValidator {
           final timeStr = prayerTimesMap[entry.key];
           if (timeStr != null) {
             final pMin = strToMinutes(timeStr);
-            if ((selectedMinutes - pMin).abs() < 15) {
+            if (circularMinuteDiff(selectedMinutes, pMin) < 15) {
               final suggestedMin = (pMin + 15) % 1440;
               final sH = (suggestedMin ~/ 60).toString().padLeft(2, '0');
               final sM = (suggestedMin % 60).toString().padLeft(2, '0');
@@ -103,7 +108,7 @@ class WirdScheduleValidator {
       for (final other in otherWirds) {
         if (other.scheduleType == 'fixed_time' && other.fixedTime != null) {
           final otherMin = strToMinutes(other.fixedTime!);
-          if ((selectedMinutes - otherMin).abs() < 15) {
+          if (circularMinuteDiff(selectedMinutes, otherMin) < 15) {
             return 'يوجد تعارض في الموعد مع ورد «${other.title}» المجدول في تمام الساعة ${other.fixedTime} ⏰\nيرجى ترك فارق زمني 15 دقيقة على الأقل بين الأوراد لتتمكن من إتمامها.';
           }
         }

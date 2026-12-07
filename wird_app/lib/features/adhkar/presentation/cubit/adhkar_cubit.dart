@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,12 +19,12 @@ class AdhkarCubit extends Cubit<AdhkarState> {
   }
 
   Future<void> loadCategory(String category) async {
+    debugPrint('🚀 [AdhkarCubit] بدء تحميل أذكار: $category');
     emit(AdhkarLoading());
     try {
-      final items = category == 'sabah'
-          ? await _dataSource.getSabahAdhkar()
-          : await _dataSource.getMasaaAdhkar();
+      final items = await _dataSource.getAdhkarByCategory(category);
       final playlist = await _dataSource.getPlaylist(category);
+      debugPrint('🎯 [AdhkarCubit] تم العثور على ${items.length} ذكراً لقسم: $category');
 
       final prefs = await SharedPreferences.getInstance();
       final remaining = <String, int>{};
@@ -39,7 +40,9 @@ class AdhkarCubit extends Cubit<AdhkarState> {
         remainingCounts: remaining,
         playlistInfo: playlist,
       ));
-    } catch (e) {
+      debugPrint('✅ [AdhkarCubit] انبعثت حالة AdhkarLoaded بنجاح لـ $category مع ${items.length} عنصر.');
+    } catch (e, stack) {
+      debugPrint('❌ [AdhkarCubit] خطأ أثناء تحميل $category: $e\n$stack');
       emit(AdhkarError('حدث خطأ أثناء تحميل الأذكار: $e'));
     }
   }

@@ -77,16 +77,6 @@ class SoundCatalog {
       assetPath: 'audio/quran_salawat.mp3',
       durationText: '5 ثوانٍ',
     ),
-    SoundEntry(
-      id: 'alafasy_kahf',
-      title: '﴿ وَاذْكُر رَّبَّكَ إِذَا نَسِيتَ ﴾ 🌿',
-      subtitle: 'تلاوة مباركة من سورة الكهف يوم الجمعة',
-      sheikhName: 'الشيخ مشاري العفاسي',
-      category: SoundCategory.friday,
-      rawName: 'quran_wazkur',
-      assetPath: 'audio/quran_wazkur.mp3',
-      durationText: '6 ثوانٍ',
-    ),
 
     // 2. ورد النوم وسَكَن الليل
     SoundEntry(
@@ -168,12 +158,12 @@ class SoundCatalog {
     SoundEntry(
       id: 'dossari_warning',
       title: 'استعاذة وتحذير رباني خاشع 🛡️',
-      subtitle: 'تلاوة رادعة بصوت الشيخ ياسر الدوسري',
-      sheikhName: 'الشيخ ياسر الدوسري',
+      subtitle: 'تلاوة رادعة بصوت الشيخ مشاري العفاسي',
+      sheikhName: 'الشيخ مشاري العفاسي',
       category: SoundCategory.temptation,
-      rawName: 'quran_wazkur',
-      assetPath: 'audio/quran_wazkur.mp3',
-      durationText: '6 ثوانٍ',
+      rawName: 'quran_tatmain',
+      assetPath: 'audio/quran_tatmain.mp3',
+      durationText: '5 ثوانٍ',
     ),
 
     // 6. نغمات هادئة قصيرة

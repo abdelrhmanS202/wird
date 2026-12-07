@@ -1,8 +1,10 @@
 import 'package:dartz/dartz.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/errors/exceptions.dart';
 import '../../../../core/errors/failures.dart';
 import '../../../../core/network/api_consumer.dart';
 import '../../../../core/services/offline_sync_service.dart';
+import '../../../prayer_times/services/notification_service.dart';
 import '../../../wird_manager/data/datasources/wird_local_data_source.dart';
 import '../../domain/entities/user_entity.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -31,6 +33,21 @@ class AuthRepositoryImpl implements AuthRepository {
     } catch (_) {}
     try {
       await offlineSyncService?.clearAllQueues();
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('wird_custom_configs_json');
+      await prefs.remove('wird_custom_sound_path');
+      await prefs.remove('wird_custom_sound_name');
+      final keysToRemove = prefs.getKeys().where((k) =>
+          k.startsWith('morning_adhkar_done_') ||
+          k.startsWith('evening_adhkar_done_') ||
+          k.startsWith('spiritual_audit_') ||
+          k.startsWith('quran_completed_'));
+      for (final k in keysToRemove.toList()) {
+        await prefs.remove(k);
+      }
+      await NotificationService.instance.scheduleWirds([]);
     } catch (_) {}
   }
 

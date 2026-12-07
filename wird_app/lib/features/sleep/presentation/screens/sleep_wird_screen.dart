@@ -457,15 +457,17 @@ class _SleepWirdScreenState extends State<SleepWirdScreen> {
                           children: [
                             Row(
                               children: [
-                                Text(
-                                  dhikr.title,
-                                  style: GoogleFonts.rubik(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: const Color(0xFFE2C974),
+                                Expanded(
+                                  child: Text(
+                                    dhikr.title,
+                                    style: GoogleFonts.rubik(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: const Color(0xFFE2C974),
+                                    ),
                                   ),
                                 ),
-                                const Spacer(),
+                                const SizedBox(width: 8),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(

@@ -48,6 +48,8 @@ class _SheikhRepetitionSheetState extends State<SheikhRepetitionSheet> {
   int _echoCountdown = 0;
   Timer? _echoTimer;
   StreamSubscription? _playerCompleteSub;
+  StreamSubscription? _playerStateSub;
+  DateTime? _lastCompletionTime;
 
   final Stopwatch _sessionStopwatch = Stopwatch();
 
@@ -103,8 +105,24 @@ class _SheikhRepetitionSheetState extends State<SheikhRepetitionSheet> {
 
   void _initAudioListeners() {
     _playerCompleteSub = _audioPlayer.onPlayerComplete.listen((_) {
-      _onAyahAudioFinished();
+      _triggerAyahFinished();
     });
+
+    _playerStateSub = _audioPlayer.onPlayerStateChanged.listen((state) {
+      if (state == PlayerState.completed) {
+        _triggerAyahFinished();
+      }
+    });
+  }
+
+  void _triggerAyahFinished() {
+    final now = DateTime.now();
+    if (_lastCompletionTime != null &&
+        now.difference(_lastCompletionTime!).inMilliseconds < 500) {
+      return;
+    }
+    _lastCompletionTime = now;
+    _onAyahAudioFinished();
   }
 
   void _onAyahAudioFinished() {
@@ -260,6 +278,7 @@ class _SheikhRepetitionSheetState extends State<SheikhRepetitionSheet> {
   void dispose() {
     _echoTimer?.cancel();
     _playerCompleteSub?.cancel();
+    _playerStateSub?.cancel();
     _audioPlayer.dispose();
     _sessionStopwatch.stop();
     super.dispose();

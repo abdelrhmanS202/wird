@@ -1,11 +1,19 @@
 import 'dart:async';
 import 'dart:math';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import '../../../hifz/domain/entities/hifz_plan_entity.dart';
 import '../../../hifz/presentation/services/quran_speech_service.dart';
 import '../../data/datasources/quran_data_source.dart';
 import '../../data/models/quran_models.dart';
 import '../services/quran_voice_feedback_service.dart';
+import '../services/quran_whisper_service.dart';
+
+enum RecitationLockStage {
+  idle,
+  discovering, // Mic active, nothing selected yet; searching for 1st Ayah
+  candidate,   // 1st Ayah matched; waiting for 2nd Ayah to confirm & lock
+  locked,      // Confirmed by 2nd Ayah (or manual selection); strict sequence only
+}
 
 /// Manages direct Mushaf Voice Recitation (Tarteel mode),
 /// sequence locking to current page and strictly sequential Ayahs (no skipping),
@@ -22,14 +30,18 @@ class MushafVoiceRecitationController {
   final VoidCallback notifyListeners;
 
   final QuranSpeechService _speechService = QuranSpeechService();
+  final QuranWhisperService _whisperService = QuranWhisperService.instance;
   final QuranVoiceFeedbackService _voiceFeedbackService = QuranVoiceFeedbackService();
 
   bool isMicActive = false;
+  bool isDownloadingModel = false;
+  double modelDownloadProgress = 0.0;
   int? voiceActiveAyahNumber;
   String liveSpokenText = '';
   String _handledSpeechText = '';
 
   // Sequence & Surah Locking State
+  RecitationLockStage lockStage = RecitationLockStage.idle;
   int? lockedSurahNumber;
   int? lockedAyahInSurah;
   int consecutiveMatchesInSurah = 0;
@@ -71,13 +83,26 @@ class MushafVoiceRecitationController {
     liveSpokenText = '';
     _speechService.resetInputBuffer();
 
-    final pageAyahs = QuranDataSource.getAyahsForPage(pageNumber);
-    if (pageAyahs.isNotEmpty) {
-      final firstAyah = pageAyahs.first;
-      voiceActiveAyahNumber = firstAyah.number;
-      lockedSurahNumber = firstAyah.surahNumber ?? QuranDataSource.getSurahForPage(firstAyah.page).number;
-      lockedAyahInSurah = firstAyah.numberInSurah;
+    if (!isMicActive) {
+      lockStage = RecitationLockStage.idle;
+      voiceActiveAyahNumber = null;
+      lockedSurahNumber = null;
+      lockedAyahInSurah = null;
       isCurrentAyahComplete = false;
+    } else if (lockStage == RecitationLockStage.discovering) {
+      voiceActiveAyahNumber = null;
+      lockedSurahNumber = null;
+      lockedAyahInSurah = null;
+      isCurrentAyahComplete = false;
+    } else {
+      final pageAyahs = QuranDataSource.getAyahsForPage(pageNumber);
+      if (pageAyahs.isNotEmpty) {
+        final firstAyah = pageAyahs.first;
+        voiceActiveAyahNumber = firstAyah.number;
+        lockedSurahNumber = firstAyah.surahNumber ?? QuranDataSource.getSurahForPage(firstAyah.page).number;
+        lockedAyahInSurah = firstAyah.numberInSurah;
+        isCurrentAyahComplete = false;
+      }
     }
     notifyListeners();
   }
@@ -91,6 +116,7 @@ class MushafVoiceRecitationController {
   /// Sets the active recitation target to the specific Ayah the user clicked/tapped on.
   void setVoiceAyah(AyahItem ayah) {
     _clearRecitationError();
+    lockStage = RecitationLockStage.locked;
     lockedSurahNumber = ayah.surahNumber ?? QuranDataSource.getSurahForPage(ayah.page).number;
     lockedAyahInSurah = ayah.numberInSurah;
     voiceActiveAyahNumber = ayah.number;
@@ -118,15 +144,47 @@ class MushafVoiceRecitationController {
     );
   }
 
-  Future<void> toggleMic() async {
+  Future<void> _stopActiveSpeechEngines() async {
+    await _whisperService.stopListening();
+    await _speechService.stopListening();
+  }
+
+  String? _buildCurrentQuranPrompt() {
+    final surah = lockedSurahNumber;
+    final ayah = lockedAyahInSurah;
+    if (surah != null && ayah != null) {
+      final parts = <String>[];
+      for (int i = 0; i < 3; i++) {
+        final item = QuranDataSource.getAyah(surah, ayah + i);
+        if (item != null) {
+          parts.add(QuranSpeechService.normalizeArabic(item.text));
+        }
+      }
+      return parts.isEmpty ? null : parts.join(' ');
+    }
+
+    // In discovering mode, avoid biasing Whisper toward the visible page
+    // in case the user starts reciting from a different Surah.
+    return null;
+  }
+
+  Future<void> toggleMic({bool preserveLockedTarget = false}) async {
+    if (isDownloadingModel) return;
+
     if (isMicActive) {
       _inactivitySilenceTimer?.cancel();
       _correctionGraceTimer?.cancel();
       _inactivitySilenceTimer = null;
       _correctionGraceTimer = null;
 
-      await _speechService.stopListening();
+      await _stopActiveSpeechEngines();
       isMicActive = false;
+      lockStage = RecitationLockStage.idle;
+      voiceActiveAyahNumber = null;
+      lockedSurahNumber = null;
+      lockedAyahInSurah = null;
+      isCurrentAyahComplete = false;
+      revealedWordsCountPerAyah.clear();
       liveSpokenText = '';
       _handledSpeechText = '';
       isRecitationError = false;
@@ -138,50 +196,64 @@ class MushafVoiceRecitationController {
       await Future.delayed(const Duration(milliseconds: 100));
       await _voiceFeedbackService.playStopSound();
     } else {
+      if (!await _whisperService.isModelDownloaded()) {
+        isDownloadingModel = true;
+        modelDownloadProgress = 0.0;
+        notifyListeners();
+
+        final modelPath = await _whisperService.ensureModelDownloaded(
+          onProgress: (p) {
+            modelDownloadProgress = p;
+            notifyListeners();
+          },
+        );
+
+        isDownloadingModel = false;
+        notifyListeners();
+
+        if (modelPath == null) {
+          onShowSnackBar('تعذر تحميل نموذج التسميع الأوفلاين، تأكد من الاتصال بالإنترنت للمرة الأولى فقط');
+          return;
+        }
+      }
+
+      if (!preserveLockedTarget) {
+        // Free-start mode: nothing selected until user recites & 2 ayahs confirm!
+        lockStage = RecitationLockStage.discovering;
+        lockedSurahNumber = null;
+        lockedAyahInSurah = null;
+        voiceActiveAyahNumber = null;
+        revealedWordsCountPerAyah.clear();
+        _customVoiceSurahNumber = null;
+        _customVoiceEndAyah = null;
+      }
+
       isMicActive = true;
       liveSpokenText = '';
       _handledSpeechText = '';
       isRecitationError = false;
       recitationErrorMessage = null;
       isCurrentAyahComplete = false;
-      _customVoiceSurahNumber = null;
-      _customVoiceEndAyah = null;
-
-      // Lock strictly to the current page where the user is standing:
-      final currentPage = getCurrentPage();
-      final pageAyahs = QuranDataSource.getAyahsForPage(currentPage);
-
-      AyahItem startingAyah;
-      final existingAyah = voiceActiveAyahNumber != null
-          ? pageAyahs.where((a) => a.number == voiceActiveAyahNumber).firstOrNull
-          : null;
-
-      if (existingAyah != null) {
-        startingAyah = existingAyah;
-      } else if (pageAyahs.isNotEmpty) {
-        startingAyah = pageAyahs.first;
-      } else {
-        startingAyah = QuranDataSource.getAyah(1, 1)!;
-      }
-
-      lockedSurahNumber = startingAyah.surahNumber ?? QuranDataSource.getSurahForPage(startingAyah.page).number;
-      lockedAyahInSurah = startingAyah.numberInSurah;
-      voiceActiveAyahNumber = startingAyah.number;
-      revealedWordsCountPerAyah[startingAyah.number] = 0;
-
-      onScrollToAyah(startingAyah.number, delayed: false);
       notifyListeners();
 
-      await _voiceFeedbackService.playStartSound();
+      HapticFeedback.mediumImpact();
 
-      final started = await _speechService.startListening(
+      bool started = await _whisperService.startListening(
         onResult: (text) => _handleVoiceRecitation(text),
+        initialPrompt: _buildCurrentQuranPrompt(),
       );
 
       if (!started) {
+        started = await _speechService.startListening(
+          onResult: (text) => _handleVoiceRecitation(text),
+        );
+      }
+
+      if (!started) {
         isMicActive = false;
+        lockStage = RecitationLockStage.idle;
         notifyListeners();
-        onShowSnackBar('تعذر تشغيل الميكروفون، يرجى التأكد من الصلاحيات والاتصال');
+        onShowSnackBar('تعذر تشغيل الميكروفون، يرجى التأكد من الصلاحيات');
         return;
       }
 
@@ -189,13 +261,17 @@ class MushafVoiceRecitationController {
     }
   }
 
-  void startTargetedRecitation({
+  Future<void> startTargetedRecitation({
     required int surahNumber,
     required int startAyah,
     required int endAyah,
   }) async {
     _customVoiceSurahNumber = surahNumber;
     _customVoiceEndAyah = endAyah;
+    _clearRecitationError();
+    liveSpokenText = '';
+    _handledSpeechText = '';
+    isCurrentAyahComplete = false;
 
     final targetPage = QuranDataSource.getPageForSurahAndAyah(surahNumber, startAyah);
     if (targetPage != getCurrentPage()) {
@@ -204,6 +280,7 @@ class MushafVoiceRecitationController {
 
     final startAyahItem = QuranDataSource.getAyah(surahNumber, startAyah);
     if (startAyahItem != null) {
+      lockStage = RecitationLockStage.locked;
       lockedSurahNumber = surahNumber;
       lockedAyahInSurah = startAyah;
       voiceActiveAyahNumber = startAyahItem.number;
@@ -212,7 +289,9 @@ class MushafVoiceRecitationController {
     }
 
     if (!isMicActive) {
-      await toggleMic();
+      await toggleMic(preserveLockedTarget: true);
+    } else {
+      notifyListeners();
     }
   }
 
@@ -231,8 +310,12 @@ class MushafVoiceRecitationController {
     _correctionGraceTimer?.cancel();
     _correctionGraceTimer = null;
 
-    await _speechService.stopListening();
+    await _stopActiveSpeechEngines();
     isMicActive = false;
+    lockStage = RecitationLockStage.idle;
+    voiceActiveAyahNumber = null;
+    lockedSurahNumber = null;
+    lockedAyahInSurah = null;
     liveSpokenText = '';
     isRecitationError = false;
     recitationErrorMessage = null;
@@ -254,7 +337,7 @@ class MushafVoiceRecitationController {
     isRecitationError = true;
 
     if (isNewMismatch) {
-      _voiceFeedbackService.playErrorSound();
+      HapticFeedback.heavyImpact();
     }
 
     if (spokenWord.isNotEmpty) {
@@ -299,8 +382,12 @@ class MushafVoiceRecitationController {
     _inactivitySilenceTimer?.cancel();
     _inactivitySilenceTimer = null;
 
-    await _speechService.stopListening();
+    await _stopActiveSpeechEngines();
     isMicActive = false;
+    lockStage = RecitationLockStage.idle;
+    voiceActiveAyahNumber = null;
+    lockedSurahNumber = null;
+    lockedAyahInSurah = null;
     liveSpokenText = '';
     isRecitationError = false;
     recitationErrorMessage = null;
@@ -351,7 +438,7 @@ class MushafVoiceRecitationController {
 
     await Future.delayed(const Duration(milliseconds: 600));
 
-    await _speechService.stopListening();
+    await _stopActiveSpeechEngines();
     await _voiceFeedbackService.playSuccessSound();
 
     final activeHifz = getActiveHifzPlan();
@@ -360,6 +447,10 @@ class MushafVoiceRecitationController {
     }
 
     isMicActive = false;
+    lockStage = RecitationLockStage.idle;
+    voiceActiveAyahNumber = null;
+    lockedSurahNumber = null;
+    lockedAyahInSurah = null;
     liveSpokenText = '';
     isRecitationError = false;
     recitationErrorMessage = null;
@@ -404,6 +495,12 @@ class MushafVoiceRecitationController {
     final newRevealed = max(currentRevealed, matchedWordsCount);
     revealedWordsCountPerAyah[ayah.number] = newRevealed;
 
+    if (lockStage == RecitationLockStage.candidate &&
+        consecutiveMatchesInSurah >= 1 &&
+        (newRevealed >= 2 || newRevealed >= totalWordsCount)) {
+      lockStage = RecitationLockStage.locked;
+    }
+
     if (isTarteelBlurMode && newRevealed >= totalWordsCount) {
       revealedAyahsOnPage.add(ayah.number);
     }
@@ -431,6 +528,10 @@ class MushafVoiceRecitationController {
     lockedSurahNumber = nextAyah.surahNumber;
     lockedAyahInSurah = nextAyah.numberInSurah;
     consecutiveMatchesInSurah++;
+    if (lockStage == RecitationLockStage.candidate &&
+        (initialWordCount >= 2 || (initialWordCount > 0 && isComplete))) {
+      lockStage = RecitationLockStage.locked;
+    }
     voiceActiveAyahNumber = nextAyah.number;
     isCurrentAyahComplete = isComplete;
 
@@ -472,14 +573,49 @@ class MushafVoiceRecitationController {
     liveSpokenText = currentAttemptSpeech;
     notifyListeners();
 
-    // 1. Current active recitation context (strictly anchored to current page)
+    // 1. Free-start discovery: find 1st Ayah (prioritizing current page, then full Quran)
     final currentPage = getCurrentPage();
-    if (lockedSurahNumber == null || lockedAyahInSurah == null) {
-      final pageAyahs = QuranDataSource.getAyahsForPage(currentPage);
-      final firstAyah = pageAyahs.isNotEmpty ? pageAyahs.first : QuranDataSource.getAyah(1, 1)!;
-      lockedSurahNumber = firstAyah.surahNumber ?? QuranDataSource.getSurahForPage(firstAyah.page).number;
-      lockedAyahInSurah = firstAyah.numberInSurah;
-      voiceActiveAyahNumber = firstAyah.number;
+    if (lockStage == RecitationLockStage.discovering ||
+        lockedSurahNumber == null ||
+        lockedAyahInSurah == null) {
+      final normDiscovery = QuranSpeechService.normalizeArabic(currentAttemptSpeech);
+      final rawDiscoveryWords = normDiscovery.split(' ').where((w) => w.isNotEmpty).toList();
+      if (rawDiscoveryWords.isEmpty) return;
+
+      final cleanDiscoveryWords = QuranSpeechService.cleanRecitationPrefixes(
+        rawDiscoveryWords,
+        surahNumber: currentPage == 1 ? 1 : 2,
+        ayahNumberInSurah: 1,
+      );
+      if (cleanDiscoveryWords.isEmpty) return;
+
+      final isSingleMuqattaat = cleanDiscoveryWords.length == 1 &&
+          QuranSpeechService.muqattaatPronunciations.containsKey(cleanDiscoveryWords.first);
+      if (cleanDiscoveryWords.length < 2 && !isSingleMuqattaat) {
+        return; // Wait for at least 2 words before locking onto a candidate ayah
+      }
+
+      final candidate = QuranDataSource.findAyahBySpokenText(
+        cleanDiscoveryWords.join(' '),
+        priorityPage: currentPage,
+      );
+      if (candidate == null) return;
+
+      final candSurah = candidate.surahNumber ?? QuranDataSource.getSurahForPage(candidate.page).number;
+      lockStage = RecitationLockStage.candidate;
+      consecutiveMatchesInSurah = 0;
+      lockedSurahNumber = candSurah;
+      lockedAyahInSurah = candidate.numberInSurah;
+      voiceActiveAyahNumber = candidate.number;
+      revealedWordsCountPerAyah[candidate.number] = 0;
+      notifyListeners();
+
+      if (candidate.page != currentPage) {
+        onNavigateToPage(candidate.page);
+        onScrollToAyah(candidate.number, delayed: true);
+      } else {
+        onScrollToAyah(candidate.number, delayed: false);
+      }
     }
 
     final currentSurah = lockedSurahNumber!;
@@ -536,7 +672,6 @@ class MushafVoiceRecitationController {
         // If this completed the Ayah:
         if (alignment.isComplete || alignment.matchedWordsCount >= targetWords.length) {
           isCurrentAyahComplete = true;
-          _voiceFeedbackService.playSuccessSound();
 
           // Check if user completed the entire recitation target / Surah:
           if (_isRecitationTargetCompleted(currentSurah, currentAyahInSurah)) {
@@ -548,17 +683,19 @@ class MushafVoiceRecitationController {
             return;
           }
 
-          // Advance IMMEDIATELY to the next Ayah!
+          // Advance IMMEDIATELY to the next Ayah without restarting the microphone!
           if (expectedNextAyah != null) {
             _handledSpeechText = recognizedWords;
             liveSpokenText = '';
-            _speechService.resetInputBuffer();
 
             // Check if user continued reciting words for the next Ayah in this same burst:
             int nextMatched = 0;
             List<String> nextSpokenWords = [];
-            if (cleanWords.length > targetWords.length) {
-              final remainingWords = cleanWords.sublist(targetWords.length);
+            final consumedEnd = alignment.consumedSpokenEnd > 0
+                ? alignment.consumedSpokenEnd
+                : targetWords.length;
+            if (cleanWords.length > consumedEnd) {
+              final remainingWords = cleanWords.sublist(consumedEnd);
               final nextTargetWords = QuranSpeechService.normalizeArabic(expectedNextAyah.text)
                   .split(' ')
                   .where((w) => w.isNotEmpty)
@@ -625,6 +762,33 @@ class MushafVoiceRecitationController {
     }
 
     // Case D: Strict Word Mismatch or Out-of-Order Ayah Recited!
+    // If still in candidate stage with 0 confirmed words on the 2nd ayah, allow re-discovering if it matches another ayah
+    if (lockStage == RecitationLockStage.candidate &&
+        currentConfirmedCount == 0 &&
+        cleanWords.length >= 2) {
+      final altCandidate = QuranDataSource.findAyahBySpokenText(
+        cleanWords.join(' '),
+        priorityPage: currentPage,
+      );
+      if (altCandidate != null && altCandidate.number != currentAyahItem.number) {
+        final altSurah = altCandidate.surahNumber ?? QuranDataSource.getSurahForPage(altCandidate.page).number;
+        consecutiveMatchesInSurah = 0;
+        lockedSurahNumber = altSurah;
+        lockedAyahInSurah = altCandidate.numberInSurah;
+        voiceActiveAyahNumber = altCandidate.number;
+        revealedWordsCountPerAyah[altCandidate.number] = 0;
+        _clearRecitationError();
+        if (altCandidate.page != currentPage) {
+          onNavigateToPage(altCandidate.page);
+          onScrollToAyah(altCandidate.number, delayed: true);
+        } else {
+          onScrollToAyah(altCandidate.number, delayed: false);
+        }
+        notifyListeners();
+        return;
+      }
+    }
+
     final mismatchWord = alignment.unresolvedExpectedWord ?? alignment.expectedWord ?? (currentConfirmedCount < targetWords.length ? targetWords[currentConfirmedCount] : '');
     final spkWord = alignment.unresolvedSpokenWord ?? alignment.spokenWord ?? (cleanWords.isNotEmpty ? cleanWords.last : '');
 
@@ -640,6 +804,6 @@ class MushafVoiceRecitationController {
   void dispose() {
     _inactivitySilenceTimer?.cancel();
     _correctionGraceTimer?.cancel();
-    _speechService.stopListening();
+    _stopActiveSpeechEngines();
   }
 }

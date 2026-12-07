@@ -1,6 +1,10 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/hadith_item_model.dart';
+import 'hadith_embedded_data.dart';
+import 'hadith_remote_data_source.dart';
 
 class HadithLocalDataSource {
   static final HadithLocalDataSource instance = HadithLocalDataSource._internal();
@@ -9,16 +13,40 @@ class HadithLocalDataSource {
 
   List<HadithItemModel>? _cachedHadiths;
 
-  Future<void> init() async {
-    if (_cachedHadiths != null) return;
+  Future<void> init({bool forceRefresh = false}) async {
+    if (_cachedHadiths != null && _cachedHadiths!.length >= 90 && !forceRefresh) return;
     try {
-      final jsonStr = await rootBundle.loadString('assets/data/hadith_riyad.json');
+      String jsonStr;
+      try {
+        jsonStr = await rootBundle.loadString('assets/data/hadith_riyad.json');
+        final testData = json.decode(jsonStr) as Map<String, dynamic>;
+        final list = testData['hadiths'] as List<dynamic>? ?? [];
+        if (list.length < 90) {
+          debugPrint('⚠️ [HadithDataSource] Asset bundle contains only ${list.length} hadiths. Using embedded full dataset.');
+          jsonStr = kEmbeddedHadithJson;
+        }
+      } catch (assetErr) {
+        debugPrint('⚠️ [HadithDataSource] rootBundle failed ($assetErr). Using embedded full dataset.');
+        jsonStr = kEmbeddedHadithJson;
+      }
+
       final data = json.decode(jsonStr) as Map<String, dynamic>;
       final rawList = data['hadiths'] as List<dynamic>? ?? [];
       _cachedHadiths = rawList
           .map((item) => HadithItemModel.fromJson(item as Map<String, dynamic>))
           .toList();
-    } catch (_) {
+
+    // 1. Invalidate any stale remote cache for books that now have rich verified local data
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.containsKey('hadith_book_cache_nawawi_40')) {
+        await prefs.remove('hadith_book_cache_nawawi_40');
+      }
+    } catch (_) {}
+
+    debugPrint('✅ [HadithDataSource] تم تحميل ${_cachedHadiths!.length} حديثاً بنجاح.');
+    } catch (e, stack) {
+      debugPrint('❌ [HadithDataSource] خطأ أثناء قراءة الأحاديث: $e\n$stack');
       _cachedHadiths = [];
     }
   }
@@ -26,6 +54,54 @@ class HadithLocalDataSource {
   Future<List<HadithItemModel>> getAllHadiths() async {
     await init();
     return _cachedHadiths ?? [];
+  }
+
+  Future<List<HadithItemModel>> getHadithsByBook(String bookId) async {
+    await init();
+    final all = _cachedHadiths ?? [];
+    if (bookId == 'all') {
+      return all;
+    }
+
+    // 1. Check local rich dataset first (contains verified full explanations)
+    final filtered = all.where((h) {
+      if (h.book == bookId) return true;
+      if (h.id.startsWith('${bookId}_')) return true;
+      if (bookId == 'nawawi_40' && (h.book == 'nawawi_40' || h.id.startsWith('nawawi_'))) return true;
+      if (bookId == 'bukhari_muslim' && (h.book == 'bukhari_muslim' || h.id.startsWith('bukhari_'))) return true;
+      if (bookId == 'adab_mufrad' && (h.book == 'adab_mufrad' || h.id.startsWith('adab_'))) return true;
+      if (bookId == 'daily_wird' && (h.book == 'daily_wird' || h.id.startsWith('daily_'))) return true;
+      if (bookId == 'riyad' && (h.book == 'riyad' || h.id.startsWith('riyad_'))) return true;
+      return false;
+    }).toList();
+
+    debugPrint('📌 [HadithDataSource] الكتاب: "$bookId" -> عُثر محلياً على ${filtered.length} حديث');
+    if (filtered.isNotEmpty) return filtered;
+
+    // 2. Only if local list is empty, try remote CDN fetch
+    try {
+      final remoteList = await HadithRemoteDataSource.instance.fetchBookHadiths(bookId);
+      if (remoteList != null && remoteList.isNotEmpty) {
+        debugPrint('🌐 [HadithDataSource] تم جلب ${remoteList.length} حديثاً للكتاب "$bookId" من المصدر الموثوق.');
+        return remoteList;
+      }
+    } catch (e) {
+      debugPrint('⚠️ [HadithDataSource] Remote book fetch failed: $e');
+    }
+
+    return all;
+  }
+
+  Future<List<HadithItemModel>> getHadithsByTopic(String topicId) async {
+    await init();
+    final all = _cachedHadiths ?? [];
+    if (topicId == 'all' || topicId == 'riyadh') {
+      debugPrint('📌 [HadithDataSource] استرجاع كل الأحاديث -> ${all.length} حديث');
+      return all;
+    }
+    final filtered = all.where((h) => h.topic == topicId).toList();
+    debugPrint('📌 [HadithDataSource] تصنيف الحديث: "$topicId" -> ${filtered.length} حديث');
+    return filtered;
   }
 
   Future<List<HadithItemModel>> getDailyTargetHadiths({int startNumber = 1, int count = 3}) async {

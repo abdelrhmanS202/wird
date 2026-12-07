@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ProtectionResource;
+use App\Models\ProtectionEvent;
 use App\Models\ProtectionSetting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -117,5 +118,40 @@ class ProtectionController extends Controller
             'message' => 'تم مزامنة درع الحماية والمصيدة الشخصية بنجاح',
             'data' => new ProtectionResource($settings),
         ]);
+    }
+
+    public function logEvent(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'event_type' => 'required|string|in:blocked_search,blocked_site,blocked_app,temptation_attempt',
+            'target' => 'nullable|string|max:255',
+            'category' => 'nullable|string|max:50',
+            'was_blocked' => 'nullable|boolean',
+            'event_date' => 'nullable|date',
+        ]);
+
+        $event = ProtectionEvent::create([
+            'user_id' => $user->id,
+            'event_date' => $validated['event_date'] ?? $user->userDateString(),
+            'event_type' => $validated['event_type'],
+            'target' => $validated['target'] ?? null,
+            'category' => $validated['category'] ?? 'research_site',
+            'was_blocked' => $validated['was_blocked'] ?? true,
+        ]);
+
+        return response()->json([
+            'status' => true,
+            'message' => 'تم تسجيل حدث الحماية بنجاح',
+            'data' => [
+                'id' => $event->id,
+                'event_date' => $event->event_date?->toDateString(),
+                'event_type' => $event->event_type,
+                'target' => $event->target,
+                'category' => $event->category,
+                'was_blocked' => $event->was_blocked,
+            ],
+        ], 201);
     }
 }

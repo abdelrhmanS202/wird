@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -184,7 +185,13 @@ class PermissionManagerService {
   }
 
   /// Schedules native Android AlarmManager wakeup with loud ringtone & vibration
-  Future<void> scheduleNativeTestAlarm({int seconds = 10, String? rawName}) async {
+  Future<void> scheduleNativeTestAlarm({
+    int seconds = 10,
+    String? rawName,
+    String? wirdTitle,
+    String? wirdType,
+    String? customSoundPath,
+  }) async {
     if (!_isAndroid) return;
     try {
       final ringtone = await RingtoneService.instance.getSelectedRingtone();
@@ -192,7 +199,17 @@ class PermissionManagerService {
       await _channel.invokeMethod('scheduleNativeTestAlarm', {
         'seconds': seconds,
         'rawName': sound,
+        if (wirdTitle != null) 'wirdTitle': wirdTitle,
+        if (wirdType != null) 'wirdType': wirdType,
+        if (customSoundPath != null) 'customSoundPath': customSoundPath,
       });
+    } catch (_) {}
+  }
+
+  Future<void> saveWirdCustomSoundPath(String? path) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('saveWirdCustomSoundPath', {'path': path ?? ''});
     } catch (_) {}
   }
 
@@ -201,6 +218,135 @@ class PermissionManagerService {
     try {
       await _channel.invokeMethod('stopAlarm');
     } catch (_) {}
+  }
+
+  Future<void> schedulePrayerAlarms({
+    required List<Map<String, dynamic>> alarms,
+    required String azanSoundPath,
+    required String azanFallbackRaw,
+    required String azanSoundMode,
+    String fajrAzanSoundPath = '',
+    String fajrAzanFallbackRaw = 'azan',
+    String fajrAzanSoundMode = 'audio',
+    required String preSoundPath,
+    required String preFallbackRaw,
+    required String preSoundMode,
+    String fajrPreSoundPath = '',
+    String fajrPreFallbackRaw = 'fagr',
+    String fajrPreSoundMode = 'audio',
+    required bool ringOnSilent,
+    required bool flipToSilence,
+  }) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('schedulePrayerAlarms', {
+        'alarms': alarms,
+        'azanSoundPath': azanSoundPath,
+        'azanFallbackRaw': azanFallbackRaw,
+        'azanSoundMode': azanSoundMode,
+        'fajrAzanSoundPath': fajrAzanSoundPath,
+        'fajrAzanFallbackRaw': fajrAzanFallbackRaw,
+        'fajrAzanSoundMode': fajrAzanSoundMode,
+        'preSoundPath': preSoundPath,
+        'preFallbackRaw': preFallbackRaw,
+        'preSoundMode': preSoundMode,
+        'fajrPreSoundPath': fajrPreSoundPath,
+        'fajrPreFallbackRaw': fajrPreFallbackRaw,
+        'fajrPreSoundMode': fajrPreSoundMode,
+        'ringOnSilent': ringOnSilent,
+        'flipToSilence': flipToSilence,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> updatePrayerSoundConfig({
+    required String azanSoundPath,
+    required String azanFallbackRaw,
+    required String azanSoundMode,
+    String fajrAzanSoundPath = '',
+    String fajrAzanFallbackRaw = 'azan',
+    String fajrAzanSoundMode = 'audio',
+    required String preSoundPath,
+    required String preFallbackRaw,
+    required String preSoundMode,
+    String fajrPreSoundPath = '',
+    String fajrPreFallbackRaw = 'fagr',
+    String fajrPreSoundMode = 'audio',
+    required bool ringOnSilent,
+    required bool flipToSilence,
+  }) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('updatePrayerSoundConfig', {
+        'azanSoundPath': azanSoundPath,
+        'azanFallbackRaw': azanFallbackRaw,
+        'azanSoundMode': azanSoundMode,
+        'fajrAzanSoundPath': fajrAzanSoundPath,
+        'fajrAzanFallbackRaw': fajrAzanFallbackRaw,
+        'fajrAzanSoundMode': fajrAzanSoundMode,
+        'preSoundPath': preSoundPath,
+        'preFallbackRaw': preFallbackRaw,
+        'preSoundMode': preSoundMode,
+        'fajrPreSoundPath': fajrPreSoundPath,
+        'fajrPreFallbackRaw': fajrPreFallbackRaw,
+        'fajrPreSoundMode': fajrPreSoundMode,
+        'ringOnSilent': ringOnSilent,
+        'flipToSilence': flipToSilence,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> cancelAllPrayerAlarms() async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('cancelAllPrayerAlarms');
+    } catch (_) {}
+  }
+
+  Future<void> stopPrayerAudio() async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('stopPrayerAudio');
+    } catch (_) {}
+  }
+
+  Future<void> testPrayerAudio({
+    required bool isPreAlert,
+    required String soundPath,
+    required String fallbackRaw,
+    required String soundMode,
+    required bool ringOnSilent,
+    required bool flipToSilence,
+    String? prayerKey,
+    String? prayerName,
+  }) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('testPrayerAudio', {
+        'isPreAlert': isPreAlert,
+        'soundPath': soundPath,
+        'fallbackRaw': fallbackRaw,
+        'soundMode': soundMode,
+        'ringOnSilent': ringOnSilent,
+        'flipToSilence': flipToSilence,
+        'prayerKey': ?prayerKey,
+        'prayerName': ?prayerName,
+      });
+    } catch (_) {}
+  }
+
+  Future<Map<String, String>?> pickCustomAudioFile(String slot) async {
+    if (!_isAndroid) return null;
+    try {
+      final res = await _channel.invokeMethod<Map>('pickCustomAudioFile', {'slot': slot});
+      if (res == null) return null;
+      final path = res['path']?.toString();
+      final name = res['name']?.toString();
+      if (path == null || path.isEmpty) return null;
+      return {'path': path, 'name': name ?? 'صوت مخصص'};
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Automatically starts the social guard if usage access is permitted
@@ -229,13 +375,84 @@ class PermissionManagerService {
   }) async {
     if (!_isAndroid) return;
     try {
+      final prefs = await SharedPreferences.getInstance();
+
+      // If prayerWindows not provided, restore from cached prayer windows to avoid wiping
+      List<Map<String, dynamic>>? effectivePrayers = prayerWindows;
+      if (effectivePrayers == null || effectivePrayers.isEmpty) {
+        final cached = prefs.getString('cached_prayer_windows_json');
+        if (cached != null) {
+          try {
+            effectivePrayers = (jsonDecode(cached) as List)
+                .map((e) => Map<String, dynamic>.from(e as Map))
+                .toList();
+          } catch (_) {}
+        }
+      }
+
       await _channel.invokeMethod('updateSocialGuardConfig', {
         'blockDuringWird': blockDuringWird,
         'blockDuringPrayer': blockDuringPrayer,
         'reminderIntervalMinutes': reminderIntervalMinutes.clamp(1, 40),
-        'wirdWindows': wirdWindows ?? [],
-        'prayerWindows': prayerWindows ?? [],
+        if (wirdWindows != null) 'wirdWindows': wirdWindows,
+        if (effectivePrayers != null && effectivePrayers.isNotEmpty) 'prayerWindows': effectivePrayers,
       });
+    } catch (_) {}
+  }
+
+  Future<void> scheduleWirdAudioAlarm({
+    required int alarmId,
+    required DateTime triggerTime,
+    String? rawName,
+    String? wirdTitle,
+    String? wirdType,
+    String? customSoundPath,
+    bool ringOnSilent = true,
+    bool boostVolume = false,
+  }) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('scheduleWirdAudioAlarm', {
+        'alarmId': alarmId,
+        'triggerAtMillis': triggerTime.millisecondsSinceEpoch,
+        'rawName': rawName,
+        'wirdTitle': wirdTitle,
+        'wirdType': wirdType,
+        'customSoundPath': customSoundPath,
+        'ringOnSilent': ringOnSilent,
+        'boostVolume': boostVolume,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> cancelWirdAudioAlarm(int alarmId) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('cancelWirdAudioAlarm', {
+        'alarmId': alarmId,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> scheduleSleepReminder({
+    required DateTime triggerTime,
+    required int snoozeMinutes,
+    required String title,
+  }) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('scheduleSleepReminder', {
+        'triggerAtMillis': triggerTime.millisecondsSinceEpoch,
+        'snoozeMinutes': snoozeMinutes.clamp(5, 30),
+        'title': title,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> cancelSleepReminder() async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('cancelSleepReminder');
     } catch (_) {}
   }
 }

@@ -66,7 +66,7 @@ class DailySpiritualAuditController extends Controller
         $today = $user->userDateString();
 
         $validated = $request->validate([
-            'question_id' => 'required|string|in:prayers,wird,dhikr,gaze,witr',
+            'question_id' => 'required|string|in:prayers,wird,dhikr,sabah_adhkar,masaa_adhkar,gaze,witr',
             'status' => 'nullable|boolean',
             'date' => 'nullable|date',
             'source' => 'nullable|string|max:50',
@@ -85,6 +85,8 @@ class DailySpiritualAuditController extends Controller
                 'prayers_completed' => false,
                 'wird_completed' => false,
                 'dhikr_completed' => false,
+                'sabah_adhkar_completed' => false,
+                'masaa_adhkar_completed' => false,
                 'gaze_completed' => false,
                 'witr_completed' => false,
             ]
@@ -95,6 +97,9 @@ class DailySpiritualAuditController extends Controller
             : !$audit->{$column};
 
         $updateData = [$column => $newVal];
+        if (in_array($validated['question_id'], ['sabah_adhkar', 'masaa_adhkar'], true) && $newVal) {
+            $updateData['dhikr_completed'] = true;
+        }
         if ($validated['question_id'] === 'wird' && !empty($validated['source'])) {
             $updateData['wird_completion_source'] = $validated['source'];
         }

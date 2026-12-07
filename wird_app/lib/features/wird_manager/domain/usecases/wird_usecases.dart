@@ -88,3 +88,13 @@ class DeleteWirdUseCase implements UseCase<void, int> {
     return await repository.deleteWird(wirdId);
   }
 }
+
+class ClearAllWirdsUseCase implements UseCase<void, NoParams> {
+  final WirdRepository repository;
+  ClearAllWirdsUseCase(this.repository);
+
+  @override
+  Future<Either<Failure, void>> call(NoParams params) async {
+    return await repository.clearAllWirds();
+  }
+}

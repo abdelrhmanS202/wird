@@ -38,15 +38,6 @@ class RingtoneService {
   static const List<RingtoneItem> availableRingtones = [
     // 1. آيات قرآنية وأذكار
     RingtoneItem(
-      id: 'quran_wazkur',
-      title: '﴿ وَاذْكُر رَّبَّكَ إِذَا نَسِيتَ ﴾ 🌿',
-      subtitle: 'تلاوة خاشعة وبشرى بالهداية والرشد - مشاري العفاسي',
-      category: 'آيات وأذكار',
-      assetPath: 'audio/quran_wazkur.mp3',
-      rawName: 'quran_wazkur',
-      durationText: '6 ثوانٍ',
-    ),
-    RingtoneItem(
       id: 'quran_salawat',
       title: '﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾ 🌸',
       subtitle: 'الصلاة والتسليم على النبي ﷺ - مشاري العفاسي',

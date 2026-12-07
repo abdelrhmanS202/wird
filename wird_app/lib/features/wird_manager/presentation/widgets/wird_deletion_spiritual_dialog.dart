@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/wird_entity.dart';
 
@@ -137,7 +138,7 @@ class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialo
 
               // Title
               Text(
-                'تريّث.. لا تنقض عهدك مع الله',
+                context.tr('del_title'),
                 style: GoogleFonts.rubik(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -147,7 +148,7 @@ class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialo
               ),
               const SizedBox(height: 6),
               Text(
-                'أنت على وشك إلغاء: (${widget.wird.title})',
+                '${context.tr('del_about_to')} (${widget.wird.title})',
                 style: GoogleFonts.rubik(
                   fontSize: 13,
                   color: Colors.grey,
@@ -197,7 +198,7 @@ class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialo
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'سورة الحديد: 16 • تلاوة خاشعة',
+                          context.tr('del_ayah_source'),
                           style: GoogleFonts.rubik(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -228,8 +229,8 @@ class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialo
                   const SizedBox(width: 10),
                   Text(
                     canDelete
-                        ? 'انتهت مدة التأمل.. يمكنك اتخاذ قرارك'
-                        : 'مهلة تأمل واجبة: بقي ($_remainingSeconds ثانية)',
+                        ? context.tr('del_timer_done')
+                        : '${context.tr('del_timer_wait_prefix')}$_remainingSeconds ${context.tr('del_timer_wait_suffix')}',
                     style: GoogleFonts.rubik(
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
@@ -255,7 +256,7 @@ class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialo
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'ثبتك الله على طاعته وحفظ لك وردك المبارك 🌿',
+                                context.tr('del_keep_snackbar'),
                                 style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
                               ),
                             ),
@@ -269,7 +270,7 @@ class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialo
                   },
                   icon: const Icon(Icons.check_circle_outline_rounded, color: Colors.white, size: 22),
                   label: Text(
-                    'أعاهد الله على الثبات والتراجع عن الحذف 🌿',
+                    context.tr('del_keep_btn'),
                     style: GoogleFonts.rubik(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
@@ -303,8 +304,8 @@ class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialo
                   ),
                   label: Text(
                     canDelete
-                        ? 'تأكيد حذف الورد نهائياً'
-                        : 'حذف الورد مقفل لمدة ($_remainingSeconds ث)',
+                        ? context.tr('del_confirm_btn')
+                        : '${context.tr('del_locked_prefix')}$_remainingSeconds ${context.tr('del_locked_suffix')}',
                     style: GoogleFonts.rubik(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,

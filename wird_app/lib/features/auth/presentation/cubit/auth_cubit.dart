@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/usecases/usecase.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/usecases/auth_usecases.dart';
@@ -36,22 +38,57 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   Future<void> login(String email, String password) async {
+    debugPrint('\n══════════════════ [محاولة تسجيل دخول بالبريد] ══════════════════');
+    debugPrint('📧 البريد المدخل: "$email"');
+    debugPrint('🔑 طول كلمة المرور: ${password.length} أحرف');
+    debugPrint('🌐 سيرفر الـ API المستهدف: ${ApiEndpoints.defaultBaseUrl}${ApiEndpoints.login}');
+
     emit(AuthLoading());
     final result = await loginUseCase(LoginParams(email: email, password: password));
     result.fold(
-      (failure) => emit(AuthError(failure.message)),
-      (user) => emit(Authenticated(user)),
+      (failure) {
+        debugPrint('❌ [فشل تسجيل الدخول بالبريد]');
+        debugPrint('🛑 رسالة الخطأ: ${failure.message}');
+        if (failure.message.contains('بيانات الدخول غير صحيحة') || failure.message.contains('البيانات غير صحيحة')) {
+          debugPrint('💡 سبب الخطأ الرئيسي:');
+          debugPrint('   • البريد "$email" غير مسجل في قاعدة بيانات السيرفر (${ApiEndpoints.defaultBaseUrl}).');
+          debugPrint('   • أو كلمة المرور غير متطابقة مع كلمة المرور المسجلة.');
+          debugPrint('   👉 الحل: اضغط على "إنشاء حساب جديد" أسفل الشاشة وسجل بريدك وكلمة مرورك أولاً.');
+        }
+        debugPrint('═════════════════════════════════════════════════════════════════\n');
+        emit(AuthError(failure.message));
+      },
+      (user) {
+        debugPrint('✅ [نجاح تسجيل الدخول بالبريد]');
+        debugPrint('👤 المستخدم: ${user.name} (${user.email})');
+        debugPrint('🎫 تم حفظ التوكن: ${user.token != null && user.token!.isNotEmpty}');
+        debugPrint('═════════════════════════════════════════════════════════════════\n');
+        emit(Authenticated(user));
+      },
     );
   }
 
   Future<void> register(String name, String email, String password) async {
+    debugPrint('\n══════════════════ [محاولة إنشاء حساب جديد] ══════════════════');
+    debugPrint('👤 الاسم: "$name"');
+    debugPrint('📧 البريد: "$email"');
     emit(AuthLoading());
     final result = await registerUseCase(
       RegisterParams(name: name, email: email, password: password),
     );
     result.fold(
-      (failure) => emit(AuthError(failure.message)),
-      (user) => emit(Authenticated(user)),
+      (failure) {
+        debugPrint('❌ [فشل إنشاء الحساب]');
+        debugPrint('🛑 رسالة الخطأ: ${failure.message}');
+        debugPrint('═════════════════════════════════════════════════════════════════\n');
+        emit(AuthError(failure.message));
+      },
+      (user) {
+        debugPrint('✅ [تم إنشاء الحساب وتسجيل الدخول بنجاح]');
+        debugPrint('👤 المستخدم: ${user.name} (${user.email})');
+        debugPrint('═════════════════════════════════════════════════════════════════\n');
+        emit(Authenticated(user));
+      },
     );
   }
 
@@ -60,6 +97,18 @@ class AuthCubit extends Cubit<AuthState> {
     String email = 'user.google@gmail.com',
     String? idToken,
   }) async {
+    debugPrint('\n══════════════════ [محاولة تسجيل دخول بحساب Google] ══════════════════');
+    debugPrint('👤 الاسم: "$name"');
+    debugPrint('📧 البريد: "$email"');
+    debugPrint('🎫 رمز التحقق (idToken): ${idToken != null ? "متوفر (${idToken.substring(0, idToken.length > 25 ? 25 : idToken.length)}...)" : "❌ غير متوفر (NULL)"}');
+    debugPrint('🌐 سيرفر الـ API المستهدف: ${ApiEndpoints.defaultBaseUrl}${ApiEndpoints.googleLogin}');
+
+    if (idToken == null || idToken.isEmpty) {
+      debugPrint('⚠️ [تنبيه أمان ومصادقة من السيرفر]:');
+      debugPrint('   السيرفر في الباك إند (Laravel AuthController) يتطلب "id_token" إلزامي للتحقق من هوية جوجل مع Google OAuth.');
+      debugPrint('   في حال إرسال الطلب بدون id_token، سيرفض السيرفر الطلب برمز 422: "The id token field is required."');
+    }
+
     emit(AuthLoading());
     final result = await googleLoginUseCase(
       GoogleLoginParams(
@@ -69,8 +118,23 @@ class AuthCubit extends Cubit<AuthState> {
       ),
     );
     result.fold(
-      (failure) => emit(AuthError(failure.message)),
-      (user) => emit(Authenticated(user)),
+      (failure) {
+        debugPrint('❌ [فشل تسجيل الدخول بحساب Google]');
+        debugPrint('🛑 رسالة الخطأ المستلمة: ${failure.message}');
+        if (failure.message.contains('id token') || failure.message.contains('رمز التحقق')) {
+          debugPrint('💡 سبب الخطأ:');
+          debugPrint('   رمز Google ID Token مفقود أو غير موثق. السيرفر يحتاج id_token معتمد من حساب Google عبر GoogleSignIn SDK.');
+        }
+        debugPrint('═════════════════════════════════════════════════════════════════\n');
+        emit(AuthError(failure.message));
+      },
+      (user) {
+        debugPrint('✅ [نجاح تسجيل الدخول بحساب Google]');
+        debugPrint('👤 المستخدم: ${user.name} (${user.email})');
+        debugPrint('🎫 تم حفظ التوكن بنجاح');
+        debugPrint('═════════════════════════════════════════════════════════════════\n');
+        emit(Authenticated(user));
+      },
     );
   }
 

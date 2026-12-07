@@ -353,7 +353,40 @@ CREATE TABLE `daily_spiritual_audits` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 17. جدول سجلات الهجرة (migrations)
+-- 17. جدول إعدادات الأذان ومواقيت الصلاة لكل مستخدم (prayer_settings)
+-- ------------------------------------------------------------------------------
+DROP TABLE IF EXISTS `prayer_settings`;
+CREATE TABLE `prayer_settings` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` bigint(20) unsigned NOT NULL,
+  `azan_voice` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'makkah',
+  `pre_prayer_sound` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'takbeer_gentle',
+  `custom_azan_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `custom_azan_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `custom_pre_sound_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `custom_pre_sound_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `azan_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `pre_alert_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `pre_alert_minutes` int(10) unsigned NOT NULL DEFAULT 15,
+  `ring_on_silent` tinyint(1) NOT NULL DEFAULT 1,
+  `flip_to_silence` tinyint(1) NOT NULL DEFAULT 1,
+  `use_fajr_special_azan` tinyint(1) NOT NULL DEFAULT 1,
+  `city` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'العاشر من رمضان',
+  `country` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'مصر',
+  `calculation_method` int(10) unsigned NOT NULL DEFAULT 5,
+  `latitude` decimal(10,7) DEFAULT NULL,
+  `longitude` decimal(10,7) DEFAULT NULL,
+  `use_gps` tinyint(1) NOT NULL DEFAULT 0,
+  `full_address` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `prayer_settings_user_id_unique` (`user_id`),
+  CONSTRAINT `prayer_settings_user_id_foreign` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------
+-- 18. جدول سجلات الهجرة (migrations)
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS `migrations`;
 CREATE TABLE `migrations` (
@@ -377,7 +410,8 @@ INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES
 (11, '2026_11_21_180000_add_title_to_khatmahs_table', 1),
 (12, '2026_11_22_190000_create_protection_settings_table', 1),
 (13, '2026_11_24_165802_add_indexes_and_active_state_to_tables', 1),
-(14, '2026_11_24_193000_add_timezone_soft_deletes_and_audit_tables', 1);
+(14, '2026_11_24_193000_add_timezone_soft_deletes_and_audit_tables', 1),
+(15, '2026_11_28_000001_create_prayer_settings_table', 1);
 
 SET FOREIGN_KEY_CHECKS = 1;
 COMMIT;

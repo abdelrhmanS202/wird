@@ -28,12 +28,6 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
 
-  final List<String> _pageTitles = const [
-    'مواقيت الصلاة',
-    'الورد الحالي',
-    'تعيين ورد',
-  ];
-
   @override
   void dispose() {
     _pageController.dispose();
@@ -44,13 +38,13 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // FIXED-HEIGHT HERO CAROUSEL CONTAINER
-        SizedBox(
-          height: 252,
-          child: PageView(
+    return SizedBox(
+      height: 256,
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          // 1. CAROUSEL PAGES
+          PageView(
             controller: _pageController,
             onPageChanged: (idx) => setState(() => _currentPage = idx),
             children: [
@@ -66,71 +60,61 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
               _buildAddWirdCard(context, isDark),
             ],
           ),
-        ),
 
-        const SizedBox(height: 10),
-
-        // PREDICTABLE & ACCESSIBLE SEGMENTED INDICATOR
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 4),
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF13251D) : const Color(0xFFF0EBE1),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark ? Colors.white10 : const Color(0xFFE2D9C8),
-              width: 0.8,
-            ),
-          ),
-          child: Row(
-            children: List.generate(3, (index) {
-              final isSelected = _currentPage == index;
-              return Expanded(
-                child: InkWell(
-                  onTap: () {
-                    _pageController.animateToPage(
-                      index,
-                      duration: const Duration(milliseconds: 300),
+          // 2. ELEGANT EMBEDDED PAGINATION DOTS INDICATOR
+          Positioned(
+            bottom: 7,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.32),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  width: 0.6,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(3, (index) {
+                  final isSelected = _currentPage == index;
+                  return GestureDetector(
+                    onTap: () {
+                      _pageController.animateToPage(
+                        index,
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      );
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
                       curve: Curves.easeInOut,
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeInOut,
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    decoration: BoxDecoration(
-                      color: isSelected ? AppColors.primary : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: isSelected
-                          ? [
-                              BoxShadow(
-                                color: AppColors.primary.withValues(alpha: 0.25),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: Center(
-                      child: Text(
-                        _pageTitles[index],
-                        style: GoogleFonts.rubik(
-                          fontSize: 11.5,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                          color: isSelected
-                              ? Colors.white
-                              : (isDark ? Colors.white60 : AppColors.textSecondaryLight),
-                        ),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      height: 5,
+                      width: isSelected ? 20 : 6,
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppColors.accent
+                            : Colors.white.withValues(alpha: 0.40),
+                        borderRadius: BorderRadius.circular(3),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: AppColors.accent.withValues(alpha: 0.4),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ]
+                            : null,
                       ),
                     ),
-                  ),
-                ),
-              );
-            }),
+                  );
+                }),
+              ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -143,7 +127,7 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
           final progress = khatmah.progressPercentage;
 
           return Container(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topRight,
@@ -268,21 +252,24 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
                         },
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.timer_outlined, color: AppColors.accent, size: 14),
-                              const SizedBox(width: 4),
-                              Text(
-                                'خلوة الورد',
-                                style: GoogleFonts.rubik(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
-                              ),
-                            ],
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.timer_outlined, color: AppColors.accent, size: 14),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'خلوة الورد',
+                                  style: GoogleFonts.rubik(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -305,21 +292,24 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
                         },
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.directions_car_filled_rounded, color: AppColors.accent, size: 14),
-                              const SizedBox(width: 4),
-                              Text(
-                                'المواصلات',
-                                style: GoogleFonts.rubik(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
-                              ),
-                            ],
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.headphones_rounded, color: AppColors.accent, size: 14),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'سماع وتفسير',
+                                  style: GoogleFonts.rubik(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -344,20 +334,23 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
                         },
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 5),
                           decoration: BoxDecoration(
                             color: AppColors.goldBonus.withValues(alpha: 0.22),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.bolt_rounded, color: AppColors.goldBonus, size: 14),
-                              const SizedBox(width: 3),
-                              Text(
-                                'إنقاذ السلسلة',
-                                style: GoogleFonts.rubik(fontSize: 11, color: AppColors.goldBonus, fontWeight: FontWeight.bold),
-                              ),
-                            ],
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              children: [
+                                const Icon(Icons.bolt_rounded, color: AppColors.goldBonus, size: 14),
+                                const SizedBox(width: 3),
+                                Text(
+                                  'إنقاذ السلسلة',
+                                  style: GoogleFonts.rubik(fontSize: 11, color: AppColors.goldBonus, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -446,7 +439,7 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
 
   Widget _buildAddWirdCard(BuildContext context, bool isDark) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topRight,
@@ -529,6 +522,8 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
                   String? prayerName,
                   int offsetMinutes = 0,
                   int preAlarmMinutes = 10,
+                  String sleepGuardMode = 'auto_block',
+                  int sleepSnoozeMinutes = 10,
                   int targetUnits = 1,
                   String unitLabel = 'صفحة',
                   String frequency = 'daily',
@@ -545,6 +540,8 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
                         prayerName: prayerName,
                         offsetMinutes: offsetMinutes,
                         preAlarmMinutes: preAlarmMinutes,
+                        sleepGuardMode: sleepGuardMode,
+                        sleepSnoozeMinutes: sleepSnoozeMinutes,
                         targetUnits: targetUnits,
                         unitLabel: unitLabel,
                         frequency: frequency,

@@ -16,6 +16,7 @@ import '../../sleep/presentation/screens/sleep_wird_screen.dart';
 import '../../quran/presentation/screens/quran_screen.dart';
 import '../../auth/presentation/cubit/auth_cubit.dart';
 import '../../auth/presentation/cubit/auth_state.dart';
+import '../../prayer_times/presentation/screens/qibla_compass_screen.dart';
 import '../../protection/presentation/cubit/protection_cubit.dart';
 import '../../protection/presentation/cubit/protection_state.dart';
 import '../../protection/presentation/screens/protection_dashboard_screen.dart';
@@ -25,10 +26,12 @@ import '../../wird_manager/presentation/cubit/wird_state.dart';
 import '../../wird_manager/presentation/screens/all_wirds_screen.dart';
 import '../../wird_manager/presentation/widgets/add_wird_sheet.dart';
 import '../../wird_manager/presentation/widgets/physical_mushaf_dialog.dart';
+import '../../wird_manager/presentation/widgets/voice_oath_verification_dialog.dart';
 import '../../wird_manager/presentation/widgets/wird_card.dart';
 import '../../wird_manager/presentation/widgets/wird_options_sheet.dart';
 import '../widgets/daily_spiritual_audit_sheet.dart';
 import '../widgets/home_hero_carousel.dart';
+import 'achievements_dashboard_screen.dart';
 
 class HomeDashboardView extends StatelessWidget {
   final VoidCallback? onNavigateToProfile;
@@ -87,6 +90,34 @@ class HomeDashboardView extends StatelessWidget {
           ],
         ),
         actions: [
+          // Achievements & Monthly Progress Dashboard Button
+          IconButton(
+            icon: Icon(
+              Icons.insights_rounded,
+              color: isDark ? AppColors.goldBonus : AppColors.primary,
+            ),
+            tooltip: 'لوحة الإنجازات والتقارير',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AchievementsDashboardScreen()),
+              );
+            },
+          ),
+          // Live Interactive Qibla Compass Button
+          IconButton(
+            icon: Icon(
+              Icons.explore_rounded,
+              color: isDark ? AppColors.goldBonus : AppColors.primary,
+            ),
+            tooltip: 'بوصلة القبلة',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const QiblaCompassScreen()),
+              );
+            },
+          ),
           // Instant Theme Switcher Button
           BlocBuilder<ThemeCubit, ThemeMode>(
             builder: (context, themeMode) {
@@ -348,14 +379,11 @@ class HomeDashboardView extends StatelessWidget {
             ),
             const SizedBox(height: 10),
 
-            // Optimized Quick Add Shortcuts Bar
-            SizedBox(
-              height: 42,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                children: [
-                  _buildQuickAddPill(
+            // Quick Access Actions: قائمة كل الأوراد & ورد محاسبة النفس الليلية
+            Row(
+              children: [
+                Expanded(
+                  child: _buildQuickActionCard(
                     context: context,
                     label: 'قائمة كل الأوراد',
                     icon: Icons.list_alt_rounded,
@@ -363,45 +391,10 @@ class HomeDashboardView extends StatelessWidget {
                     onTap: () => Navigator.push(context, AllWirdsScreen.route()),
                     isDark: isDark,
                   ),
-                  const SizedBox(width: 8),
-                  _buildQuickAddPill(
-                    context: context,
-                    label: 'أذكار الصباح والمساء',
-                    icon: Icons.auto_awesome_rounded,
-                    color: AppColors.goldBonus,
-                    onTap: () => _quickAddAndOpenWird(
-                      context,
-                      type: 'adhkar',
-                      title: 'أذكار الصباح والمساء',
-                      scheduleType: 'prayer_linked',
-                      prayerName: 'الفجر',
-                      offsetMinutes: 20,
-                      targetUnits: 1,
-                      unitLabel: 'جلسة ذكر',
-                      screenBuilder: (id) => AdhkarScreen(linkedWirdId: id),
-                    ),
-                    isDark: isDark,
-                  ),
-                  const SizedBox(width: 8),
-                  _buildQuickAddPill(
-                    context: context,
-                    label: 'ورد النوم والسكينة',
-                    icon: Icons.bedtime_rounded,
-                    color: const Color(0xFF3F51B5),
-                    onTap: () => _quickAddAndOpenWird(
-                      context,
-                      type: 'sleep',
-                      title: 'ورد النوم والسكينة',
-                      scheduleType: 'fixed_time',
-                      fixedTime: '22:30',
-                      targetUnits: 1,
-                      unitLabel: 'جلسة سكينة',
-                      screenBuilder: (id) => SleepWirdScreen(linkedWirdId: id),
-                    ),
-                    isDark: isDark,
-                  ),
-                  const SizedBox(width: 8),
-                  _buildQuickAddPill(
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildQuickActionCard(
                     context: context,
                     label: 'محاسبة النفس الليلية',
                     icon: Icons.psychology_rounded,
@@ -409,53 +402,8 @@ class HomeDashboardView extends StatelessWidget {
                     onTap: () => DailySpiritualAuditSheet.show(context),
                     isDark: isDark,
                   ),
-                  const SizedBox(width: 8),
-                  _buildQuickAddPill(
-                    context: context,
-                    label: 'ورد الحديث (رياض الصالحين)',
-                    icon: Icons.format_quote_rounded,
-                    color: const Color(0xFF8E24AA),
-                    onTap: () => _quickAddAndOpenWird(
-                      context,
-                      type: 'hadith',
-                      title: 'رياض الصالحين',
-                      scheduleType: 'fixed_time',
-                      fixedTime: '08:00',
-                      targetUnits: 3,
-                      unitLabel: 'أحاديث',
-                      screenBuilder: (id) => HadithReaderScreen(linkedWirdId: id, targetUnits: 3),
-                    ),
-                    isDark: isDark,
-                  ),
-                  const SizedBox(width: 8),
-                  _buildQuickAddPill(
-                    context: context,
-                    label: 'ورد قراءة الكتب النافعة',
-                    icon: Icons.auto_stories_rounded,
-                    color: const Color(0xFF1E88E5),
-                    onTap: () => _quickAddAndOpenWird(
-                      context,
-                      type: 'reading',
-                      title: 'ورد قراءة الكتب',
-                      scheduleType: 'fixed_time',
-                      fixedTime: '20:00',
-                      targetUnits: 10,
-                      unitLabel: 'صفحات',
-                      screenBuilder: (id) => BookReadingScreen(linkedWirdId: id, targetPages: 10),
-                    ),
-                    isDark: isDark,
-                  ),
-                  const SizedBox(width: 8),
-                  _buildQuickAddPill(
-                    context: context,
-                    label: '+ إضافة ورد للجدول',
-                    icon: Icons.add_circle_outline_rounded,
-                    color: AppColors.primary,
-                    onTap: () => _openAddWirdSheet(context),
-                    isDark: isDark,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
             const SizedBox(height: 14),
 
@@ -572,7 +520,13 @@ class HomeDashboardView extends StatelessWidget {
                         onTap: () => _openWirdContent(context, wird),
                         onOptionsTap: () => WirdOptionsSheet.show(context, wird: wird),
                         onLongPress: () => WirdOptionsSheet.show(context, wird: wird),
-                        onToggle: () => context.read<WirdCubit>().toggleComplete(wird.id),
+                        onToggle: () {
+                          if (!wird.isCompletedToday) {
+                            VoiceOathVerificationDialog.show(context, wird: wird);
+                          } else {
+                            context.read<WirdCubit>().toggleComplete(wird.id);
+                          }
+                        },
                       );
                     },
                   );
@@ -600,6 +554,8 @@ class HomeDashboardView extends StatelessWidget {
         String? prayerName,
         int offsetMinutes = 0,
         int preAlarmMinutes = 10,
+        String sleepGuardMode = 'auto_block',
+        int sleepSnoozeMinutes = 10,
         int targetUnits = 1,
         String unitLabel = 'صفحة',
         String frequency = 'daily',
@@ -616,6 +572,8 @@ class HomeDashboardView extends StatelessWidget {
               prayerName: prayerName,
               offsetMinutes: offsetMinutes,
               preAlarmMinutes: preAlarmMinutes,
+              sleepGuardMode: sleepGuardMode,
+              sleepSnoozeMinutes: sleepSnoozeMinutes,
               targetUnits: targetUnits,
               unitLabel: unitLabel,
               frequency: frequency,
@@ -695,77 +653,7 @@ class HomeDashboardView extends StatelessWidget {
     }
   }
 
-  void _quickAddAndOpenWird(
-    BuildContext context, {
-    required String type,
-    required String title,
-    required String scheduleType,
-    String? fixedTime,
-    String? prayerName,
-    int offsetMinutes = 0,
-    required int targetUnits,
-    required String unitLabel,
-    required Widget Function(int? wirdId) screenBuilder,
-  }) {
-    final wirdState = context.read<WirdCubit>().state;
-    int? matchedWirdId;
-
-    List<WirdEntity> knownWirds = [];
-    if (wirdState is WirdLoaded) {
-      knownWirds = wirdState.wirds;
-    }
-
-    final existing = knownWirds.where((w) {
-      final wType = w.type.toLowerCase().trim();
-      final wTitle = w.title.toLowerCase().trim();
-      if (wType == type.toLowerCase().trim()) return true;
-      if (type == 'hadith' && (wTitle.contains('حديث') || wTitle.contains('رياض'))) return true;
-      if (type == 'adhkar' && (wTitle.contains('أذكار') || wTitle.contains('اذكار'))) return true;
-      if (type == 'sleep' && (wTitle.contains('نوم') || wTitle.contains('سكينة'))) return true;
-      if (type == 'reading' && (wTitle.contains('قراءة') || wTitle.contains('كتاب'))) return true;
-      return false;
-    }).toList();
-
-    if (existing.isNotEmpty) {
-      matchedWirdId = existing.first.id;
-    }
-
-    if (matchedWirdId == null && wirdState is! WirdLoading) {
-      // Add it to the daily schedule so it's persisted locally immediately!
-      context.read<WirdCubit>().addNewWird(
-            title: title,
-            type: type,
-            scheduleType: scheduleType,
-            fixedTime: fixedTime,
-            prayerName: prayerName,
-            offsetMinutes: offsetMinutes,
-            targetUnits: targetUnits,
-            unitLabel: unitLabel,
-            frequency: 'daily',
-            durationPlan: 'lifetime',
-          );
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'تمت إضافة $title إلى جدول أورادك اليومية بنجاح ✨',
-            style: GoogleFonts.rubik(fontSize: 13, fontWeight: FontWeight.w600),
-          ),
-          backgroundColor: AppColors.primary,
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      );
-    }
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => screenBuilder(matchedWirdId)),
-    );
-  }
-
-  Widget _buildQuickAddPill({
+  Widget _buildQuickActionCard({
     required BuildContext context,
     required String label,
     required IconData icon,
@@ -777,7 +665,7 @@ class HomeDashboardView extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF13251D) : const Color(0xFFF3ECE0),
           borderRadius: BorderRadius.circular(14),
@@ -785,18 +673,36 @@ class HomeDashboardView extends StatelessWidget {
             color: isDark ? Colors.white12 : const Color(0xFFE2D8C6),
             width: 1,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.04),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 17),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: GoogleFonts.rubik(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : AppColors.primary,
+            Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: color, size: 16),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                style: GoogleFonts.rubik(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : AppColors.primary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../quran/presentation/screens/quran_screen.dart';
 
@@ -77,13 +78,13 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
             const Icon(Icons.verified_rounded, color: AppColors.accent, size: 26),
             const SizedBox(width: 8),
             Text(
-              'اكتملت خلوة الورد المباركة',
+              context.tr('focus_completed_title'),
               style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 16),
             ),
           ],
         ),
         content: Text(
-          'تقبل الله طاعتك وخلوتك مع كتابه الكريم. هل ترغب في تسجيل إتمام ورد اليوم الآن؟',
+          context.tr('focus_completed_body'),
           style: GoogleFonts.rubik(fontSize: 13, height: 1.5),
         ),
         actions: [
@@ -92,7 +93,7 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
               Navigator.pop(ctx);
               Navigator.pop(context);
             },
-            child: Text('لاحقاً', style: GoogleFonts.rubik(color: Colors.grey)),
+            child: Text(context.tr('later'), style: GoogleFonts.rubik(color: Colors.grey)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -106,7 +107,7 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
               widget.onCompleted?.call();
             },
             child: Text(
-              'تسجيل الإنجاز الآن',
+              context.tr('record_progress_now'),
               style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
             ),
           ),
@@ -141,7 +142,7 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
       backgroundColor: isDark ? AppColors.scaffoldDark : const Color(0xFFF9F5EE),
       appBar: AppBar(
         title: Text(
-          'خلوة الورد والتركيز',
+          context.tr('focus_screen_title'),
           style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
         ),
         actions: [
@@ -156,7 +157,7 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
             },
             icon: const Icon(Icons.auto_stories_rounded, size: 18, color: AppColors.primary),
             label: Text(
-              'فتح المصحف',
+              context.tr('open_mushaf'),
               style: GoogleFonts.rubik(fontWeight: FontWeight.bold, color: AppColors.primary),
             ),
           ),
@@ -188,7 +189,7 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'اقطع شتات الدنيا وأقبل على كتاب ربك بتدبر وسكينة',
+                      context.tr('focus_quote_sub'),
                       style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey),
                     ),
                   ],
@@ -224,7 +225,7 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        _isRunning ? 'جلسة التركيز نشطة' : 'جاهز للبدء',
+                        _isRunning ? context.tr('focus_active') : context.tr('focus_ready'),
                         style: GoogleFonts.rubik(fontSize: 12.5, color: Colors.grey),
                       ),
                     ],
@@ -236,7 +237,7 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
               // Quick Duration Selection Chips (When not running)
               if (!_isRunning) ...[
                 Text(
-                  'اختر مدة الجلسة',
+                  context.tr('choose_session_duration'),
                   style: GoogleFonts.rubik(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.grey),
                 ),
                 const SizedBox(height: 10),
@@ -247,7 +248,7 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: ChoiceChip(
-                        label: Text('$mins د', style: GoogleFonts.rubik(fontSize: 12)),
+                        label: Text('$mins ${context.tr('minute_short')}', style: GoogleFonts.rubik(fontSize: 12)),
                         selected: isSelected,
                         selectedColor: AppColors.primary,
                         labelStyle: TextStyle(
@@ -276,7 +277,7 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
                   ),
                   icon: Icon(_isRunning ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 24),
                   label: Text(
-                    _isRunning ? 'إيقاف مؤقت' : 'بدء خلوة الورد الآن',
+                    _isRunning ? context.tr('pause_timer') : context.tr('start_focus_now'),
                     style: GoogleFonts.rubik(fontSize: 15, fontWeight: FontWeight.bold),
                   ),
                 ),

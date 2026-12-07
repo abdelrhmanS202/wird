@@ -57,7 +57,7 @@ class _QuranPlaybackRangeSheetState extends State<QuranPlaybackRangeSheet> {
 
     if (pageAyahs.isNotEmpty) {
       _fromAyah = pageAyahs.first.numberInSurah;
-      _toAyah = pageAyahs.last.numberInSurah;
+      _toAyah = _selectedSurah.ayahCount;
     } else {
       _fromAyah = 1;
       _toAyah = _selectedSurah.ayahCount;
@@ -95,6 +95,9 @@ class _QuranPlaybackRangeSheetState extends State<QuranPlaybackRangeSheet> {
   Future<void> _startListening() async {
     final from = _fromAyah.clamp(1, _selectedSurah.ayahCount);
     final to = _toAyah.clamp(from, _selectedSurah.ayahCount);
+    debugPrint(
+      '[QuranAudio] RangeSheet._startListening: surah=${_selectedSurah.number} (${_selectedSurah.name}), from=$from, to=$to, total=${_selectedSurah.ayahCount}, reciter=${_selectedReciter.id} (${_selectedReciter.subfolder})',
+    );
 
     Navigator.pop(context);
 

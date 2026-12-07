@@ -17,7 +17,6 @@ object SoundCatalog {
         // Friday & Salawat
         SoundCatalogEntry("yaaimsale", "الصلاة على النبي ﷺ (مخصص)", "الصوت المعتمد", "friday", "yaaimsale"),
         SoundCatalogEntry("alafasy_salawat", "الصلاة على النبي ﷺ", "الشيخ مشاري العفاسي", "friday", "quran_salawat"),
-        SoundCatalogEntry("alafasy_kahf", "واذكر ربك إذا نسيت (سورة الكهف)", "الشيخ مشاري العفاسي", "friday", "quran_wazkur"),
 
         // Sleep
         SoundCatalogEntry("alafasy_subata", "وجعلنا نومكم سباتاً", "الشيخ مشاري العفاسي", "sleep", "quran_subata"),
@@ -70,9 +69,9 @@ object SoundCatalog {
             "sleep" -> "quran_subata"
             "quran" -> "quran_tatmain"
             "friday" -> "yaaimsale"
-            "prayer" -> "quran_bismillah"
-            "temptation" -> "quran_wazkur"
-            else -> "quran_wazkur"
+            "prayer" -> "tone_gentle"
+            "temptation" -> "quran_tatmain"
+            else -> "tone_serene"
         }
     }
 }

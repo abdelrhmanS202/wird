@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/services/ringtone_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/custom_audio_library_card.dart';
 import '../../domain/entities/wird_entity.dart';
 import '../../domain/services/wird_schedule_validator.dart';
 import '../cubit/wird_cubit.dart';
@@ -21,6 +23,8 @@ class AddWirdSheet extends StatefulWidget {
     String? prayerName,
     int offsetMinutes,
     int preAlarmMinutes,
+    String sleepGuardMode,
+    int sleepSnoozeMinutes,
     int targetUnits,
     String unitLabel,
     String frequency,
@@ -48,6 +52,8 @@ class AddWirdSheet extends StatefulWidget {
       String? prayerName,
       int offsetMinutes,
       int preAlarmMinutes,
+      String sleepGuardMode,
+      int sleepSnoozeMinutes,
       int targetUnits,
       String unitLabel,
       String frequency,
@@ -87,17 +93,26 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
   String _selectedPrayer = 'الفجر';
   TimeOfDay _selectedTime = const TimeOfDay(hour: 6, minute: 0);
   int _preAlarm = 10;
-  bool _enableSocialBlocker = true;
+  String _sleepGuardMode = 'auto_block'; // auto_block, notify_then_block
+  int _sleepSnoozeMinutes = 10; // 5..30
+  bool _blockSocialMedia = false;
+  bool _blockBeforeStart = false;
+  String _alertRingMode = 'app_sound'; // ring_loud, app_sound, silent
+  String _alertSoundRaw = 'tone_gentle';
+  bool _ringOnSilent = true;
+  bool _boostVolume = false;
+  String? _customSoundPath;
+  String? _customSoundName;
+  bool _isPreviewPlaying = false;
   Map<String, String>? _prayerTimesMap;
 
   final List<Map<String, dynamic>> _types = [
     {'type': 'quran', 'label': 'ورد قرآن', 'icon': Icons.menu_book_rounded, 'color': AppColors.primary},
-    {'type': 'adhkar', 'label': 'أذكار الصباح والمساء', 'icon': Icons.auto_awesome_rounded, 'color': AppColors.accent},
+    {'type': 'custom', 'label': 'ورد خاص باسمك', 'icon': Icons.edit_note_rounded, 'color': const Color(0xFF0D9488)},
     {'type': 'sleep', 'label': 'ورد النوم', 'icon': Icons.bedtime_rounded, 'color': const Color(0xFF3F51B5)},
     {'type': 'youtube', 'label': 'يوتيوب', 'icon': Icons.play_circle_fill_rounded, 'color': const Color(0xFFE53935)},
     {'type': 'reading', 'label': 'قراءة كتب', 'icon': Icons.auto_stories_rounded, 'color': const Color(0xFF1E88E5)},
     {'type': 'hadith', 'label': 'ورد حديث', 'icon': Icons.format_quote_rounded, 'color': const Color(0xFF8E24AA)},
-    {'type': 'custom', 'label': 'عادة أو ذكر', 'icon': Icons.check_circle_rounded, 'color': AppColors.accent},
   ];
 
   // Days of week list
@@ -113,6 +128,7 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
 
   @override
   void dispose() {
+    RingtoneService.instance.stopPreview();
     _titleController.dispose();
     _unitsController.dispose();
     _startPageController.dispose();
@@ -126,11 +142,6 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
       if (type == 'quran') {
         _titleController.text = 'ورد القرآن الكريم';
         _unitsController.text = '5';
-      } else if (type == 'adhkar') {
-        _titleController.text = 'أذكار الصباح والمساء';
-        _unitsController.text = '1';
-        _scheduleType = 'prayer_linked';
-        _selectedPrayer = 'الفجر';
       } else if (type == 'sleep') {
         _titleController.text = 'ورد النوم والاستيقاظ المبكر';
         _unitsController.text = '7';
@@ -147,8 +158,8 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
         _titleController.text = 'رياض الصالحين';
         _unitsController.text = '3';
       } else {
-        _titleController.text = 'أذكار وعادة طيبة';
-        _unitsController.text = '1';
+        _titleController.text = '';
+        _unitsController.text = '15';
       }
     });
   }
@@ -182,6 +193,18 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
       _scheduleType = w.scheduleType;
       _selectedPrayer = w.prayerName ?? 'الفجر';
       _preAlarm = w.preAlarmMinutes;
+      _sleepGuardMode = w.sleepGuardMode;
+      _sleepSnoozeMinutes = w.sleepSnoozeMinutes.clamp(5, 30);
+      _blockSocialMedia = w.blockSocialMedia;
+      _blockBeforeStart = w.blockBeforeMinutes > 0;
+      _alertRingMode = w.alertRingMode;
+      if (w.alertSoundRaw != null && w.alertSoundRaw!.isNotEmpty) {
+        _alertSoundRaw = w.alertSoundRaw!;
+      }
+      _ringOnSilent = w.ringOnSilent;
+      _boostVolume = w.boostVolume;
+      _customSoundName = w.customSoundName;
+      _loadLocalCustomConfig(w.title);
       if (w.fixedTime != null && w.fixedTime!.contains(':')) {
         final parts = w.fixedTime!.split(':');
         _selectedTime = TimeOfDay(hour: int.tryParse(parts[0]) ?? 6, minute: int.tryParse(parts[1]) ?? 0);
@@ -211,6 +234,28 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
       }
     }
     _loadPrayerTimes();
+  }
+
+  Future<void> _loadLocalCustomConfig(String title) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('wird_custom_configs_json');
+      if (raw == null || raw.isEmpty) return;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final cfg = map[title];
+      if (cfg is Map<String, dynamic> && mounted) {
+        setState(() {
+          _blockSocialMedia = cfg['blockSocialMedia'] as bool? ?? _blockSocialMedia;
+          _blockBeforeStart = ((cfg['blockBeforeMinutes'] as int?) ?? 0) > 0;
+          _alertRingMode = cfg['alertRingMode'] as String? ?? _alertRingMode;
+          _alertSoundRaw = cfg['alertSoundRaw'] as String? ?? _alertSoundRaw;
+          _ringOnSilent = cfg['ringOnSilent'] as bool? ?? _ringOnSilent;
+          _boostVolume = cfg['boostVolume'] as bool? ?? _boostVolume;
+          _customSoundPath = cfg['customSoundPath'] as String? ?? _customSoundPath;
+          _customSoundName = cfg['customSoundName'] as String? ?? _customSoundName;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadPrayerTimes() async {
@@ -362,7 +407,7 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                   ),
                   const SizedBox(height: 10),
                   SizedBox(
-                    height: 80,
+                    height: 94,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: _types.length,
@@ -377,7 +422,7 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
                             width: 105,
-                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
                             decoration: BoxDecoration(
                               color: isSelected
                                   ? color.withValues(alpha: isDark ? 0.35 : 0.15)
@@ -395,6 +440,7 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                             ),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   item['icon'] as IconData,
@@ -405,8 +451,11 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                                 Text(
                                   item['label'] as String,
                                   textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.rubik(
                                     fontSize: 11.5,
+                                    height: 1.2,
                                     fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                     color: isSelected ? (isDark ? Colors.white : color) : Colors.grey,
                                   ),
@@ -427,7 +476,9 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                       labelText: 'عنوان الورد',
                       hintText: _selectedType == 'youtube'
                           ? 'مثال: سلسلة فقه السيرة، بودكاست وعي...'
-                          : 'اسم الورد اليومي',
+                          : _selectedType == 'custom'
+                              ? 'اكتب اسم وردك الخاص (مثال: قيام الليل، صلة الرحم...)'
+                              : 'اسم الورد اليومي',
                       fillColor: cardBg,
                       prefixIcon: const Icon(Icons.bookmark_outline_rounded, color: AppColors.primary),
                     ),
@@ -892,45 +943,293 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                   ),
                   const SizedBox(height: 16),
 
-                  // 8. SOCIAL MEDIA BLOCKER TOGGLE
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.shield_rounded, color: AppColors.accent),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                  // 8. SOCIAL MEDIA BLOCKER TOGGLE (Specifically for Sleep Wird)
+                  if (_selectedType == 'sleep') ...[
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.accent.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.accent.withValues(alpha: 0.25)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Text(
-                                _selectedType == 'sleep'
-                                    ? 'حظر السوشيال ميديا وتطبيقات الفيديو'
-                                    : 'حظر السوشيال ميديا أثناء هذا الورد',
-                                style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5),
-                              ),
-                              Text(
-                                _selectedType == 'sleep'
-                                    ? 'قفل يوتيوب، تيك توك، فيسبوك، وإنستجرام لضمان نوم عميق والاستيقاظ لصلاة الفجر'
-                                    : 'قفل فيسبوك وإنستجرام وتفعيل شاشة التركيز',
-                                style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
+                              const Icon(Icons.shield_moon_rounded, color: AppColors.accent),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'وضع الحماية وقت النوم',
+                                  style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5),
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                        Switch(
-                          value: _enableSocialBlocker,
-                          activeThumbColor: AppColors.accent,
-                          onChanged: (v) => setState(() => _enableSocialBlocker = v),
-                        ),
-                      ],
+                          const SizedBox(height: 10),
+                          RadioListTile<String>(
+                            value: 'auto_block',
+                            groupValue: _sleepGuardMode,
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            activeColor: AppColors.primary,
+                            title: Text('حظر السوشيال ميديا تلقائياً', style: GoogleFonts.rubik(fontSize: 13, fontWeight: FontWeight.w600)),
+                            subtitle: Text('يُقفل يوتيوب وتيك توك وإنستجرام تلقائياً عند موعد النوم', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
+                            onChanged: (v) {
+                              if (v != null) setState(() => _sleepGuardMode = v);
+                            },
+                          ),
+                          RadioListTile<String>(
+                            value: 'notify_then_block',
+                            groupValue: _sleepGuardMode,
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            activeColor: AppColors.primary,
+                            title: Text('إشعار تفاعلي أولاً (أذكار / إغلاق الهاتف)', style: GoogleFonts.rubik(fontSize: 13, fontWeight: FontWeight.w600)),
+                            subtitle: Text('يظهر إشعار: افتح أذكار النوم أو اضغط إغلاق الهاتف لتفعيل الحظر', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
+                            onChanged: (v) {
+                              if (v != null) setState(() => _sleepGuardMode = v);
+                            },
+                          ),
+                          if (_sleepGuardMode == 'notify_then_block') ...[
+                            const Divider(height: 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'إعادة التذكير عند تجاهل الإشعار:',
+                                    style: GoogleFonts.rubik(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                DropdownButton<int>(
+                                  value: _sleepSnoozeMinutes,
+                                  isDense: true,
+                                  underline: const SizedBox.shrink(),
+                                  items: const [
+                                    DropdownMenuItem(value: 5, child: Text('كل 5 دقائق')),
+                                    DropdownMenuItem(value: 10, child: Text('كل 10 دقائق')),
+                                    DropdownMenuItem(value: 15, child: Text('كل 15 دقيقة')),
+                                    DropdownMenuItem(value: 20, child: Text('كل 20 دقيقة')),
+                                    DropdownMenuItem(value: 25, child: Text('كل 25 دقيقة')),
+                                    DropdownMenuItem(value: 30, child: Text('كل 30 دقيقة')),
+                                  ],
+                                  onChanged: (val) {
+                                    if (val != null) setState(() => _sleepSnoozeMinutes = val);
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 24),
+                    const SizedBox(height: 24),
+                  ] else ...[
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SwitchListTile.adaptive(
+                            value: _blockSocialMedia,
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            activeColor: AppColors.primary,
+                            title: Text(
+                              'حظر السوشيال ميديا وقت هذا الورد',
+                              style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                            subtitle: Text(
+                              'يمنع تصفح التطبيقات المشتتة أثناء موعد الورد',
+                              style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey.shade600),
+                            ),
+                            onChanged: (v) => setState(() => _blockSocialMedia = v),
+                          ),
+                          if (_blockSocialMedia && _preAlarm > 0)
+                            CheckboxListTile(
+                              value: _blockBeforeStart,
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              activeColor: AppColors.primary,
+                              title: Text(
+                                'بدء الحظر قبل الموعد بـ $_preAlarm دقيقة',
+                                style: GoogleFonts.rubik(fontSize: 12),
+                              ),
+                              onChanged: (v) => setState(() => _blockBeforeStart = v ?? false),
+                            ),
+                          const Divider(height: 16),
+                          Text(
+                            'طريقة وصوت التنبيه وقت الورد',
+                            style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 12.5),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              ChoiceChip(
+                                label: Text('رنين ورفع الصوت', style: GoogleFonts.rubik(fontSize: 11.5)),
+                                selected: _alertRingMode == 'ring_loud',
+                                onSelected: (_) => setState(() => _alertRingMode = 'ring_loud'),
+                              ),
+                              ChoiceChip(
+                                label: Text('نغمة التطبيق', style: GoogleFonts.rubik(fontSize: 11.5)),
+                                selected: _alertRingMode == 'app_sound',
+                                onSelected: (_) => setState(() => _alertRingMode = 'app_sound'),
+                              ),
+                              ChoiceChip(
+                                label: Text('صامت (اهتزاز)', style: GoogleFonts.rubik(fontSize: 11.5)),
+                                selected: _alertRingMode == 'silent',
+                                onSelected: (_) => setState(() => _alertRingMode = 'silent'),
+                              ),
+                            ],
+                          ),
+                          if (_alertRingMode != 'silent') ...[
+                            const SizedBox(height: 6),
+                            SwitchListTile.adaptive(
+                              value: _ringOnSilent,
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              activeColor: AppColors.primary,
+                              title: Text(
+                                'الرنين حتى في الوضع الصامت',
+                                style: GoogleFonts.rubik(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                'يعمل صوت التنبيه حتى لو الهاتف في الوضع الصامت',
+                                style: GoogleFonts.rubik(fontSize: 10.5, color: Colors.grey.shade600),
+                              ),
+                              onChanged: (v) => setState(() => _ringOnSilent = v),
+                            ),
+                            SwitchListTile.adaptive(
+                              value: _boostVolume,
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              activeColor: AppColors.primary,
+                              title: Text(
+                                'رفع مستوى الصوت تلقائياً',
+                                style: GoogleFonts.rubik(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                'يرفع صوت المنبه عند حلول موعد الورد',
+                                style: GoogleFonts.rubik(fontSize: 10.5, color: Colors.grey.shade600),
+                              ),
+                              onChanged: (v) => setState(() => _boostVolume = v),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Text('الصوت:', style: GoogleFonts.rubik(fontSize: 12, fontWeight: FontWeight.w600)),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: DropdownButton<String>(
+                                    value: _alertSoundRaw,
+                                    isExpanded: true,
+                                    isDense: true,
+                                    underline: const SizedBox.shrink(),
+                                    items: const [
+                                      DropdownMenuItem(value: 'tone_gentle', child: Text('رنة هادئة ناعمة')),
+                                      DropdownMenuItem(value: 'tone_serene', child: Text('نغمة الصفاء والسكينة')),
+                                      DropdownMenuItem(value: 'tone_ping', child: Text('نقرة تنبيه سريعة')),
+                                      DropdownMenuItem(value: 'quran_tatmain', child: Text('ألا بذكر الله تطمئن القلوب')),
+                                      DropdownMenuItem(value: 'quran_inshirah', child: Text('ألم نشرح لك صدرك')),
+                                      DropdownMenuItem(value: 'system', child: Text('نغمة الجهاز الافتراضية')),
+                                    ],
+                                    onChanged: (val) {
+                                      if (val != null) {
+                                        RingtoneService.instance.stopPreview();
+                                        setState(() {
+                                          _alertSoundRaw = val;
+                                          _customSoundPath = null;
+                                          _customSoundName = null;
+                                          _isPreviewPlaying = false;
+                                        });
+                                      }
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                IconButton(
+                                  tooltip: _isPreviewPlaying ? 'إيقاف' : 'تشغيل المعاينة',
+                                  icon: Icon(
+                                    _isPreviewPlaying ? Icons.stop_circle_rounded : Icons.play_circle_filled_rounded,
+                                    color: AppColors.primary,
+                                    size: 28,
+                                  ),
+                                  onPressed: () async {
+                                    if (_isPreviewPlaying) {
+                                      await RingtoneService.instance.stopPreview();
+                                      if (mounted) setState(() => _isPreviewPlaying = false);
+                                      return;
+                                    }
+                                    final item = RingtoneService.availableRingtones.firstWhere(
+                                      (r) => r.rawName == _alertSoundRaw,
+                                      orElse: () => RingtoneService.availableRingtones.first,
+                                    );
+                                    setState(() => _isPreviewPlaying = true);
+                                    await RingtoneService.instance.playPreview(
+                                      item,
+                                      onCompleted: () {
+                                        if (mounted) setState(() => _isPreviewPlaying = false);
+                                      },
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            if (_customSoundName != null && _customSoundName!.isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                margin: const EdgeInsets.only(bottom: 8),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.music_note_rounded, size: 16, color: AppColors.primary),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'الملف المخصص: $_customSoundName',
+                                        style: GoogleFonts.rubik(fontSize: 11.5, fontWeight: FontWeight.w600),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () => setState(() {
+                                        _customSoundPath = null;
+                                        _customSoundName = null;
+                                      }),
+                                      child: const Icon(Icons.close_rounded, size: 16, color: Colors.grey),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            CustomAudioLibraryCard(
+                              category: 'wird',
+                              selectedPath: _customSoundPath,
+                              onSelected: (item) {
+                                setState(() {
+                                  _customSoundPath = item.localPath;
+                                  _customSoundName = item.name;
+                                });
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                 ],
               ),
             ),
@@ -941,7 +1240,7 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
             width: double.infinity,
             height: 52,
             child: ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
                 final title = _titleController.text.trim();
                 if (title.isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -959,6 +1258,25 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
 
                 final startPage = int.tryParse(_startPageController.text) ?? 1;
 
+                // Persist per-wird blocking & sound preferences BEFORE onSave so WirdCubit syncs them to backend
+                try {
+                  final prefs = await SharedPreferences.getInstance();
+                  final raw = prefs.getString('wird_custom_configs_json') ?? '{}';
+                  final Map<String, dynamic> map = jsonDecode(raw) as Map<String, dynamic>;
+                  map[title] = {
+                    'blockSocialMedia': _selectedType == 'sleep' ? true : _blockSocialMedia,
+                    'blockBeforeMinutes': (_blockSocialMedia && _blockBeforeStart) ? _preAlarm : 0,
+                    'alertRingMode': _alertRingMode,
+                    'alertSoundRaw': _alertSoundRaw,
+                    'ringOnSilent': _ringOnSilent,
+                    'boostVolume': _boostVolume || _alertRingMode == 'ring_loud',
+                    'customSoundPath': _customSoundPath,
+                    'customSoundName': _customSoundName,
+                  };
+                  await prefs.setString('wird_custom_configs_json', jsonEncode(map));
+                } catch (_) {}
+
+                if (!context.mounted) return;
                 Navigator.pop(context);
                 widget.onSave(
                   title: title,
@@ -967,6 +1285,8 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                   fixedTime: '${_selectedTime.hour.toString().padLeft(2, '0')}:${_selectedTime.minute.toString().padLeft(2, '0')}',
                   prayerName: _scheduleType == 'prayer_linked' ? _selectedPrayer : null,
                   preAlarmMinutes: _preAlarm,
+                  sleepGuardMode: _sleepGuardMode,
+                  sleepSnoozeMinutes: _sleepSnoozeMinutes,
                   targetUnits: int.tryParse(_unitsController.text) ?? 1,
                   unitLabel: _selectedType == 'youtube'
                       ? 'فيديو'

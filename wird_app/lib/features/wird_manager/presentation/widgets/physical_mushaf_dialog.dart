@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/wird_entity.dart';
 import '../cubit/wird_cubit.dart';
@@ -62,7 +63,7 @@ class _PhysicalMushafDialogState extends State<PhysicalMushafDialog> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'تقبل الله! سنذكرك بتأكيد الورد عند فتح التطبيق مرة أخرى',
+          context.tr('mushaf_defer_snack'),
           style: GoogleFonts.rubik(),
         ),
         backgroundColor: AppColors.primary,
@@ -103,7 +104,7 @@ class _PhysicalMushafDialogState extends State<PhysicalMushafDialog> {
 
             // Dialog Title
             Text(
-              'قراءة الورد من مصحفي الخاص',
+              context.tr('mushaf_dialog_title'),
               textAlign: TextAlign.center,
               style: GoogleFonts.rubik(
                 fontSize: 18,
@@ -126,13 +127,13 @@ class _PhysicalMushafDialogState extends State<PhysicalMushafDialog> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'المقرر لليوم:',
+                        context.tr('mushaf_today_target'),
                         style: GoogleFonts.rubik(fontSize: 12.5, color: Colors.grey),
                       ),
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
-                          'من ص $_fromPage إلى ص $_targetEndPage',
+                          '${context.tr('mushaf_from_to_prefix')} $_fromPage ${context.tr('to_page_short')} $_targetEndPage',
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.rubik(
                             fontSize: 13.5,
@@ -145,7 +146,7 @@ class _PhysicalMushafDialogState extends State<PhysicalMushafDialog> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'الكمية المستهدفة: ${widget.wird.targetUnits} صفحات',
+                    '${context.tr('mushaf_target_qty')} ${widget.wird.targetUnits} ${context.tr('pages')}',
                     style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey.shade600),
                   ),
                 ],
@@ -153,12 +154,12 @@ class _PhysicalMushafDialogState extends State<PhysicalMushafDialog> {
             ),
             const SizedBox(height: 14),
 
-            // Editable Actual End Page (in case he read to page 6 instead of 5!)
+            // Editable Actual End Page
             Row(
               children: [
                 Expanded(
                   child: Text(
-                    'الصفحة التي بلغتَها في مصحفك:',
+                    context.tr('mushaf_reached_page'),
                     style: GoogleFonts.rubik(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -205,7 +206,7 @@ class _PhysicalMushafDialogState extends State<PhysicalMushafDialog> {
                       const Icon(Icons.verified_user_rounded, color: AppColors.accent, size: 20),
                       const SizedBox(width: 6),
                       Text(
-                        'إشهاد وإقرار بذمة وصدق',
+                        context.tr('mushaf_pledge_header'),
                         style: GoogleFonts.rubik(
                           fontSize: 12.5,
                           fontWeight: FontWeight.bold,
@@ -237,7 +238,7 @@ class _PhysicalMushafDialogState extends State<PhysicalMushafDialog> {
                 onPressed: _openVoiceOathDialog,
                 icon: const Icon(Icons.mic_rounded, size: 20),
                 label: Text(
-                  'تسجيل القسم الصوتي وإثبات الإتمام',
+                  context.tr('mushaf_pledge_btn'),
                   style: GoogleFonts.rubik(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -254,7 +255,7 @@ class _PhysicalMushafDialogState extends State<PhysicalMushafDialog> {
               onPressed: _deferPledge,
               icon: const Icon(Icons.access_time_rounded, size: 16, color: Colors.grey),
               label: Text(
-                'سأقرأ الآن من مصحفي وأؤكد لاحقاً',
+                context.tr('mushaf_defer_btn'),
                 style: GoogleFonts.rubik(fontSize: 12.5, color: Colors.grey.shade600),
               ),
             ),

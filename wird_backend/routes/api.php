@@ -1,11 +1,15 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AnalyticsController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\DailySpiritualAuditController;
 use App\Http\Controllers\Api\V1\HifzController;
 use App\Http\Controllers\Api\V1\KhatmahController;
+use App\Http\Controllers\Api\V1\CustomAudioController;
+use App\Http\Controllers\Api\V1\PrayerSettingController;
 use App\Http\Controllers\Api\V1\ProtectionController;
 use App\Http\Controllers\Api\V1\SyncController;
+use App\Http\Controllers\Api\V1\TasbihController;
 use App\Http\Controllers\Api\V1\WirdController;
 use Illuminate\Support\Facades\Route;
 
@@ -36,6 +40,17 @@ Route::prefix('v1')->group(function () {
         Route::get('/protection/settings', [ProtectionController::class, 'getSettings']);
         Route::put('/protection/settings', [ProtectionController::class, 'updateSettings']);
         Route::post('/protection/sync', [ProtectionController::class, 'syncProtection']);
+        Route::post('/protection/events', [ProtectionController::class, 'logEvent']);
+
+        // Prayer & Adhan Settings (Per-User Sound & Behavior Preferences)
+        Route::get('/prayer/settings', [PrayerSettingController::class, 'getSettings']);
+        Route::put('/prayer/settings', [PrayerSettingController::class, 'updateSettings']);
+        Route::post('/prayer/custom-audio', [PrayerSettingController::class, 'uploadCustomAudio']);
+
+        // Reusable Custom Audio Library (Adhan, Pre-Prayer, General Dhikr, Wird)
+        Route::get('/custom-audios', [CustomAudioController::class, 'index']);
+        Route::post('/custom-audios', [CustomAudioController::class, 'store']);
+        Route::delete('/custom-audios/{id}', [CustomAudioController::class, 'destroy']);
 
         // Khatmah Routes
         Route::get('/khatmahs', [KhatmahController::class, 'index']);
@@ -68,5 +83,10 @@ Route::prefix('v1')->group(function () {
 
         // Offline-First Sync Endpoint
         Route::post('/sync', [SyncController::class, 'sync']);
+
+        // Daily Tasbih & Analytics Dashboard
+        Route::get('/tasbih/today', [TasbihController::class, 'today']);
+        Route::post('/tasbih/sync', [TasbihController::class, 'sync']);
+        Route::get('/analytics/dashboard', [AnalyticsController::class, 'dashboard']);
     });
 });

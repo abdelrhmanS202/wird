@@ -72,7 +72,10 @@ class SocialMediaGuardService : Service() {
         const val MODE_SLEEP = "sleep"
         const val MODE_PRAYER = "prayer"
         const val MODE_QURAN = "quran"
+        const val MODE_CUSTOM_WIRD = "custom_wird"
         const val MODE_FRIDAY = "friday"
+        const val MODE_MORNING_ADHKAR = "morning_adhkar"
+        const val MODE_EVENING_ADHKAR = "evening_adhkar"
 
         data class ContextualReminder(
             val title: String,
@@ -96,112 +99,92 @@ class SocialMediaGuardService : Service() {
         // 1. أذكار يوم الجمعة المبارك والصلاة على النبي ﷺ (الصوت المعتمد: yaaimsale)
         val FRIDAY_REMINDERS = listOf(
             ContextualReminder(
-                title = "﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾ 🌸",
-                message = "يوم الجمعة المبارك.. أكثر من الصلاة والتسليم على الحبيب المصطفى ﷺ واغتنم ساعة الإجابة 🤍✨",
+                title = "﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾",
+                message = "أكثر من الصلاة على النبي ﷺ في يوم الجمعة واغتنم ساعة الإجابة.",
                 mode = MODE_FRIDAY,
                 defaultSound = "yaaimsale",
-                iconEmoji = "🌸",
-                headerTitle = "وِرْد • نفحات الجمعة المباركة 🌸",
-                primaryActionText = "صلّيت على النبي ﷺ 🤲",
-                secondaryActionText = "سورة الكهف 📖"
+                iconEmoji = "",
+                headerTitle = "وِرْد • يوم الجمعة",
+                primaryActionText = "صلّيت على النبي ﷺ",
+                secondaryActionText = "سورة الكهف"
             ),
             ContextualReminder(
-                title = "﴿ وَاذْكُر رَّبَّكَ إِذَا نَسِيتَ ﴾ 🌿",
-                message = "نورٌ ما بين الجمعتين.. لا تنسَ قراءة سورة الكهف والإكثار من الصلاة على نبينا محمد ﷺ ✨",
+                title = "﴿ وَاذْكُر رَّبَّكَ إِذَا نَسِيتَ ﴾",
+                message = "لا تنسَ قراءة سورة الكهف والإكثار من الصلاة على نبينا محمد ﷺ.",
                 mode = MODE_FRIDAY,
                 defaultSound = "yaaimsale",
-                iconEmoji = "🌸",
-                headerTitle = "وِرْد • الجمعة وسورة الكهف 🌸",
-                primaryActionText = "قراءة سورة الكهف 📖",
-                secondaryActionText = "صلّيت على النبي ﷺ 🤲"
+                iconEmoji = "",
+                headerTitle = "وِرْد • يوم الجمعة",
+                primaryActionText = "سورة الكهف",
+                secondaryActionText = "صلّيت على النبي ﷺ"
             )
         )
 
-        // 2. تذكير الليل وسكن البدن (بعد 9:30 م / قبل الفجر)
+        // 2. تذكير الليل وسكن البدن (10 مساءً)
         val NIGHT_REMINDERS = listOf(
             ContextualReminder(
-                title = "﴿ وَجَعَلْنَا نَوْمَكُمْ سُبَاتًا ﴾ 🌙",
-                message = "سَكَنُ الليل وراحة البدن.. حان موعد نومك لتستيقظ لصلاة الفجر بنشاط وبركة 🛌✨",
+                title = "﴿ وَجَعَلْنَا نَوْمَكُمْ سُبَاتًا ﴾",
+                message = "حان وقت السكينة وأذكار النوم لتستيقظ لصلاة الفجر بنشاط.",
                 mode = MODE_SLEEP,
                 defaultSound = "quran_subata",
-                iconEmoji = "🌙",
-                headerTitle = "وِرْد • سَكَنُ الليل والراحة 🌙",
-                primaryActionText = "إغلاق الهاتف للنوم 🛌",
-                secondaryActionText = "أذكار النوم 📿"
-            ),
-            ContextualReminder(
-                title = "« بِاسْمِكَ رَبِّي وَضَعْتُ جَنْبِي وَبِكَ أَرْفَعُهُ » 🌙",
-                message = "أقبل على فراشك بطهارة وذكر، ودع عنك مشاغل الشاشات.. ليلة هادئة في حفظ الله 🤍",
-                mode = MODE_SLEEP,
-                defaultSound = "quran_subata",
-                iconEmoji = "🌙",
-                headerTitle = "وِرْد • أذكار النوم والسكينة 🌙",
-                primaryActionText = "أذكار النوم 📿",
-                secondaryActionText = "إغلاق الهاتف 🛌"
-            ),
-            ContextualReminder(
-                title = "﴿ وَبِالْأَسْحَارِ هُمْ يَسْتَغْفِرُونَ ﴾ ✨",
-                message = "نفحات السحر المباركة.. استغفر ربك واختم يومك بركعتين وأوتر قبل أن تنام 🤲",
-                mode = MODE_SLEEP,
-                defaultSound = "quran_subata",
-                iconEmoji = "✨",
-                headerTitle = "وِرْد • قيام الليل والاستغفار ✨",
-                primaryActionText = "ركعتا الوتر 🤲",
-                secondaryActionText = "أذكار النوم 📿"
+                iconEmoji = "",
+                headerTitle = "وِرْد • وقت النوم",
+                primaryActionText = "أذكار النوم",
+                secondaryActionText = "إغلاق الهاتف"
             )
         )
 
-        // 3. أذكار النهار المتنوعة (مشكّلة ومختلفة)
+        // 3. أذكار النهار المتنوعة
         val DAYTIME_REMINDERS = listOf(
             ContextualReminder(
-                title = "﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾ 🌿",
-                message = "دقائق في رحاب كلام الله وذكره خير من ساعات السوشيال ميديا.. افتح مصحفك واغتنم وقتك 🤍",
+                title = "﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾",
+                message = "دقائق مع كلام الله وذكره خير من تصفح الشاشات.",
                 mode = MODE_QURAN,
                 defaultSound = "quran_tatmain",
-                iconEmoji = "📖",
-                headerTitle = "وِرْد • وقت الورد القرآني 📖",
-                primaryActionText = "افتح المصحف والورد 📖",
-                secondaryActionText = "ذكرت الله 🤲"
+                iconEmoji = "",
+                headerTitle = "وِرْد • الورد القرآني",
+                primaryActionText = "افتح الورد",
+                secondaryActionText = "ذكرت الله"
             ),
             ContextualReminder(
-                title = "﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾ 🌸",
-                message = "اللهم صلِّ وسلِّم وبارك على نبينا محمد.. خذ لحظة وصلِّ على حبيبك المصطفى ﷺ ✨",
+                title = "﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾",
+                message = "خذ لحظة وصلِّ على حبيبك المصطفى ﷺ.",
                 mode = MODE_DHIKR,
                 defaultSound = "yaaimsale",
-                iconEmoji = "🌸",
-                headerTitle = "وِرْد • الصلاة على النبي ﷺ 🌸",
-                primaryActionText = "صلّيت على النبي ﷺ 🤲",
-                secondaryActionText = "فتح الورد 📖"
+                iconEmoji = "",
+                headerTitle = "وِرْد • الصلاة على النبي ﷺ",
+                primaryActionText = "صلّيت على النبي ﷺ",
+                secondaryActionText = "فتح الورد"
             ),
             ContextualReminder(
-                title = "﴿ وَاذْكُر رَّبَّكَ إِذَا نَسِيتَ ﴾ 🤍",
-                message = "لا تجعل السوشيال ميديا تُنسيك ذكر خالقك.. رطّب لسانك الآن بدقيقة استغفار وتسبيح ✨",
+                title = "﴿ وَاذْكُر رَّبَّكَ إِذَا نَسِيتَ ﴾",
+                message = "رطّب لسانك الآن بدقيقة استغفار وتسبيح.",
                 mode = MODE_DHIKR,
                 defaultSound = "quran_wazkur",
-                iconEmoji = "🌿",
-                headerTitle = "وِرْد • تذكرة طيبة 🌿",
-                primaryActionText = "سبّحت وذكرت الله 🤲",
-                secondaryActionText = "فتح الورد 📖"
+                iconEmoji = "",
+                headerTitle = "وِرْد • تذكرة",
+                primaryActionText = "ذكرت الله",
+                secondaryActionText = "فتح الورد"
             ),
             ContextualReminder(
-                title = "« سُبْحَانَ اللَّهِ وَبِحَمْدِهِ ، سُبْحَانَ اللَّهِ الْعَظِيمِ » 🕊️",
-                message = "كلمتان خفيفتان على اللسان، ثقيلتان في الميزان، حبيبتان إلى الرحمن 🌿",
+                title = "« سُبْحَانَ اللَّهِ وَبِحَمْدِهِ ، سُبْحَانَ اللَّهِ الْعَظِيمِ »",
+                message = "كلمتان خفيفتان على اللسان، ثقيلتان في الميزان.",
                 mode = MODE_DHIKR,
-                defaultSound = "quran_alhamdulillah",
-                iconEmoji = "🤍",
-                headerTitle = "وِرْد • تسبيح وذكر 🕊️",
-                primaryActionText = "سبّحت وذكرت الله 🤲",
-                secondaryActionText = "فتح الورد 📖"
+                defaultSound = "tone_serene",
+                iconEmoji = "",
+                headerTitle = "وِرْد • تسبيح",
+                primaryActionText = "سبّحت الله",
+                secondaryActionText = "فتح الورد"
             ),
             ContextualReminder(
-                title = "﴿ أَلَمْ نَشْرَحْ لَكَ صَدْرَكَ ﴾ 🕊️",
-                message = "إن مع العسر يسراً.. استعن بالله واغتنم وقتك فيما يقربك إلى الله ويسعد قلبك ✨",
+                title = "﴿ أَلَمْ نَشْرَحْ لَكَ صَدْرَكَ ﴾",
+                message = "استعن بالله واغتنم وقتك فيما يقربك إليه.",
                 mode = MODE_DHIKR,
                 defaultSound = "quran_inshirah",
-                iconEmoji = "🕊️",
-                headerTitle = "وِرْد • انشراح الصدر 🕊️",
-                primaryActionText = "الحمد لله دائماً 🤲",
-                secondaryActionText = "فتح الورد 📖"
+                iconEmoji = "",
+                headerTitle = "وِرْد • تذكرة",
+                primaryActionText = "الحمد لله",
+                secondaryActionText = "فتح الورد"
             )
         )
 
@@ -216,14 +199,11 @@ class SocialMediaGuardService : Service() {
         fun getAppropriateReminder(): ContextualReminder {
             val calendar = Calendar.getInstance()
             val isFriday = (calendar.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY)
-            val hour = calendar.get(Calendar.HOUR_OF_DAY)
-            val minute = calendar.get(Calendar.MINUTE)
-            val isNightTime = (hour >= 21 && minute >= 30) || (hour >= 22) || (hour < 5)
 
-            return when {
-                isFriday -> FRIDAY_REMINDERS[fridayIndex++ % FRIDAY_REMINDERS.size]
-                isNightTime -> NIGHT_REMINDERS[nightIndex++ % NIGHT_REMINDERS.size]
-                else -> DAYTIME_REMINDERS[dayIndex++ % DAYTIME_REMINDERS.size]
+            return if (isFriday) {
+                FRIDAY_REMINDERS[fridayIndex++ % FRIDAY_REMINDERS.size]
+            } else {
+                DAYTIME_REMINDERS[dayIndex++ % DAYTIME_REMINDERS.size]
             }
         }
 
@@ -243,6 +223,45 @@ class SocialMediaGuardService : Service() {
 
         fun triggerTestAlert(context: Context) {
             val reminder = getAppropriateReminder()
+            showAlertNotification(
+                context = context,
+                title = reminder.title,
+                message = reminder.message,
+                mode = reminder.mode,
+                preferredSound = reminder.defaultSound,
+                headerTitle = reminder.headerTitle
+            )
+            showMindfulOverlay(context, reminder)
+        }
+
+        fun buildAdhkarReminder(isSabah: Boolean): ContextualReminder {
+            return if (isSabah) {
+                ContextualReminder(
+                    title = "أذكار الصباح",
+                    message = "أصبحنا وأصبح الملك لله.. ابدأ يومك بذكر الله.",
+                    mode = MODE_MORNING_ADHKAR,
+                    defaultSound = "tone_serene",
+                    iconEmoji = "",
+                    headerTitle = "وِرْد • أذكار الصباح",
+                    primaryActionText = "افتح الأذكار",
+                    secondaryActionText = "قرأت"
+                )
+            } else {
+                ContextualReminder(
+                    title = "أذكار المساء",
+                    message = "أمسينا وأمسى الملك لله.. خذ لحظات مع أذكار المساء.",
+                    mode = MODE_EVENING_ADHKAR,
+                    defaultSound = "tone_serene",
+                    iconEmoji = "",
+                    headerTitle = "وِرْد • أذكار المساء",
+                    primaryActionText = "افتح الأذكار",
+                    secondaryActionText = "قرأت"
+                )
+            }
+        }
+
+        fun triggerTestAdhkarReminder(context: Context, isSabah: Boolean) {
+            val reminder = buildAdhkarReminder(isSabah)
             showAlertNotification(
                 context = context,
                 title = reminder.title,
@@ -303,7 +322,17 @@ class SocialMediaGuardService : Service() {
 
             // 3. Open Intent
             val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                when (mode) {
+                    MODE_MORNING_ADHKAR -> {
+                        action = Intent.ACTION_VIEW
+                        data = android.net.Uri.parse("wird://open_sabah_adhkar?mark_done=1")
+                    }
+                    MODE_EVENING_ADHKAR -> {
+                        action = Intent.ACTION_VIEW
+                        data = android.net.Uri.parse("wird://open_masaa_adhkar?mark_done=1")
+                    }
+                }
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
             val pendingIntent = PendingIntent.getActivity(
                 context,
@@ -312,14 +341,22 @@ class SocialMediaGuardService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
             )
 
-            // 4. Dismiss Intent
-            val dismissIntent = Intent(context, WirdAlarmReceiver::class.java).apply {
-                action = WirdAlarmReceiver.ACTION_DISMISS_ALARM
+            // 4. Secondary Action / Dismiss Intent
+            val isAdhkarMode = (mode == MODE_MORNING_ADHKAR || mode == MODE_EVENING_ADHKAR)
+            val secondaryIntent = if (isAdhkarMode) {
+                Intent(context, WirdAlarmReceiver::class.java).apply {
+                    action = WirdAlarmReceiver.ACTION_MARK_ADHKAR_DONE
+                    putExtra("category", if (mode == MODE_MORNING_ADHKAR) "sabah" else "masaa")
+                }
+            } else {
+                Intent(context, WirdAlarmReceiver::class.java).apply {
+                    action = WirdAlarmReceiver.ACTION_DISMISS_ALARM
+                }
             }
-            val dismissPendingIntent = PendingIntent.getBroadcast(
+            val secondaryPendingIntent = PendingIntent.getBroadcast(
                 context,
-                ALERT_NOTIFICATION_ID + 5,
-                dismissIntent,
+                if (isAdhkarMode) ALERT_NOTIFICATION_ID + 7 else ALERT_NOTIFICATION_ID + 5,
+                secondaryIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
             )
 
@@ -327,6 +364,8 @@ class SocialMediaGuardService : Service() {
                 MODE_SLEEP -> "وِرْد • سَكَنُ الليل والراحة 🌙"
                 MODE_PRAYER -> "وِرْد • حيّ على الصلاة 🕌"
                 MODE_QURAN -> "وِرْد • وقت الورد القرآني 📖"
+                MODE_MORNING_ADHKAR -> "وِرْد • إشراقة أذكار الصباح ☀️"
+                MODE_EVENING_ADHKAR -> "وِرْد • نفحات أذكار المساء 🌇"
                 else -> "وِرْد • تذكرة طيبة 🌿"
             }
 
@@ -335,14 +374,20 @@ class SocialMediaGuardService : Service() {
                 MODE_PRAYER -> "🕌 الذهاب للصلاة"
                 MODE_QURAN -> "📖 فتح المصحف"
                 MODE_FRIDAY -> "🌸 الصلاة على النبي"
+                MODE_MORNING_ADHKAR -> "☀️ افتح الأذكار"
+                MODE_EVENING_ADHKAR -> "🌇 افتح الأذكار"
                 else -> "🤲 ذكرت الله"
             }
+
+            val secondaryActionLabel = if (isAdhkarMode) "✅ قرأت" else "✕ إغلاق"
 
             val accentColor = when (mode) {
                 MODE_SLEEP -> Color.parseColor("#3F51B5")
                 MODE_PRAYER -> Color.parseColor("#083B29")
                 MODE_QURAN -> Color.parseColor("#064E3B")
                 MODE_FRIDAY -> Color.parseColor("#8E24AA")
+                MODE_MORNING_ADHKAR -> Color.parseColor("#D97706")
+                MODE_EVENING_ADHKAR -> Color.parseColor("#6D28D9")
                 else -> Color.parseColor("#1B5E20")
             }
 
@@ -368,8 +413,8 @@ class SocialMediaGuardService : Service() {
                 )
                 .addAction(
                     android.R.drawable.ic_menu_close_clear_cancel,
-                    "✕ إغلاق",
-                    dismissPendingIntent
+                    secondaryActionLabel,
+                    secondaryPendingIntent
                 )
 
             notificationManager.notify(ALERT_NOTIFICATION_ID, builder.build())
@@ -380,7 +425,7 @@ class SocialMediaGuardService : Service() {
                 title = title,
                 message = message,
                 mode = mode,
-                defaultSound = "quran_wazkur",
+                defaultSound = "tone_gentle",
                 iconEmoji = when (mode) {
                     MODE_SLEEP -> "🌙"
                     MODE_PRAYER -> "🕌"
@@ -424,37 +469,58 @@ class SocialMediaGuardService : Service() {
 
                     val theme = when (reminder.mode) {
                         MODE_SLEEP -> CardTheme(
-                            bgColor = Color.parseColor("#F409152B"),
-                            strokeColor = Color.parseColor("#38BDF8"),
+                            bgColor = Color.parseColor("#EB0B1324"),
+                            strokeColor = Color.TRANSPARENT,
                             titleTextColor = Color.parseColor("#BAE6FD"),
                             primaryBgColor = Color.parseColor("#2563EB"),
                             primaryTextColor = Color.WHITE
                         )
                         MODE_FRIDAY -> CardTheme(
-                            bgColor = Color.parseColor("#F41E0F33"),
-                            strokeColor = Color.parseColor("#C084FC"),
-                            titleTextColor = Color.parseColor("#F472B6"),
+                            bgColor = Color.parseColor("#EB1D1030"),
+                            strokeColor = Color.TRANSPARENT,
+                            titleTextColor = Color.parseColor("#F5D0FE"),
                             primaryBgColor = Color.parseColor("#9333EA"),
                             primaryTextColor = Color.WHITE
                         )
                         MODE_PRAYER -> CardTheme(
-                            bgColor = Color.parseColor("#F4072619"),
-                            strokeColor = Color.parseColor("#34D399"),
-                            titleTextColor = Color.parseColor("#FCD34D"),
+                            bgColor = Color.parseColor("#EB071F15"),
+                            strokeColor = Color.TRANSPARENT,
+                            titleTextColor = Color.parseColor("#A7F3D0"),
                             primaryBgColor = Color.parseColor("#059669"),
                             primaryTextColor = Color.WHITE
                         )
                         MODE_QURAN -> CardTheme(
-                            bgColor = Color.parseColor("#F40A281E"),
-                            strokeColor = Color.parseColor("#FBBF24"),
+                            bgColor = Color.parseColor("#EB082017"),
+                            strokeColor = Color.TRANSPARENT,
                             titleTextColor = Color.parseColor("#FDE68A"),
                             primaryBgColor = Color.parseColor("#F59E0B"),
-                            primaryTextColor = Color.parseColor("#0A281E")
+                            primaryTextColor = Color.parseColor("#0A1F15")
+                        )
+                        MODE_CUSTOM_WIRD -> CardTheme(
+                            bgColor = Color.parseColor("#EB0D2229"),
+                            strokeColor = Color.TRANSPARENT,
+                            titleTextColor = Color.parseColor("#99F6E4"),
+                            primaryBgColor = Color.parseColor("#0D9488"),
+                            primaryTextColor = Color.WHITE
+                        )
+                        MODE_MORNING_ADHKAR -> CardTheme(
+                            bgColor = Color.parseColor("#EB162218"),
+                            strokeColor = Color.TRANSPARENT,
+                            titleTextColor = Color.parseColor("#FDE68A"),
+                            primaryBgColor = Color.parseColor("#D97706"),
+                            primaryTextColor = Color.WHITE
+                        )
+                        MODE_EVENING_ADHKAR -> CardTheme(
+                            bgColor = Color.parseColor("#EB19142B"),
+                            strokeColor = Color.TRANSPARENT,
+                            titleTextColor = Color.parseColor("#DDD6FE"),
+                            primaryBgColor = Color.parseColor("#7C3AED"),
+                            primaryTextColor = Color.WHITE
                         )
                         else -> CardTheme( // MODE_DHIKR
-                            bgColor = Color.parseColor("#F40D261C"),
-                            strokeColor = Color.parseColor("#6EE7B7"),
-                            titleTextColor = Color.parseColor("#A7F3D0"),
+                            bgColor = Color.parseColor("#EB0E1E17"),
+                            strokeColor = Color.TRANSPARENT,
+                            titleTextColor = Color.parseColor("#D1FAE5"),
                             primaryBgColor = Color.parseColor("#10B981"),
                             primaryTextColor = Color.WHITE
                         )
@@ -462,18 +528,20 @@ class SocialMediaGuardService : Service() {
 
                     val root = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
-                        setPadding(dp(18f), dp(14f), dp(18f), dp(14f))
+                        setPadding(dp(14f), dp(11f), dp(14f), dp(12f))
                         layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                            elevation = dp(8f).toFloat()
+                        }
 
                         val bg = GradientDrawable().apply {
                             setColor(theme.bgColor)
-                            cornerRadius = dp(22f).toFloat()
-                            setStroke(dp(1.5f), theme.strokeColor)
+                            cornerRadius = dp(18f).toFloat()
                         }
                         background = bg
                     }
 
-                    // 1. Header row: Clean Circular Badge + Title + Modern Close Button
+                    // 1. Compact Header row: Title + minimal Close Button (no icon clutter, no outline)
                     val headerRow = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -483,71 +551,56 @@ class SocialMediaGuardService : Service() {
                         )
                     }
 
-                    val iconBadge = TextView(context).apply {
-                        text = reminder.iconEmoji
-                        textSize = 15f
-                        gravity = Gravity.CENTER
-                        val badgeSize = dp(30f)
-                        layoutParams = LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
-                            marginEnd = dp(10f)
-                        }
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(Color.parseColor("#26FFFFFF"))
-                        }
-                    }
-
                     val titleView = TextView(context).apply {
                         text = reminder.headerTitle
-                        setTextColor(Color.WHITE)
-                        textSize = 13.5f
+                        setTextColor(Color.parseColor("#CBD5E1"))
+                        textSize = 11.5f
                         typeface = Typeface.DEFAULT_BOLD
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     }
 
                     val closeBtn = TextView(context).apply {
                         text = "✕"
-                        setTextColor(Color.parseColor("#CBD5E1"))
-                        textSize = 13f
+                        setTextColor(Color.parseColor("#94A3B8"))
+                        textSize = 12f
                         gravity = Gravity.CENTER
                         typeface = Typeface.DEFAULT_BOLD
-                        val btnSize = dp(26f)
+                        val btnSize = dp(22f)
                         layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.OVAL
-                            setColor(Color.parseColor("#22FFFFFF"))
+                            setColor(Color.parseColor("#1AFFFFFF"))
                         }
                         setOnClickListener { dismissOverlay(context) }
                     }
 
-                    headerRow.addView(iconBadge)
                     headerRow.addView(titleView)
                     headerRow.addView(closeBtn)
                     root.addView(headerRow)
 
-                    // 2. Ayat / Reminder Quote Title
+                    // 2. Concise Title
                     val quoteTitle = TextView(context).apply {
                         text = reminder.title
                         setTextColor(theme.titleTextColor)
-                        textSize = 15.5f
+                        textSize = 14f
                         typeface = Typeface.DEFAULT_BOLD
                         gravity = Gravity.CENTER
-                        setPadding(0, dp(10f), 0, dp(4f))
+                        setPadding(0, dp(6f), 0, dp(2f))
                     }
                     root.addView(quoteTitle)
 
-                    // 3. Explanation Body
+                    // 3. Concise Body
                     val bodyView = TextView(context).apply {
                         text = reminder.message
                         setTextColor(Color.parseColor("#E2E8F0"))
-                        textSize = 12.5f
+                        textSize = 11.5f
                         gravity = Gravity.CENTER
-                        setLineSpacing(dp(3f).toFloat(), 1.25f)
-                        setPadding(dp(6f), 0, dp(6f), dp(12f))
+                        setLineSpacing(dp(2f).toFloat(), 1.2f)
+                        setPadding(dp(4f), 0, dp(4f), dp(10f))
                     }
                     root.addView(bodyView)
 
-                    // 4. Action Buttons Row (Pixel-perfect modern pill buttons)
+                    // 4. Compact Action Buttons Row (No outlines!)
                     val buttonRow = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER
@@ -560,26 +613,63 @@ class SocialMediaGuardService : Service() {
                     val primaryBtn = TextView(context).apply {
                         text = reminder.primaryActionText
                         gravity = Gravity.CENTER
-                        textSize = 12.5f
+                        textSize = 11.5f
                         typeface = Typeface.DEFAULT_BOLD
                         setTextColor(theme.primaryTextColor)
                         background = GradientDrawable().apply {
                             setColor(theme.primaryBgColor)
-                            cornerRadius = dp(16f).toFloat()
+                            cornerRadius = dp(12f).toFloat()
                         }
-                        setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
+                        setPadding(dp(14f), dp(7f), dp(14f), dp(7f))
 
                         val params = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply {
-                            marginEnd = dp(10f)
+                            marginEnd = dp(8f)
                         }
                         layoutParams = params
 
                         setOnClickListener {
                             dismissOverlay(context)
-                            if (reminder.primaryActionText.contains("فتح") || reminder.mode == MODE_QURAN) {
+                            WirdAlarmReceiver.stopAlarm()
+                            if (reminder.primaryActionText.contains("إغلاق الهاتف")) {
+                                val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                                context.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                                    .edit().putString("sleep_block_confirmed_date", todayStr).apply()
+                                SleepWirdAlarmReceiver.cancelSleepReminder(context)
+                                try {
+                                    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                                        addCategory(Intent.CATEGORY_HOME)
+                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                    }
+                                    context.startActivity(homeIntent)
+                                } catch (_: Exception) {}
+                            } else if (reminder.primaryActionText.contains("أذكار النوم")) {
+                                SleepWirdAlarmReceiver.cancelSleepReminder(context)
+                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                    action = Intent.ACTION_VIEW
+                                    data = android.net.Uri.parse("wird://open_sleep_adhkar")
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                }
+                                context.startActivity(openIntent)
+                            } else if (reminder.mode == MODE_MORNING_ADHKAR || reminder.primaryActionText.contains("أذكار الصباح")) {
+                                WirdAlarmReceiver.markAdhkarCompleted(context, "sabah")
+                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                    action = Intent.ACTION_VIEW
+                                    data = android.net.Uri.parse("wird://open_sabah_adhkar?mark_done=1")
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                }
+                                context.startActivity(openIntent)
+                            } else if (reminder.mode == MODE_EVENING_ADHKAR || reminder.primaryActionText.contains("أذكار المساء")) {
+                                WirdAlarmReceiver.markAdhkarCompleted(context, "masaa")
+                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                    action = Intent.ACTION_VIEW
+                                    data = android.net.Uri.parse("wird://open_masaa_adhkar?mark_done=1")
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                }
+                                context.startActivity(openIntent)
+                            } else if (reminder.primaryActionText.contains("فتح") || reminder.mode == MODE_QURAN) {
                                 val openIntent = Intent(context, MainActivity::class.java).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                                 }
@@ -591,18 +681,42 @@ class SocialMediaGuardService : Service() {
                     val secondaryBtn = TextView(context).apply {
                         text = reminder.secondaryActionText
                         gravity = Gravity.CENTER
-                        textSize = 12f
+                        textSize = 11.5f
                         setTextColor(Color.parseColor("#E2E8F0"))
                         background = GradientDrawable().apply {
-                            setColor(Color.parseColor("#22FFFFFF"))
-                            cornerRadius = dp(16f).toFloat()
-                            setStroke(dp(1f), Color.parseColor("#33FFFFFF"))
+                            setColor(Color.parseColor("#1FFFFFFF"))
+                            cornerRadius = dp(12f).toFloat()
                         }
-                        setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+                        setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
 
                         setOnClickListener {
                             dismissOverlay(context)
-                            if (reminder.secondaryActionText.contains("فتح") || reminder.secondaryActionText.contains("الكهف")) {
+                            WirdAlarmReceiver.stopAlarm()
+                            if (reminder.mode == MODE_MORNING_ADHKAR && reminder.secondaryActionText.contains("قرأت")) {
+                                WirdAlarmReceiver.markAdhkarCompleted(context, "sabah")
+                            } else if (reminder.mode == MODE_EVENING_ADHKAR && reminder.secondaryActionText.contains("قرأت")) {
+                                WirdAlarmReceiver.markAdhkarCompleted(context, "masaa")
+                            } else if (reminder.secondaryActionText.contains("إغلاق الهاتف")) {
+                                val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                                context.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                                    .edit().putString("sleep_block_confirmed_date", todayStr).apply()
+                                SleepWirdAlarmReceiver.cancelSleepReminder(context)
+                                try {
+                                    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                                        addCategory(Intent.CATEGORY_HOME)
+                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                    }
+                                    context.startActivity(homeIntent)
+                                } catch (_: Exception) {}
+                            } else if (reminder.secondaryActionText.contains("أذكار النوم")) {
+                                SleepWirdAlarmReceiver.cancelSleepReminder(context)
+                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                    action = Intent.ACTION_VIEW
+                                    data = android.net.Uri.parse("wird://open_sleep_adhkar")
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                }
+                                context.startActivity(openIntent)
+                            } else if (reminder.secondaryActionText.contains("فتح") || reminder.secondaryActionText.contains("الكهف")) {
                                 val openIntent = Intent(context, MainActivity::class.java).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                                 }
@@ -699,6 +813,8 @@ class SocialMediaGuardService : Service() {
     private val monitorHandler = Handler(Looper.getMainLooper())
     private var lastAlertedPackage: String? = null
     private var lastAlertTime: Long = 0
+    private var lastPeriodicSocialAlertTime: Long = 0
+    private var lastKnownForegroundPkg: String? = null
     private var lastFridayHourlyReminderTime: Long = 0
     private var usageStatsManager: UsageStatsManager? = null
 
@@ -707,12 +823,145 @@ class SocialMediaGuardService : Service() {
             if (!isRunning) return
             try {
                 checkFridayHourlySalawat()
+                checkMorningEveningAdhkar()
+                checkNightlySleepReminder()
                 checkForegroundApp()
             } catch (e: Exception) {
                 e.printStackTrace()
             }
             monitorHandler.postDelayed(this, 1500)
         }
+    }
+
+    private fun checkMorningEveningAdhkar() {
+        val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        val isPhoneActiveAndUnlocked = (pm?.isInteractive == true) && (km?.isKeyguardLocked == false)
+        if (!isPhoneActiveAndUnlocked) return
+
+        val prefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+        val calendar = java.util.Calendar.getInstance()
+        val nowMin = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(calendar.time)
+
+        var fajrMin = 5 * 60
+        var asrMin = 15 * 60 + 30
+        var jsonString = prefs.getString("prayer_windows_json", null)
+        if (jsonString.isNullOrEmpty() || jsonString == "[]") {
+            try {
+                val flutterPrefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                jsonString = flutterPrefs.getString("flutter.cached_prayer_windows_json", null)
+            } catch (_: Exception) {}
+        }
+        if (!jsonString.isNullOrEmpty() && jsonString != "[]") {
+            try {
+                val array = org.json.JSONArray(jsonString)
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    val name = obj.optString("name", "")
+                    val hour = obj.optInt("hour", -1)
+                    val minute = obj.optInt("minute", -1)
+                    if (hour in 0..23 && minute in 0..59) {
+                        val m = hour * 60 + minute
+                        if (name.contains("الفجر")) fajrMin = m
+                        if (name.contains("العصر")) asrMin = m
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 1. Morning Adhkar: From Fajr until before Asr, on first phone unlock of the day
+        val flutterPrefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        if (nowMin in fajrMin until asrMin) {
+            val sentDate = prefs.getString("morning_adhkar_sent_date", "")
+            val alreadyDone = flutterPrefs.getBoolean("flutter.morning_adhkar_done_$todayStr", false)
+            if (sentDate != todayStr && !alreadyDone) {
+                prefs.edit().putString("morning_adhkar_sent_date", todayStr).apply()
+                val morningReminder = buildAdhkarReminder(isSabah = true)
+                showAlertNotification(
+                    context = this,
+                    title = morningReminder.title,
+                    message = morningReminder.message,
+                    mode = MODE_MORNING_ADHKAR,
+                    preferredSound = morningReminder.defaultSound,
+                    headerTitle = morningReminder.headerTitle
+                )
+                showMindfulOverlay(this, morningReminder)
+            }
+        }
+        // 2. Evening Adhkar: From Asr until 11:00 PM, once per day when using the phone
+        else if (nowMin in asrMin until (23 * 60)) {
+            val sentDate = prefs.getString("evening_adhkar_sent_date", "")
+            val alreadyDone = flutterPrefs.getBoolean("flutter.evening_adhkar_done_$todayStr", false)
+            if (sentDate != todayStr && !alreadyDone) {
+                prefs.edit().putString("evening_adhkar_sent_date", todayStr).apply()
+                val eveningReminder = buildAdhkarReminder(isSabah = false)
+                showAlertNotification(
+                    context = this,
+                    title = eveningReminder.title,
+                    message = eveningReminder.message,
+                    mode = MODE_EVENING_ADHKAR,
+                    preferredSound = eveningReminder.defaultSound,
+                    headerTitle = eveningReminder.headerTitle
+                )
+                showMindfulOverlay(this, eveningReminder)
+            }
+        }
+    }
+
+    private fun hasActiveSleepWird(prefs: android.content.SharedPreferences): Boolean {
+        val jsonString = prefs.getString("wird_windows_json", null) ?: return false
+        try {
+            val array = org.json.JSONArray(jsonString)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                val type = obj.optString("type", "")
+                val title = obj.optString("title", "")
+                if (type == "sleep" || title.contains("نوم") || title.contains("النوم")) {
+                    return true
+                }
+            }
+        } catch (_: Exception) {}
+        return false
+    }
+
+    private fun checkNightlySleepReminder() {
+        val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        val isPhoneActiveAndUnlocked = (pm?.isInteractive == true) && (km?.isKeyguardLocked == false)
+        if (!isPhoneActiveAndUnlocked) return
+
+        val prefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+        if (hasActiveSleepWird(prefs)) return
+
+        val calendar = java.util.Calendar.getInstance()
+        val nowMin = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
+        if (nowMin !in (22 * 60)..(23 * 60 + 30)) return
+
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(calendar.time)
+        val sentDate = prefs.getString("sleep_nightly_reminder_sent_date", "")
+        if (sentDate == todayStr) return
+
+        prefs.edit().putString("sleep_nightly_reminder_sent_date", todayStr).apply()
+        val sleepReminder = ContextualReminder(
+            title = "﴿ وَجَعَلْنَا نَوْمَكُمْ سُبَاتًا ﴾ 🌙",
+            message = "الساعة العاشرة مساءً.. حان وقت السكينة وأذكار النوم لتستيقظ لصلاة الفجر بنشاط وبركة 🛌✨",
+            mode = MODE_SLEEP,
+            defaultSound = "quran_subata",
+            iconEmoji = "🌙",
+            headerTitle = "وِرْد • أذكار النوم والسكينة 🌙",
+            primaryActionText = "أذكار النوم 📿",
+            secondaryActionText = "إغلاق الهاتف للنوم 🛌"
+        )
+        showAlertNotification(
+            context = this,
+            title = sleepReminder.title,
+            message = sleepReminder.message,
+            mode = MODE_SLEEP,
+            preferredSound = sleepReminder.defaultSound,
+            headerTitle = sleepReminder.headerTitle
+        )
+        showMindfulOverlay(this, sleepReminder)
     }
 
     private fun checkFridayHourlySalawat() {
@@ -829,16 +1078,10 @@ class SocialMediaGuardService : Service() {
             }
         }
 
-        // Fallback: check queryUsageStats
-        if (currentPkg == null) {
-            val stats = manager.queryUsageStats(
-                UsageStatsManager.INTERVAL_DAILY,
-                now - 20000,
-                now
-            )
-            if (!stats.isNullOrEmpty()) {
-                currentPkg = stats.maxByOrNull { it.lastTimeUsed }?.packageName
-            }
+        if (currentPkg != null) {
+            lastKnownForegroundPkg = currentPkg
+        } else {
+            currentPkg = lastKnownForegroundPkg
         }
 
         if (currentPkg == null) return
@@ -931,7 +1174,7 @@ class SocialMediaGuardService : Service() {
                         title = "﴿ إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَّوْقُوتًا ﴾ 🕌",
                         message = "حان الآن موعد: $prayerName 🕌\nالسوشيال ميديا محظورة وقت الصلاة.. أجب نداء ربك وتوضأ وصلِّ 🤲✨",
                         mode = MODE_PRAYER,
-                        defaultSound = "quran_bismillah",
+                        defaultSound = "tone_gentle",
                         iconEmoji = "🕌",
                         headerTitle = "وِرْد • حيّ على الصلاة",
                         primaryActionText = "الذهاب للوضوء والصلاة 🕌",
@@ -942,7 +1185,7 @@ class SocialMediaGuardService : Service() {
                         title = prayerReminder.title,
                         message = prayerReminder.message,
                         mode = MODE_PRAYER,
-                        preferredSound = "quran_bismillah",
+                        preferredSound = "tone_gentle",
                         headerTitle = prayerReminder.headerTitle
                     )
                     showMindfulOverlay(this, prayerReminder)
@@ -994,25 +1237,36 @@ class SocialMediaGuardService : Service() {
                     val isSleep = (targetMode == com.wird.app.wird_app.protection.SpiritualInterruptionActivity.MODE_SLEEP)
                     val wirdReminder = if (isSleep) {
                         ContextualReminder(
-                            title = "﴿ وَجَعَلْنَا نَوْمَكُمْ سُبَاتًا ﴾ 🌙",
-                            message = "حان موعد نومك لتنعم براحة ونوم صحي وعميق وتستيقظ لصلاة الفجر بنشاط وبركة 🛌✨",
+                            title = "﴿ وَجَعَلْنَا نَوْمَكُمْ سُبَاتًا ﴾",
+                            message = "حان موعد $wirdTitle لتنعم براحة ونوم صحي وتستيقظ لصلاة الفجر بنشاط.",
                             mode = MODE_SLEEP,
                             defaultSound = "quran_subata",
-                            iconEmoji = "🌙",
-                            headerTitle = "وِرْد • سَكَنُ الليل وراحة البدن",
-                            primaryActionText = "إغلاق الهاتف للنوم 🛌",
-                            secondaryActionText = "أذكار النوم 📿"
+                            iconEmoji = "",
+                            headerTitle = "وِرْد • $wirdTitle",
+                            primaryActionText = "إغلاق الهاتف",
+                            secondaryActionText = "أذكار النوم"
+                        )
+                    } else if (wirdType == "quran") {
+                        ContextualReminder(
+                            title = "﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾",
+                            message = "حان وقت وردك: $wirdTitle.. أقبل على كتاب الله واغتنم وقتك.",
+                            mode = MODE_QURAN,
+                            defaultSound = "quran_tatmain",
+                            iconEmoji = "",
+                            headerTitle = "وِرْد • $wirdTitle",
+                            primaryActionText = "افتح الورد",
+                            secondaryActionText = "ذكرت الله"
                         )
                     } else {
                         ContextualReminder(
-                            title = "﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾ 🌿",
-                            message = "حان وقت وردك المبارك: $wirdTitle 📖\nأقبل على كتاب الله واغتنم وقتك فيما ينفعك في آخرتك ودنياك ✨",
-                            mode = MODE_QURAN,
-                            defaultSound = "quran_tatmain",
-                            iconEmoji = "📖",
-                            headerTitle = "وِرْد • وقت الورد المقرر",
-                            primaryActionText = "افتح المصحف والورد 📖",
-                            secondaryActionText = "ذكرت الله 🤲"
+                            title = "حان موعد: $wirdTitle",
+                            message = "تطبيقات السوشيال ميديا محظورة الآن لإتمام وردك في وقته.",
+                            mode = MODE_CUSTOM_WIRD,
+                            defaultSound = "tone_gentle",
+                            iconEmoji = "",
+                            headerTitle = "وِرْد • $wirdTitle",
+                            primaryActionText = "افتح الورد",
+                            secondaryActionText = "إغلاق"
                         )
                     }
 
@@ -1029,14 +1283,17 @@ class SocialMediaGuardService : Service() {
                 return
             }
 
-            // --- CASE 2: OUTSIDE WIRD TIME -> MINDFUL REMINDER (CONFIGURABLE: 1 to 40 MINS) ---
+            // --- CASE 2: OUTSIDE WIRD TIME -> PERIODIC MINDFUL REMINDER (CONFIGURABLE: 1 to 40 MINS) ---
             val reminderIntervalMinutes = prefs.getInt("social_reminder_interval_minutes", 15).coerceIn(1, 40)
             val cooldownMs = reminderIntervalMinutes * 60 * 1000L
 
-            val timeSinceLastAlert = now - lastAlertTime
-            if (currentPkg != lastAlertedPackage || timeSinceLastAlert > cooldownMs) {
-                lastAlertedPackage = currentPkg
-                lastAlertTime = now
+            if (lastPeriodicSocialAlertTime == 0L) {
+                lastPeriodicSocialAlertTime = now
+            }
+
+            val timeSinceLastPeriodic = now - lastPeriodicSocialAlertTime
+            if (timeSinceLastPeriodic >= cooldownMs) {
+                lastPeriodicSocialAlertTime = now
 
                 val reminder = getAppropriateReminder()
 
@@ -1051,16 +1308,19 @@ class SocialMediaGuardService : Service() {
                 )
                 showMindfulOverlay(this, reminder)
             }
-        } else {
-            // Switched to home screen or another non-social app: allow re-trigger on return
-            if (currentPkg != lastAlertedPackage) {
-                lastAlertedPackage = null
-            }
         }
     }
 
     private fun checkIsCurrentlyPrayerTime(prefs: android.content.SharedPreferences): Pair<Boolean, String?> {
-        val jsonString = prefs.getString("prayer_windows_json", null) ?: return Pair(false, null)
+        var jsonString = prefs.getString("prayer_windows_json", null)
+        if (jsonString.isNullOrEmpty() || jsonString == "[]") {
+            try {
+                val flutterPrefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                jsonString = flutterPrefs.getString("flutter.cached_prayer_windows_json", null)
+            } catch (_: Exception) {}
+        }
+        if (jsonString.isNullOrEmpty() || jsonString == "[]") return Pair(false, null)
+
         val calendar = java.util.Calendar.getInstance()
         val nowMinuteOfDay = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
 
@@ -1077,7 +1337,16 @@ class SocialMediaGuardService : Service() {
                     val startMinute = hour * 60 + minute
                     val endMinute = startMinute + duration
 
-                    if (nowMinuteOfDay in (startMinute - 2)..endMinute) {
+                    val isMatch = if (endMinute >= 1440) {
+                        val wrapEnd = endMinute % 1440
+                        nowMinuteOfDay >= (startMinute - 2) || nowMinuteOfDay <= wrapEnd
+                    } else if (startMinute - 2 < 0) {
+                        nowMinuteOfDay >= (1440 + startMinute - 2) || nowMinuteOfDay <= endMinute
+                    } else {
+                        nowMinuteOfDay in (startMinute - 2)..endMinute
+                    }
+
+                    if (isMatch) {
                         return Pair(true, name)
                     }
                 }
@@ -1092,6 +1361,7 @@ class SocialMediaGuardService : Service() {
         val jsonString = prefs.getString("wird_windows_json", null) ?: return Triple(false, null, null)
         val calendar = java.util.Calendar.getInstance()
         val nowMinuteOfDay = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
         try {
             val array = org.json.JSONArray(jsonString)
@@ -1100,11 +1370,22 @@ class SocialMediaGuardService : Service() {
                 val isCompleted = obj.optBoolean("isCompletedToday", false)
                 if (isCompleted) continue
 
+                val type = obj.optString("type", "quran")
+                val blockSocialMedia = obj.optBoolean("blockSocialMedia", type == "sleep")
+                if (!blockSocialMedia) continue
+
+                if (type == "sleep") {
+                    val sleepGuardMode = obj.optString("sleepGuardMode", "auto_block")
+                    if (sleepGuardMode == "notify_then_block") {
+                        val confirmedDate = prefs.getString("sleep_block_confirmed_date", "") ?: ""
+                        if (confirmedDate != todayStr) continue
+                    }
+                }
+
                 val hour = obj.optInt("hour", -1)
                 val minute = obj.optInt("minute", -1)
                 val duration = obj.optInt("durationMinutes", 45)
-                val title = obj.optString("title", "الورد اليومي")
-                val type = obj.optString("type", "quran")
+                val title = obj.optString("title", "ورد النوم")
 
                 if (hour in 0..23 && minute in 0..59) {
                     val startMinute = hour * 60 + minute

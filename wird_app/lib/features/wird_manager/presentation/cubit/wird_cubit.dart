@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/services/wird_audit_sync_helper.dart';
+import '../../../../core/services/wird_widget_service.dart';
 import '../../../../core/usecases/usecase.dart';
 import '../../../prayer_times/services/notification_service.dart';
 import '../../domain/entities/wird_entity.dart';
@@ -14,6 +17,7 @@ class WirdCubit extends Cubit<WirdState> {
   final LogWirdProgressUseCase logWirdProgressUseCase;
   final SetPendingPledgeUseCase setPendingPledgeUseCase;
   final DeleteWirdUseCase deleteWirdUseCase;
+  final ClearAllWirdsUseCase? clearAllWirdsUseCase;
 
   WirdCubit({
     required this.getWirdsUseCase,
@@ -23,6 +27,7 @@ class WirdCubit extends Cubit<WirdState> {
     required this.logWirdProgressUseCase,
     required this.setPendingPledgeUseCase,
     required this.deleteWirdUseCase,
+    this.clearAllWirdsUseCase,
   }) : super(WirdInitial());
 
   List<WirdEntity> _deduplicateEntities(List<WirdEntity> list) {
@@ -43,6 +48,35 @@ class WirdCubit extends Cubit<WirdState> {
     return result;
   }
 
+  Future<Map<String, dynamic>> _loadCustomConfigForTitle(String title, String type) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('wird_custom_configs_json');
+      if (raw != null && raw.isNotEmpty) {
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        final cfg = map[title];
+        if (cfg is Map<String, dynamic>) {
+          return {
+            'block_social_media': cfg['blockSocialMedia'] ?? (type == 'sleep'),
+            'block_before_minutes': cfg['blockBeforeMinutes'] ?? 0,
+            'alert_sound_raw': cfg['alertSoundRaw'],
+            'alert_ring_mode': cfg['alertRingMode'] ?? 'app_sound',
+            'ring_on_silent': cfg['ringOnSilent'] ?? true,
+            'boost_volume': cfg['boostVolume'] ?? false,
+            'custom_sound_name': cfg['customSoundName'],
+          };
+        }
+      }
+    } catch (_) {}
+    return {
+      'block_social_media': type == 'sleep',
+      'block_before_minutes': 0,
+      'alert_ring_mode': 'app_sound',
+      'ring_on_silent': true,
+      'boost_volume': false,
+    };
+  }
+
   Future<void> loadWirds() async {
     emit(WirdLoading());
     final result = await getWirdsUseCase(NoParams());
@@ -52,6 +86,7 @@ class WirdCubit extends Cubit<WirdState> {
         final clean = _deduplicateEntities(wirds);
         emit(WirdLoaded(clean));
         NotificationService.instance.scheduleWirds(clean);
+        WirdWidgetService.updateWidgetData(wirds: clean);
       },
     );
   }
@@ -64,6 +99,8 @@ class WirdCubit extends Cubit<WirdState> {
     String? prayerName,
     int offsetMinutes = 0,
     int preAlarmMinutes = 10,
+    String sleepGuardMode = 'auto_block',
+    int sleepSnoozeMinutes = 10,
     int targetUnits = 1,
     String unitLabel = 'صفحة',
     String frequency = 'daily',
@@ -72,6 +109,7 @@ class WirdCubit extends Cubit<WirdState> {
     String? mediaLink,
     int currentPage = 1,
   }) async {
+    final Map<String, dynamic> customCfg = await _loadCustomConfigForTitle(title, type);
     final body = {
       'title': title,
       'type': type,
@@ -80,6 +118,9 @@ class WirdCubit extends Cubit<WirdState> {
       'prayer_name': prayerName,
       'offset_minutes': offsetMinutes,
       'pre_alarm_minutes': preAlarmMinutes,
+      'sleep_guard_mode': sleepGuardMode,
+      'sleep_snooze_minutes': sleepSnoozeMinutes,
+      ...customCfg,
       'target_units': targetUnits,
       'unit_label': unitLabel,
       'frequency': frequency,
@@ -111,6 +152,7 @@ class WirdCubit extends Cubit<WirdState> {
           }),
         ];
         emit(WirdLoaded(updatedList));
+      WirdWidgetService.updateWidgetData(wirds: updatedList);
         NotificationService.instance.scheduleWirds(updatedList);
       },
     );
@@ -125,6 +167,8 @@ class WirdCubit extends Cubit<WirdState> {
     String? prayerName,
     int offsetMinutes = 0,
     int preAlarmMinutes = 10,
+    String sleepGuardMode = 'auto_block',
+    int sleepSnoozeMinutes = 10,
     int targetUnits = 1,
     String unitLabel = 'صفحة',
     String frequency = 'daily',
@@ -133,6 +177,7 @@ class WirdCubit extends Cubit<WirdState> {
     String? mediaLink,
     int currentPage = 1,
   }) async {
+    final Map<String, dynamic> customCfg = await _loadCustomConfigForTitle(title, type);
     final body = {
       'title': title,
       'type': type,
@@ -141,6 +186,9 @@ class WirdCubit extends Cubit<WirdState> {
       'prayer_name': prayerName,
       'offset_minutes': offsetMinutes,
       'pre_alarm_minutes': preAlarmMinutes,
+      'sleep_guard_mode': sleepGuardMode,
+      'sleep_snooze_minutes': sleepSnoozeMinutes,
+      ...customCfg,
       'target_units': targetUnits,
       'unit_label': unitLabel,
       'frequency': frequency,
@@ -158,6 +206,7 @@ class WirdCubit extends Cubit<WirdState> {
         if (currentState is WirdLoaded) {
           final updatedList = currentState.wirds.map((w) => w.id == wirdId ? updatedWird : w).toList();
           emit(WirdLoaded(updatedList));
+      WirdWidgetService.updateWidgetData(wirds: updatedList);
           NotificationService.instance.scheduleWirds(updatedList);
         } else {
           loadWirds();
@@ -191,6 +240,15 @@ class WirdCubit extends Cubit<WirdState> {
             prayerName: w.prayerName,
             offsetMinutes: w.offsetMinutes,
             preAlarmMinutes: w.preAlarmMinutes,
+            sleepGuardMode: w.sleepGuardMode,
+            sleepSnoozeMinutes: w.sleepSnoozeMinutes,
+            blockSocialMedia: w.blockSocialMedia,
+            blockBeforeMinutes: w.blockBeforeMinutes,
+            alertSoundRaw: w.alertSoundRaw,
+            alertRingMode: w.alertRingMode,
+            ringOnSilent: w.ringOnSilent,
+            boostVolume: w.boostVolume,
+            customSoundName: w.customSoundName,
             targetUnits: w.targetUnits,
             unitLabel: w.unitLabel,
             frequency: w.frequency,
@@ -208,6 +266,7 @@ class WirdCubit extends Cubit<WirdState> {
         return w;
       }).toList();
       emit(WirdLoaded(updatedList));
+      WirdWidgetService.updateWidgetData(wirds: updatedList);
 
       if (targetQuranNewCompleted != null) {
         if (targetQuranNewCompleted == true) {
@@ -218,6 +277,7 @@ class WirdCubit extends Cubit<WirdState> {
       }
 
       NotificationService.instance.cancelWirdAlarms(wirdId);
+      NotificationService.instance.scheduleWirds(updatedList);
 
       // Trigger background sync with rollback on failure
       final toggleResult = await toggleWirdCompleteUseCase(wirdId);
@@ -258,8 +318,10 @@ class WirdCubit extends Cubit<WirdState> {
             return w.id == wirdId ? updatedWird : w;
           }).toList();
           emit(WirdLoaded(updatedList));
+      WirdWidgetService.updateWidgetData(wirds: updatedList);
 
           NotificationService.instance.cancelWirdAlarms(wirdId);
+      NotificationService.instance.scheduleWirds(updatedList);
         } else {
           loadWirds();
         }
@@ -295,6 +357,15 @@ class WirdCubit extends Cubit<WirdState> {
             prayerName: w.prayerName,
             offsetMinutes: w.offsetMinutes,
             preAlarmMinutes: w.preAlarmMinutes,
+            sleepGuardMode: w.sleepGuardMode,
+            sleepSnoozeMinutes: w.sleepSnoozeMinutes,
+            blockSocialMedia: w.blockSocialMedia,
+            blockBeforeMinutes: w.blockBeforeMinutes,
+            alertSoundRaw: w.alertSoundRaw,
+            alertRingMode: w.alertRingMode,
+            ringOnSilent: w.ringOnSilent,
+            boostVolume: w.boostVolume,
+            customSoundName: w.customSoundName,
             targetUnits: w.targetUnits,
             unitLabel: w.unitLabel,
             frequency: w.frequency,
@@ -312,6 +383,7 @@ class WirdCubit extends Cubit<WirdState> {
         return w;
       }).toList();
       emit(WirdLoaded(updatedList));
+      WirdWidgetService.updateWidgetData(wirds: updatedList);
     }
   }
 
@@ -322,6 +394,7 @@ class WirdCubit extends Cubit<WirdState> {
     if (currentState is WirdLoaded) {
       final updatedList = currentState.wirds.where((w) => w.id != wirdId).toList();
       emit(WirdLoaded(updatedList));
+      WirdWidgetService.updateWidgetData(wirds: updatedList);
       NotificationService.instance.scheduleWirds(updatedList);
     } else {
       loadWirds();
@@ -333,10 +406,17 @@ class WirdCubit extends Cubit<WirdState> {
     if (currentState is WirdLoaded) {
       for (final wird in currentState.wirds) {
         NotificationService.instance.cancelWirdAlarms(wird.id);
-        deleteWirdUseCase(wird.id);
+      }
+    }
+    if (clearAllWirdsUseCase != null) {
+      await clearAllWirdsUseCase!(NoParams());
+    } else if (currentState is WirdLoaded) {
+      for (final wird in currentState.wirds) {
+        await deleteWirdUseCase(wird.id);
       }
     }
     emit(const WirdLoaded([]));
+    WirdWidgetService.updateWidgetData(wirds: const []);
     NotificationService.instance.scheduleWirds([]);
   }
 }

@@ -9,6 +9,15 @@ class WirdEntity extends Equatable {
   final String? prayerName;
   final int offsetMinutes;
   final int preAlarmMinutes;
+  final String sleepGuardMode; // auto_block, notify_then_block
+  final int sleepSnoozeMinutes; // 5..30
+  final bool blockSocialMedia;
+  final int blockBeforeMinutes;
+  final String? alertSoundRaw;
+  final String alertRingMode; // ring_loud, app_sound, silent
+  final bool ringOnSilent;
+  final bool boostVolume;
+  final String? customSoundName;
   final int targetUnits;
   final String unitLabel;
   final String frequency; // daily, every_other_day, weekly, custom_days
@@ -31,6 +40,15 @@ class WirdEntity extends Equatable {
     this.prayerName,
     this.offsetMinutes = 0,
     this.preAlarmMinutes = 10,
+    this.sleepGuardMode = 'auto_block',
+    this.sleepSnoozeMinutes = 10,
+    this.blockSocialMedia = false,
+    this.blockBeforeMinutes = 0,
+    this.alertSoundRaw,
+    this.alertRingMode = 'app_sound',
+    this.ringOnSilent = true,
+    this.boostVolume = false,
+    this.customSoundName,
     this.targetUnits = 1,
     this.unitLabel = 'صفحة',
     this.frequency = 'daily',
@@ -65,7 +83,8 @@ class WirdEntity extends Equatable {
     if (isCompletedToday && todayCompletedToPage != null) {
       return todayCompletedToPage!;
     }
-    return (currentPage + targetUnits - 1).clamp(1, 604);
+    final maxPage = type == 'quran' ? 604 : 10000;
+    return (currentPage + targetUnits - 1).clamp(1, maxPage);
   }
 
   /// Quran progress metrics
@@ -127,6 +146,15 @@ class WirdEntity extends Equatable {
         prayerName,
         offsetMinutes,
         preAlarmMinutes,
+        sleepGuardMode,
+        sleepSnoozeMinutes,
+        blockSocialMedia,
+        blockBeforeMinutes,
+        alertSoundRaw,
+        alertRingMode,
+        ringOnSilent,
+        boostVolume,
+        customSoundName,
         targetUnits,
         unitLabel,
         frequency,

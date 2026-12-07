@@ -9,6 +9,10 @@ class MushafListeningBanner extends StatelessWidget {
   final bool isRecitationError;
   final String? recitationErrorMessage;
   final String spokenText;
+  final bool isDownloadingModel;
+  final double downloadProgress;
+  final bool isDiscovering;
+  final bool isCandidate;
 
   const MushafListeningBanner({
     super.key,
@@ -16,13 +20,26 @@ class MushafListeningBanner extends StatelessWidget {
     required this.isRecitationError,
     required this.recitationErrorMessage,
     required this.spokenText,
+    this.isDownloadingModel = false,
+    this.downloadProgress = 0.0,
+    this.isDiscovering = false,
+    this.isCandidate = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final String displayText;
-    if (isRecitationError && recitationErrorMessage != null) {
+    if (isDownloadingModel) {
+      final pct = (downloadProgress * 100).clamp(0, 100).toInt();
+      displayText = 'جاري تحميل نموذج القرآن الذكي (أول مرة فقط): $pct%';
+    } else if (isRecitationError && recitationErrorMessage != null) {
       displayText = recitationErrorMessage!;
+    } else if (isDiscovering) {
+      displayText = spokenText.isNotEmpty
+          ? 'جاري البحث عن الآية: "$spokenText"'
+          : 'الميكروفون يستمع.. ابدأ بتلاوة أي آية للتعرف عليها تلقائياً';
+    } else if (isCandidate && spokenText.isNotEmpty) {
+      displayText = 'جاري التثبيت (اقرأ الآية التالية للتأكيد): "$spokenText"';
     } else if (spokenText.isNotEmpty) {
       displayText = 'يستمع: "$spokenText"';
     } else {

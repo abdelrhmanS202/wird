@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/wird_entity.dart';
 import 'wird_deletion_spiritual_dialog.dart';
@@ -142,7 +143,7 @@ class WirdCard extends StatelessWidget {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              'إقرار معلّق',
+                              context.tr('pending_pledge_badge'),
                               style: GoogleFonts.rubik(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
@@ -168,8 +169,8 @@ class WirdCard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               isCompleted
-                                  ? 'منجز اليوم: من ص ${wird.todayStartPage} إلى ص ${wird.todayEndPage}'
-                                  : 'المقرر اليوم: من ص ${wird.todayStartPage} إلى ص ${wird.todayEndPage}',
+                                  ? '${context.tr('completed_range_prefix')} ${wird.todayStartPage} ${context.tr('to_page_short')} ${wird.todayEndPage}'
+                                  : '${context.tr('scheduled_range_prefix')} ${wird.todayStartPage} ${context.tr('to_page_short')} ${wird.todayEndPage}',
                               style: GoogleFonts.rubik(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -198,7 +199,7 @@ class WirdCard extends StatelessWidget {
                             const SizedBox(width: 4),
                             Text(
                               wird.scheduleType == 'prayer_linked'
-                                  ? 'بعد صلاة ${wird.prayerName ?? 'الفجر'}'
+                                  ? '${context.tr('after_prayer')} ${wird.prayerName ?? context.tr('fajr')}'
                                   : (wird.fixedTime ?? '08:00'),
                               style: GoogleFonts.rubik(
                                 fontSize: 11.5,
@@ -224,7 +225,7 @@ class WirdCard extends StatelessWidget {
                         ),
                         if (wird.frequency == 'custom_days')
                           Text(
-                            '(${wird.selectedDays.length} أيام)',
+                            '(${wird.selectedDays.length} ${context.tr('days_unit')})',
                             style: GoogleFonts.rubik(fontSize: 10.5, color: Colors.grey),
                           ),
                       ],
@@ -242,7 +243,7 @@ class WirdCard extends StatelessWidget {
                   ),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                  tooltip: 'خيارات الورد',
+                  tooltip: context.tr('wird_options'),
                   onPressed: onOptionsTap,
                 ),
                 const SizedBox(width: 4),
@@ -252,7 +253,7 @@ class WirdCard extends StatelessWidget {
               Semantics(
                 button: true,
                 checked: isCompleted,
-                label: isCompleted ? 'تم إنجاز الورد، اضغط للإلغاء' : 'اضغط لتسجيل إنجاز الورد',
+                label: isCompleted ? context.tr('wird_done_accessibility') : context.tr('wird_todo_accessibility'),
                 child: Material(
                   color: Colors.transparent,
                   shape: const CircleBorder(),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/asset_constants.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../home/screens/main_navigation_screen.dart';
 import '../cubit/auth_cubit.dart';
@@ -35,7 +36,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('إنشاء حساب جديد', style: GoogleFonts.rubik(fontWeight: FontWeight.bold)),
+        title: Text(context.tr('register'), style: GoogleFonts.rubik(fontWeight: FontWeight.bold)),
       ),
       body: BlocConsumer<AuthCubit, AuthState>(
         listener: (context, state) {
@@ -93,7 +94,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     const SizedBox(height: 18),
                     Text(
-                      'ابدأ رحلتك المباركة مع القرآن والأوراد',
+                      context.tr('register_subtitle'),
                       textAlign: TextAlign.center,
                       style: GoogleFonts.rubik(fontSize: 15, color: AppColors.textSecondaryLight),
                     ),
@@ -103,11 +104,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextFormField(
                       controller: _nameController,
                       decoration: InputDecoration(
-                        labelText: 'الاسم الكريم',
+                        labelText: context.tr('name'),
                         prefixIcon: const Icon(Icons.person_outline_rounded, color: AppColors.primary),
                         fillColor: fieldBg,
                       ),
-                      validator: (val) => val == null || val.isEmpty ? 'يرجى إدخال اسمك' : null,
+                      validator: (val) => val == null || val.isEmpty ? context.tr('name_required') : null,
                     ),
                     const SizedBox(height: 16),
 
@@ -116,11 +117,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
                       decoration: InputDecoration(
-                        labelText: 'البريد الإلكتروني',
+                        labelText: context.tr('email'),
                         prefixIcon: const Icon(Icons.email_outlined, color: AppColors.primary),
                         fillColor: fieldBg,
                       ),
-                      validator: (val) => val == null || val.isEmpty ? 'يرجى إدخال البريد الإلكتروني' : null,
+                      validator: (val) => val == null || val.isEmpty ? context.tr('email_required') : null,
                     ),
                     const SizedBox(height: 16),
 
@@ -129,11 +130,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       controller: _passwordController,
                       obscureText: true,
                       decoration: InputDecoration(
-                        labelText: 'كلمة المرور',
+                        labelText: context.tr('password'),
                         prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.primary),
                         fillColor: fieldBg,
                       ),
-                      validator: (val) => val == null || val.length < 6 ? 'كلمة المرور 6 أحرف على الأقل' : null,
+                      validator: (val) => val == null || val.length < 6 ? context.tr('password_min') : null,
                     ),
                     const SizedBox(height: 28),
 
@@ -157,7 +158,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                         child: isLoading
                             ? const CircularProgressIndicator(color: AppColors.white)
-                            : Text('إنشاء الحساب الآن', style: GoogleFonts.rubik(fontSize: 16, fontWeight: FontWeight.bold)),
+                            : Text(context.tr('create_account_now'), style: GoogleFonts.rubik(fontSize: 16, fontWeight: FontWeight.bold)),
                       ),
                     ),
                   ],

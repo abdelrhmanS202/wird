@@ -16,6 +16,8 @@ class DailySpiritualAuditResource extends JsonResource
             'prayers_completed' => (bool) $this->prayers_completed,
             'wird_completed' => (bool) $this->wird_completed,
             'dhikr_completed' => (bool) $this->dhikr_completed,
+            'sabah_adhkar_completed' => (bool) $this->sabah_adhkar_completed,
+            'masaa_adhkar_completed' => (bool) $this->masaa_adhkar_completed,
             'gaze_completed' => (bool) $this->gaze_completed,
             'witr_completed' => (bool) $this->witr_completed,
             'wird_completion_source' => $this->wird_completion_source,

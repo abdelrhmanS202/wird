@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/services/wird_audit_sync_helper.dart';
 import '../../../../core/services/wird_pursuit_service.dart';
+import '../../../../core/services/wird_widget_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../khatmah/presentation/cubit/khatmah_cubit.dart';
 import '../../../hifz/domain/entities/hifz_plan_entity.dart';
@@ -21,7 +22,6 @@ import '../services/quran_audio_service.dart';
 import '../widgets/mushaf_floating_bar.dart';
 import '../widgets/mushaf_overlay_banners.dart';
 import '../widgets/quran_appearance_sheet.dart';
-import '../widgets/quran_audio_mini_player.dart';
 import '../widgets/quran_session_banners.dart';
 import '../widgets/surah_index_sheet.dart';
 import '../widgets/tarteel_mushaf_page_view.dart';
@@ -591,6 +591,10 @@ class _QuranScreenState extends State<QuranScreen> {
                       });
                       _recitationController.onPageTurned(pageNumber);
                       _checkAutoProgress();
+                      SharedPreferences.getInstance().then((prefs) {
+                        prefs.setInt('last_read_quran_page', pageNumber);
+                      });
+                      WirdWidgetService.updateWidgetData(lastReadPage: pageNumber);
                     },
                     itemBuilder: (context, index) {
                       final pageNumber = index + 1;
@@ -623,20 +627,13 @@ class _QuranScreenState extends State<QuranScreen> {
                     },
                   ),
                 ),
-
-                // Live Recitation Mini-Player Bar
-                QuranAudioMiniPlayer(
-                  currentPage: _currentPage,
-                  isTajweed: _isTajweed,
-                  isDark: isDark,
-                ),
               ],
             ),
 
-            // Live Voice Recitation Listening Pill
-            if (_recitationController.isMicActive && _recitationController.liveSpokenText.isNotEmpty)
+            // Live Voice Recitation Listening / Error / Model Download Pill
+            if (_recitationController.isMicActive || _recitationController.isDownloadingModel)
               Positioned(
-                bottom: (QuranAudioController.instance.hasActiveAudio ? 76.h : 18.h) + 48.h,
+                bottom: QuranAudioController.instance.hasActiveAudio ? 102.h : 68.h,
                 left: 20.w,
                 right: 20.w,
                 child: MushafListeningBanner(
@@ -644,12 +641,16 @@ class _QuranScreenState extends State<QuranScreen> {
                   isRecitationError: _recitationController.isRecitationError,
                   recitationErrorMessage: _recitationController.recitationErrorMessage,
                   spokenText: _recitationController.liveSpokenText,
+                  isDownloadingModel: _recitationController.isDownloadingModel,
+                  downloadProgress: _recitationController.modelDownloadProgress,
+                  isDiscovering: _recitationController.lockStage == RecitationLockStage.discovering,
+                  isCandidate: _recitationController.lockStage == RecitationLockStage.candidate,
                 ),
               ),
 
-            // Floating Control Dock (الزر الطاير فوق المصحف: تشغيل القرآن، المايك، العدسة)
+            // Floating Control Dock (الزر الطاير فوق المصحف: التسميع، الاستماع، العدسة + التحكم بالصوت والسرعة)
             Positioned(
-              bottom: QuranAudioController.instance.hasActiveAudio ? 76.h : 18.h,
+              bottom: 18.h,
               left: 20.w,
               right: 20.w,
               child: MushafFloatingBar(

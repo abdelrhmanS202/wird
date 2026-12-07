@@ -73,9 +73,19 @@ class User extends Authenticatable
         return $this->hasOne(ProtectionSetting::class);
     }
 
+    public function prayerSetting()
+    {
+        return $this->hasOne(PrayerSetting::class);
+    }
+
     public function spiritualAudits()
     {
         return $this->hasMany(DailySpiritualAudit::class);
+    }
+
+    public function tasbihLogs()
+    {
+        return $this->hasMany(DailyTasbihLog::class);
     }
 
     public function userToday(): Carbon

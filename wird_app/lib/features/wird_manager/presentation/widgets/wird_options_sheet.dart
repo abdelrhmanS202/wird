@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/url_helper.dart';
 import '../../../adhkar/presentation/screens/adhkar_screen.dart';
+import '../../../adhkar/presentation/widgets/adhkar_audio_player_sheet.dart';
 import '../../../hadith/presentation/screens/hadith_reader_screen.dart';
 import '../../../reading/presentation/screens/book_reading_screen.dart';
 import '../../../sleep/presentation/screens/sleep_wird_screen.dart';
@@ -95,7 +97,7 @@ class WirdOptionsSheet extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       wird.type == 'quran'
-                          ? 'المطلوب اليوم: من ص ${wird.todayStartPage} إلى ص ${wird.todayEndPage} (${wird.targetUnits} صفحات)'
+                          ? '${context.tr('required_today_prefix')} ${wird.todayStartPage} ${context.tr('to_page_short')} ${wird.todayEndPage} (${wird.targetUnits} ${context.tr('pages')})'
                           : '${wird.targetUnits} ${wird.unitLabel}',
                       style: GoogleFonts.rubik(
                         fontSize: 12.5,
@@ -112,7 +114,7 @@ class WirdOptionsSheet extends StatelessWidget {
           // IF QURAN WIRD: OFFER THE 2 CHOICES (App Mushaf vs My Physical Mushaf)
           if (wird.type == 'quran') ...[
             Text(
-              'اختر وسيلة قراءة ورد اليوم:',
+              context.tr('choose_quran_method'),
               style: GoogleFonts.rubik(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
@@ -128,9 +130,9 @@ class WirdOptionsSheet extends StatelessWidget {
               cardBg: cardBg,
               icon: Icons.auto_stories_rounded,
               iconColor: AppColors.primary,
-              title: 'مصحف التطبيق الإلكتروني',
-              subtitle: 'صفحات المصحف، أحكام التجويد الملونة، استماع صوتي، وتتبع التقدم بدقة.',
-              badge: 'تتبع ذكي',
+              title: context.tr('in_app_mushaf_title'),
+              subtitle: context.tr('in_app_mushaf_sub'),
+              badge: context.tr('smart_tracking_badge'),
               onTap: () {
                 Navigator.pop(context); // Close sheet
                 Navigator.push(
@@ -154,9 +156,9 @@ class WirdOptionsSheet extends StatelessWidget {
               cardBg: cardBg,
               icon: Icons.book_rounded,
               iconColor: const Color(0xFF2E7D32),
-              title: 'مصحفي الورقي الخاص',
-              subtitle: 'اقرأ من مصحفك الخاص في البيت أو المسجد، مع إقرار وإشهاد إتمام الورد اليومي.',
-              badge: 'إقرار بالعهد',
+              title: context.tr('physical_mushaf_title'),
+              subtitle: context.tr('physical_mushaf_sub'),
+              badge: context.tr('oath_pledge_badge'),
               onTap: () {
                 Navigator.pop(context); // Close sheet
                 PhysicalMushafDialog.show(context, wird: wird);
@@ -179,7 +181,7 @@ class WirdOptionsSheet extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          wird.mediaLink ?? 'لم يتم إدخال رابط يوتيوب',
+                          wird.mediaLink ?? context.tr('no_youtube_link'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.rubik(fontSize: 13, color: Colors.grey),
@@ -194,7 +196,7 @@ class WirdOptionsSheet extends StatelessWidget {
                     },
                     icon: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22),
                     label: Text(
-                      'فتح وتشغيل في يوتيوب',
+                      context.tr('open_in_youtube'),
                       style: GoogleFonts.rubik(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 14),
                     ),
                     style: ElevatedButton.styleFrom(
@@ -214,7 +216,7 @@ class WirdOptionsSheet extends StatelessWidget {
                       size: 20,
                     ),
                     label: Text(
-                      wird.isCompletedToday ? 'إلغاء تحديد الورد' : 'تأكيد المشاهدة كمنجز اليوم',
+                      wird.isCompletedToday ? context.tr('unmark_wird') : context.tr('confirm_watch_done'),
                       style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
                     ),
                     style: ElevatedButton.styleFrom(
@@ -231,7 +233,7 @@ class WirdOptionsSheet extends StatelessWidget {
               wird.title.contains('السكينة')) ...[
             // SLEEP & SERENITY WIRD VIEW
             Text(
-              'اختر وسيلة إنجاز ورد النوم والسكينة:',
+              context.tr('choose_sleep_method'),
               style: GoogleFonts.rubik(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
@@ -247,9 +249,9 @@ class WirdOptionsSheet extends StatelessWidget {
               cardBg: cardBg,
               icon: Icons.nightlight_round,
               iconColor: const Color(0xFF3F51B5),
-              title: 'دخول وضع السكينة وأذكار النوم 🌙 (أوفلاين)',
-              subtitle: 'أذكار النوم الصحيحة، سُنن قبل النوم، واستماع خاشع لسورة الملك المنجية من عذاب القبر.',
-              badge: 'تفاعلي أوفلاين',
+              title: context.tr('sleep_mode_title'),
+              subtitle: context.tr('sleep_mode_sub'),
+              badge: context.tr('offline_interactive_badge'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
@@ -274,7 +276,7 @@ class WirdOptionsSheet extends StatelessWidget {
                   size: 20,
                 ),
                 label: Text(
-                  wird.isCompletedToday ? 'إلغاء تحديد ورد النوم لليوم' : 'تأكيد نوم صحي واستيقاظ مبكر بنجاح ✨',
+                  wird.isCompletedToday ? context.tr('unmark_sleep_wird') : context.tr('confirm_sleep_done'),
                   style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -291,7 +293,7 @@ class WirdOptionsSheet extends StatelessWidget {
               wird.title.contains('نبوي')) ...[
             // HADITH WIRD VIEW
             Text(
-              'اختر وسيلة قراءة ورد الحديث الشريف:',
+              context.tr('choose_hadith_method'),
               style: GoogleFonts.rubik(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
@@ -307,9 +309,9 @@ class WirdOptionsSheet extends StatelessWidget {
               cardBg: cardBg,
               icon: Icons.format_quote_rounded,
               iconColor: const Color(0xFF8E24AA),
-              title: 'قراءة أحاديث اليوم المحددة 📜 (أوفلاين)',
-              subtitle: 'مقرر اليوم (${wird.targetUnits} أحاديث من رياض الصالحين) مشكولة مع التخريج وشرح المفردات.',
-              badge: 'أوفلاين مشكول',
+              title: context.tr('hadith_reader_title'),
+              subtitle: '${context.tr('hadith_reader_sub_prefix')}${wird.targetUnits} ${context.tr('hadith_reader_sub_suffix')}',
+              badge: context.tr('offline_tashkeel_badge'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
@@ -337,7 +339,7 @@ class WirdOptionsSheet extends StatelessWidget {
                   size: 20,
                 ),
                 label: Text(
-                  wird.isCompletedToday ? 'إلغاء تحديد ورد الحديث' : 'تحديد مقرر الحديث كمنجز اليوم بنجاح',
+                  wird.isCompletedToday ? context.tr('unmark_hadith_wird') : context.tr('confirm_hadith_done'),
                   style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -352,7 +354,7 @@ class WirdOptionsSheet extends StatelessWidget {
               wird.title.contains('كتب')) ...[
             // BOOK READING WIRD VIEW
             Text(
-              'اختر وسيلة قراءة ومتابعة الكتاب:',
+              context.tr('choose_reading_method'),
               style: GoogleFonts.rubik(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
@@ -368,9 +370,9 @@ class WirdOptionsSheet extends StatelessWidget {
               cardBg: cardBg,
               icon: Icons.auto_stories_rounded,
               iconColor: const Color(0xFF1E88E5),
-              title: 'متابعة قراءة الكتاب وتسجيل الصفحات 📚',
-              subtitle: 'مقرر ${wird.targetUnits} صفحات يومياً، اختيار من أمهات الكتب المقترحة وتدوين الفوائد.',
-              badge: 'مكتبة تفاعلية',
+              title: context.tr('book_reading_title'),
+              subtitle: '${context.tr('book_reading_sub_prefix')} ${wird.targetUnits} ${context.tr('book_reading_sub_suffix')}',
+              badge: context.tr('interactive_library_badge'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
@@ -398,7 +400,7 @@ class WirdOptionsSheet extends StatelessWidget {
                   size: 20,
                 ),
                 label: Text(
-                  wird.isCompletedToday ? 'إلغاء تحديد ورد القراءة' : 'تحديد قراءة اليوم كمنجزة بنجاح',
+                  wird.isCompletedToday ? context.tr('unmark_reading_wird') : context.tr('confirm_reading_done'),
                   style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -413,7 +415,7 @@ class WirdOptionsSheet extends StatelessWidget {
               wird.title.contains('الصباح والمساء')) ...[
             // ADHKAR WIRD VIEW
             Text(
-              'اختر وسيلة قراءة أو استماع الأذكار:',
+              context.tr('choose_adhkar_method'),
               style: GoogleFonts.rubik(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
@@ -429,9 +431,9 @@ class WirdOptionsSheet extends StatelessWidget {
               cardBg: cardBg,
               icon: Icons.auto_awesome_rounded,
               iconColor: AppColors.primary,
-              title: 'قراءة الأذكار تفاعلياً (أوفلاين)',
-              subtitle: 'نصوص الأذكار مشكولة، الفضل والتخريج، سبحة رقمية مع اهتزاز لمسي وتتبع الإنجاز.',
-              badge: 'تفاعلي أوفلاين',
+              title: context.tr('adhkar_reader_title'),
+              subtitle: context.tr('adhkar_reader_sub'),
+              badge: context.tr('offline_interactive_badge'),
               onTap: () {
                 Navigator.pop(context);
                 final isMasaa = wird.title.contains('المساء') || wird.title.contains('مساء');
@@ -446,23 +448,24 @@ class WirdOptionsSheet extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            // 2. YouTube Audio Playlist
+            // 2. Sheikh Audio Player (In-App Audio)
             _buildOptionCard(
               context: context,
               isDark: isDark,
               cardBg: cardBg,
-              icon: Icons.play_circle_fill_rounded,
-              iconColor: const Color(0xFFE53935),
-              title: 'الاستماع لقائمة تشغيل يوتيوب',
-              subtitle: 'استماع صوتي خاشع لأذكار الصباح والمساء بصوت ندي في السيارة أو العمل.',
-              badge: 'يوتيوب 🎧',
-              onTap: () async {
+              icon: Icons.headphones_rounded,
+              iconColor: AppColors.primary,
+              title: context.tr('adhkar_audio_title'),
+              subtitle: context.tr('adhkar_audio_sub'),
+              badge: context.tr('built_in_audio_badge'),
+              onTap: () {
                 Navigator.pop(context);
                 final isMasaa = wird.title.contains('المساء') || wird.title.contains('مساء');
-                final url = isMasaa
-                    ? 'https://www.youtube.com/watch?v=Fp6g0ZJ5qF8'
-                    : 'https://www.youtube.com/watch?v=kYJv-j27Nfs';
-                await UrlHelper.launchMediaUrl(context, url);
+                AdhkarAudioPlayerSheet.show(
+                  context,
+                  category: isMasaa ? 'masaa' : 'sabah',
+                  categoryDisplayName: isMasaa ? context.tr('masaa_adhkar') : context.tr('sabah_adhkar'),
+                );
               },
             ),
             const SizedBox(height: 14),
@@ -481,7 +484,7 @@ class WirdOptionsSheet extends StatelessWidget {
                   size: 20,
                 ),
                 label: Text(
-                  wird.isCompletedToday ? 'إلغاء تحديد الورد لليوم' : 'تحديد الورد كمنجز اليوم بنجاح',
+                  wird.isCompletedToday ? context.tr('unmark_wird_today') : context.tr('mark_wird_done_today'),
                   style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -505,7 +508,7 @@ class WirdOptionsSheet extends StatelessWidget {
                   size: 20,
                 ),
                 label: Text(
-                  wird.isCompletedToday ? 'إلغاء تحديد الورد لليوم' : 'تحديد الورد كمنجز اليوم بنجاح',
+                  wird.isCompletedToday ? context.tr('unmark_wird_today') : context.tr('mark_wird_done_today'),
                   style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -537,6 +540,8 @@ class WirdOptionsSheet extends StatelessWidget {
                         String? prayerName,
                         int offsetMinutes = 0,
                         int preAlarmMinutes = 10,
+                        String sleepGuardMode = 'auto_block',
+                        int sleepSnoozeMinutes = 10,
                         int targetUnits = 1,
                         String unitLabel = 'صفحة',
                         String frequency = 'daily',
@@ -554,6 +559,8 @@ class WirdOptionsSheet extends StatelessWidget {
                               prayerName: prayerName,
                               offsetMinutes: offsetMinutes,
                               preAlarmMinutes: preAlarmMinutes,
+                              sleepGuardMode: sleepGuardMode,
+                              sleepSnoozeMinutes: sleepSnoozeMinutes,
                               targetUnits: targetUnits,
                               unitLabel: unitLabel,
                               frequency: frequency,
@@ -567,7 +574,7 @@ class WirdOptionsSheet extends StatelessWidget {
                   },
                   icon: const Icon(Icons.edit_note_rounded, size: 18),
                   label: Text(
-                    'تعديل الورد ⚙️',
+                    context.tr('edit_wird_btn'),
                     style: GoogleFonts.rubik(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -593,7 +600,7 @@ class WirdOptionsSheet extends StatelessWidget {
                   },
                   icon: const Icon(Icons.format_list_bulleted_rounded, size: 16),
                   label: Text(
-                    'كل الأوراد',
+                    context.tr('all_wirds_btn'),
                     style: GoogleFonts.rubik(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,

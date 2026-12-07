@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/url_helper.dart';
 import '../../../wird_manager/presentation/cubit/wird_cubit.dart';
 import '../../data/models/dhikr_model.dart';
 import '../cubit/adhkar_cubit.dart';
 import '../cubit/adhkar_state.dart';
+import '../controllers/adhkar_audio_controller.dart';
+import '../widgets/adhkar_audio_player_sheet.dart';
 
 class AdhkarScreen extends StatelessWidget {
   final String initialCategory; // 'sabah' or 'masaa'
@@ -32,14 +33,125 @@ class AdhkarScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    bool hasProvider = false;
+    try {
+      context.read<AdhkarCubit>();
+      hasProvider = true;
+    } catch (_) {
+      hasProvider = false;
+    }
+
+    if (!hasProvider) {
+      return BlocProvider(
+        create: (_) => AdhkarCubit()..loadCategory(initialCategory),
+        child: _AdhkarScreenContent(
+          initialCategory: initialCategory,
+          linkedWirdId: linkedWirdId,
+        ),
+      );
+    }
+
+    return _AdhkarScreenContent(
+      initialCategory: initialCategory,
+      linkedWirdId: linkedWirdId,
+    );
+  }
+}
+
+class _AdhkarScreenContent extends StatefulWidget {
+  final String initialCategory;
+  final int? linkedWirdId;
+
+  const _AdhkarScreenContent({
+    required this.initialCategory,
+    this.linkedWirdId,
+  });
+
+  @override
+  State<_AdhkarScreenContent> createState() => _AdhkarScreenContentState();
+}
+
+class _AdhkarScreenContentState extends State<_AdhkarScreenContent> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        final cubit = context.read<AdhkarCubit>();
+        debugPrint('🔔 [AdhkarScreen] فتح الشاشة للقسم: ${widget.initialCategory}');
+        if (cubit.state is! AdhkarLoaded ||
+            (cubit.state as AdhkarLoaded).activeCategory != widget.initialCategory ||
+            (cubit.state as AdhkarLoaded).items.isEmpty) {
+          cubit.loadCategory(widget.initialCategory);
+        }
+      }
+    });
+  }
+
+  String _getCategoryTitle(String cat) {
+    switch (cat) {
+      case 'sabah':
+        return 'أذكار الصباح ☀️';
+      case 'masaa':
+        return 'أذكار المساء 🌙';
+      case 'sleep':
+        return 'أذكار النوم والسكينة 🛌';
+      case 'after_prayer':
+        return 'أذكار بعد الصلاة 🕌';
+      case 'masjid':
+        return 'أذكار المسجد 🏛️';
+      case 'waking_up':
+        return 'أذكار الاستيقاظ 🌅';
+      case 'quranic_dua':
+        return 'أدعية قرآنية 📖';
+      case 'prophetic_dua':
+        return 'أدعية نبوية مأثورة 🤲';
+      case 'ruqyah':
+        return 'الرقية الشرعية 🛡️';
+      case 'travel':
+        return 'دعاء السفر ✈️';
+      default:
+        return 'الأذكار المأثورة 📿';
+    }
+  }
+
+  String _getCategoryDisplayName(String cat) {
+    switch (cat) {
+      case 'sabah':
+        return 'أذكار الصباح';
+      case 'masaa':
+        return 'أذكار المساء';
+      case 'sleep':
+        return 'أذكار النوم والسكينة';
+      case 'after_prayer':
+        return 'أذكار بعد الصلاة';
+      case 'masjid':
+        return 'أذكار المسجد';
+      case 'waking_up':
+        return 'أذكار الاستيقاظ';
+      case 'quranic_dua':
+        return 'الأدعية القرآنية';
+      case 'prophetic_dua':
+        return 'الأدعية النبوية';
+      case 'ruqyah':
+        return 'الرقية الشرعية';
+      case 'travel':
+        return 'دعاء السفر';
+      default:
+        return 'الأذكار';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return BlocConsumer<AdhkarCubit, AdhkarState>(
       listener: (context, state) {
         if (state is AdhkarLoaded && state.justCompletedAll) {
           // If linked to a wird, mark it completed automatically
-          if (linkedWirdId != null) {
-            context.read<WirdCubit>().toggleComplete(linkedWirdId!);
+          if (widget.linkedWirdId != null) {
+            context.read<WirdCubit>().toggleComplete(widget.linkedWirdId!);
           }
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -49,7 +161,7 @@ class AdhkarScreen extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'مبارك! أتممت جميع أذكار ${state.activeCategory == 'sabah' ? 'الصباح' : 'المساء'} وحُفظت بحفظ الله ✨',
+                      'مبارك! أتممت جميع ${_getCategoryDisplayName(state.activeCategory)} وحُفظت بحفظ الله ✨',
                       style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -67,7 +179,7 @@ class AdhkarScreen extends StatelessWidget {
         if (state is AdhkarLoading) {
           return Scaffold(
             appBar: AppBar(
-              title: Text('أذكار الصباح والمساء', style: GoogleFonts.rubik(fontWeight: FontWeight.bold)),
+              title: Text(_getCategoryTitle(widget.initialCategory), style: GoogleFonts.rubik(fontWeight: FontWeight.bold)),
             ),
             body: const Center(child: CircularProgressIndicator(color: AppColors.primary)),
           );
@@ -85,7 +197,7 @@ class AdhkarScreen extends StatelessWidget {
                   Text(state.message, style: GoogleFonts.rubik()),
                   const SizedBox(height: 16),
                   ElevatedButton(
-                    onPressed: () => context.read<AdhkarCubit>().loadCategory(initialCategory),
+                    onPressed: () => context.read<AdhkarCubit>().loadCategory(widget.initialCategory),
                     child: const Text('إعادة المحاولة'),
                   ),
                 ],
@@ -96,11 +208,13 @@ class AdhkarScreen extends StatelessWidget {
 
         final loaded = state as AdhkarLoaded;
         final isSabah = loaded.activeCategory == 'sabah';
+        final isMasaa = loaded.activeCategory == 'masaa';
+        final isMorningOrEvening = isSabah || isMasaa;
 
         return Scaffold(
           appBar: AppBar(
             title: Text(
-              isSabah ? 'أذكار الصباح ☀️' : 'أذكار المساء 🌙',
+              _getCategoryTitle(loaded.activeCategory),
               style: GoogleFonts.rubik(
                 fontWeight: FontWeight.bold,
                 fontSize: 18,
@@ -108,13 +222,32 @@ class AdhkarScreen extends StatelessWidget {
               ),
             ),
             actions: [
-              // YouTube Playlist Action Button
-              if (loaded.playlistInfo != null)
-                IconButton(
-                  tooltip: 'الاستماع عبر يوتيوب',
-                  icon: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFFE53935), size: 24),
-                  onPressed: () {
-                    UrlHelper.launchMediaUrl(context, loaded.playlistInfo!.youtubeUrl);
+              // Sheikh Audio Player Button
+              if (isMorningOrEvening)
+                ListenableBuilder(
+                  listenable: AdhkarAudioController.instance,
+                  builder: (context, _) {
+                    final isPlaying = AdhkarAudioController.instance.isPlaying;
+                    return IconButton(
+                      tooltip: isPlaying ? 'الصوت يعمل في الخلفية - اضغط للتحكم' : 'الاستماع بأصوات الشيوخ',
+                      icon: isPlaying
+                          ? Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.15),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.graphic_eq_rounded, color: AppColors.primary, size: 22),
+                            )
+                          : const Icon(Icons.headphones_rounded, color: AppColors.primary, size: 24),
+                      onPressed: () {
+                        AdhkarAudioPlayerSheet.show(
+                          context,
+                          category: loaded.activeCategory,
+                          categoryDisplayName: _getCategoryDisplayName(loaded.activeCategory),
+                        );
+                      },
+                    );
                   },
                 ),
               // Font Size Decrease
@@ -156,119 +289,121 @@ class AdhkarScreen extends StatelessWidget {
             children: [
               const SizedBox(height: 8),
 
-              // Segmented Category Switcher
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF13251D) : const Color(0xFFF0EBE1),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDark ? Colors.white10 : const Color(0xFFE2D9C8),
-                      width: 0.8,
+              // Segmented Category Switcher (only for Sabah / Masaa)
+              if (isMorningOrEvening) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF13251D) : const Color(0xFFF0EBE1),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isDark ? Colors.white10 : const Color(0xFFE2D9C8),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        // Sabah Tab
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              if (!isSabah) {
+                                context.read<AdhkarCubit>().switchCategory('sabah');
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isSabah ? AppColors.primary : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: isSabah
+                                    ? [
+                                        BoxShadow(
+                                          color: AppColors.primary.withValues(alpha: 0.25),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.wb_sunny_rounded,
+                                    size: 16,
+                                    color: isSabah ? const Color(0xFFFFD54F) : Colors.grey,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'أذكار الصباح',
+                                    style: GoogleFonts.rubik(
+                                      fontSize: 13,
+                                      fontWeight: isSabah ? FontWeight.bold : FontWeight.w600,
+                                      color: isSabah ? Colors.white : (isDark ? Colors.white60 : AppColors.textSecondaryLight),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Masaa Tab
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              if (isSabah) {
+                                context.read<AdhkarCubit>().switchCategory('masaa');
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: !isSabah ? AppColors.primary : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: !isSabah
+                                    ? [
+                                        BoxShadow(
+                                          color: AppColors.primary.withValues(alpha: 0.25),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.nightlight_round,
+                                    size: 16,
+                                    color: !isSabah ? const Color(0xFFFFD54F) : Colors.grey,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'أذكار المساء',
+                                    style: GoogleFonts.rubik(
+                                      fontSize: 13,
+                                      fontWeight: !isSabah ? FontWeight.bold : FontWeight.w600,
+                                      color: !isSabah ? Colors.white : (isDark ? Colors.white60 : AppColors.textSecondaryLight),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      // Sabah Tab
-                      Expanded(
-                        child: InkWell(
-                          onTap: () {
-                            if (!isSabah) {
-                              context.read<AdhkarCubit>().switchCategory('sabah');
-                            }
-                          },
-                          borderRadius: BorderRadius.circular(12),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: isSabah ? AppColors.primary : Colors.transparent,
-                              borderRadius: BorderRadius.circular(12),
-                              boxShadow: isSabah
-                                  ? [
-                                      BoxShadow(
-                                        color: AppColors.primary.withValues(alpha: 0.25),
-                                        blurRadius: 6,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.wb_sunny_rounded,
-                                  size: 16,
-                                  color: isSabah ? const Color(0xFFFFD54F) : Colors.grey,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'أذكار الصباح',
-                                  style: GoogleFonts.rubik(
-                                    fontSize: 13,
-                                    fontWeight: isSabah ? FontWeight.bold : FontWeight.w600,
-                                    color: isSabah ? Colors.white : (isDark ? Colors.white60 : AppColors.textSecondaryLight),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Masaa Tab
-                      Expanded(
-                        child: InkWell(
-                          onTap: () {
-                            if (isSabah) {
-                              context.read<AdhkarCubit>().switchCategory('masaa');
-                            }
-                          },
-                          borderRadius: BorderRadius.circular(12),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: !isSabah ? AppColors.primary : Colors.transparent,
-                              borderRadius: BorderRadius.circular(12),
-                              boxShadow: !isSabah
-                                  ? [
-                                      BoxShadow(
-                                        color: AppColors.primary.withValues(alpha: 0.25),
-                                        blurRadius: 6,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.nightlight_round,
-                                  size: 16,
-                                  color: !isSabah ? const Color(0xFFFFD54F) : Colors.grey,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'أذكار المساء',
-                                  style: GoogleFonts.rubik(
-                                    fontSize: 13,
-                                    fontWeight: !isSabah ? FontWeight.bold : FontWeight.w600,
-                                    color: !isSabah ? Colors.white : (isDark ? Colors.white60 : AppColors.textSecondaryLight),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
-              ),
+              ],
 
               const SizedBox(height: 12),
 
@@ -308,7 +443,7 @@ class AdhkarScreen extends StatelessWidget {
                               Text(
                                 loaded.isAllCompleted
                                     ? 'تم إكمال جميع الأذكار بحمد الله'
-                                    : 'إنجاز أذكار ${isSabah ? 'الصباح' : 'المساء'}',
+                                    : 'إنجاز ${_getCategoryDisplayName(loaded.activeCategory)}',
                                 style: GoogleFonts.rubik(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.bold,
@@ -348,25 +483,59 @@ class AdhkarScreen extends StatelessWidget {
 
               // Adhkar List View
               Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: loaded.items.length,
-                  separatorBuilder: (context, index) => const SizedBox(height: 14),
-                  itemBuilder: (context, index) {
-                    final item = loaded.items[index];
-                    final remaining = loaded.remainingCounts[item.id] ?? item.count;
-                    final isItemDone = remaining <= 0;
+                child: loaded.items.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.auto_stories_rounded, color: AppColors.primary, size: 54),
+                              const SizedBox(height: 16),
+                              Text(
+                                'جاري تجهيز الأذكار...',
+                                style: GoogleFonts.rubik(fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'إذا لم تظهر الأذكار، انقر أدناه لإعادة التحميل الفوري',
+                                style: GoogleFonts.rubik(fontSize: 12.5, color: Colors.grey),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 16),
+                              ElevatedButton.icon(
+                                onPressed: () => context.read<AdhkarCubit>().loadCategory(loaded.activeCategory),
+                                icon: const Icon(Icons.refresh_rounded),
+                                label: const Text('إعادة تحميل الأذكار'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: loaded.items.length,
+                        separatorBuilder: (context, index) => const SizedBox(height: 14),
+                        itemBuilder: (context, index) {
+                          final item = loaded.items[index];
+                          final remaining = loaded.remainingCounts[item.id] ?? item.count;
+                          final isItemDone = remaining <= 0;
 
-                    return _DhikrCard(
-                      item: item,
-                      remaining: remaining,
-                      isCompleted: isItemDone,
-                      fontScale: loaded.fontScale,
-                      onTapDecrement: () => context.read<AdhkarCubit>().decrementDhikr(item.id),
-                    );
-                  },
-                ),
+                          return _DhikrCard(
+                            item: item,
+                            remaining: remaining,
+                            isCompleted: isItemDone,
+                            fontScale: loaded.fontScale,
+                            onTapDecrement: () => context.read<AdhkarCubit>().decrementDhikr(item.id),
+                          );
+                        },
+                      ),
               ),
             ],
           ),

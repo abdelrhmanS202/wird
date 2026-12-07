@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/services/wird_audit_sync_helper.dart';
 import '../../../../core/services/wird_pursuit_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../protection/data/datasources/protection_native_data_source.dart';
 import '../../domain/entities/wird_entity.dart';
 import '../cubit/wird_cubit.dart';
 import 'wird_celebration_dialog.dart';
 
-/// Solemn Pledge & Confirmation Dialog for Physical Mushaf reading.
-/// Allows the user to solemnly acknowledge completing their daily wird from their physical Quran.
+/// Voice Oath Verification Dialog:
+/// Requires the user to open the microphone and swear/pledge (in Arabic, English, or device language)
+/// that they actually completed their Wird before marking it done.
 class VoiceOathVerificationDialog extends StatefulWidget {
   final WirdEntity wird;
   final int toPage;
@@ -17,18 +21,21 @@ class VoiceOathVerificationDialog extends StatefulWidget {
   const VoiceOathVerificationDialog({
     super.key,
     required this.wird,
-    required this.toPage,
+    this.toPage = 1,
   });
 
   static Future<void> show(
     BuildContext context, {
     required WirdEntity wird,
-    required int toPage,
+    int? toPage,
   }) {
     return showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => VoiceOathVerificationDialog(wird: wird, toPage: toPage),
+      builder: (ctx) => VoiceOathVerificationDialog(
+        wird: wird,
+        toPage: toPage ?? wird.todayEndPage,
+      ),
     );
   }
 
@@ -37,45 +44,248 @@ class VoiceOathVerificationDialog extends StatefulWidget {
 }
 
 class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialog> {
-  bool _isPledged = false;
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  List<stt.LocaleName> _cachedLocales = const [];
+  bool _speechAvailable = false;
+  bool _isListening = false;
+  bool _isVoiceVerified = false;
+  String _recognizedText = '';
+  String _statusHintKey = 'oath_tap_mic';
+  String _selectedLang = 'ar'; // 'ar', 'en', 'auto'
 
-  void _confirmAndCompleteWird() async {
-    final fromPage = widget.wird.currentPage;
-    final toPage = widget.toPage.clamp(fromPage, 604);
-    final pagesRead = toPage - fromPage + 1;
-    final bonus = pagesRead > widget.wird.targetUnits ? pagesRead - widget.wird.targetUnits : 0;
-    final nextStart = (toPage + 1).clamp(1, 604);
+  @override
+  void initState() {
+    super.initState();
+    _initSpeech();
+  }
 
+  @override
+  void dispose() {
+    _speech.cancel();
+    super.dispose();
+  }
+
+  Future<void> _initSpeech() async {
+    try {
+      var available = await _speech.initialize(
+        onStatus: (status) {
+          if (!mounted) return;
+          if (status == 'listening') {
+            setState(() => _isListening = true);
+          } else if (status == 'done' || status == 'notListening') {
+            setState(() => _isListening = false);
+          }
+        },
+        onError: (err) {
+          if (!mounted) return;
+          setState(() {
+            _isListening = false;
+            if (err.errorMsg == 'error_permission') {
+              _statusHintKey = 'oath_perm_err';
+            } else if (err.errorMsg == 'error_speech_timeout' || err.errorMsg == 'error_no_match') {
+              _statusHintKey = 'oath_timeout_err';
+            } else {
+              _statusHintKey = 'oath_generic_err';
+            }
+          });
+        },
+        debugLogging: false,
+      );
+
+      if (!available) {
+        try {
+          final hasPerm = await _speech.hasPermission;
+          if (!hasPerm) {
+            await ProtectionNativeDataSourceImpl().requestMicrophonePermission();
+            available = await _speech.initialize(debugLogging: false);
+          }
+        } catch (_) {}
+      }
+
+      if (available) {
+        try {
+          _cachedLocales = await _speech.locales();
+        } catch (_) {}
+      }
+
+      if (mounted) {
+        setState(() => _speechAvailable = available);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _speechAvailable = false);
+    }
+  }
+
+  String? _resolveLocaleId() {
+    if (_selectedLang == 'auto') return null;
+    if (_cachedLocales.isNotEmpty) {
+      if (_selectedLang == 'ar') {
+        for (final l in _cachedLocales) {
+          final id = l.localeId.toLowerCase().replaceAll('-', '_');
+          if (id.startsWith('ar_eg') || id.startsWith('ar_sa')) return l.localeId;
+        }
+        for (final l in _cachedLocales) {
+          if (l.localeId.toLowerCase().startsWith('ar')) return l.localeId;
+        }
+      } else if (_selectedLang == 'en') {
+        for (final l in _cachedLocales) {
+          final id = l.localeId.toLowerCase().replaceAll('-', '_');
+          if (id.startsWith('en_us') || id.startsWith('en_gb')) return l.localeId;
+        }
+        for (final l in _cachedLocales) {
+          if (l.localeId.toLowerCase().startsWith('en')) return l.localeId;
+        }
+      }
+    }
+    return _selectedLang == 'ar' ? 'ar_EG' : 'en_US';
+  }
+
+  Future<void> _toggleListening() async {
+    if (_isListening) {
+      await _speech.stop();
+      if (mounted) setState(() => _isListening = false);
+      return;
+    }
+
+    if (!_speechAvailable) {
+      await _initSpeech();
+      if (!_speechAvailable) {
+        if (mounted) {
+          setState(() => _statusHintKey = 'oath_mic_unavailable');
+        }
+        return;
+      }
+    }
+
+    try {
+      await _speech.cancel();
+    } catch (_) {}
+
+    final localeId = _resolveLocaleId();
+    setState(() {
+      _isListening = true;
+      _recognizedText = '';
+      _statusHintKey = _selectedLang == 'en' ? 'oath_listening_en' : 'oath_listening_ar';
+    });
+
+    await _speech.listen(
+      listenOptions: stt.SpeechListenOptions(
+        localeId: localeId,
+        listenMode: stt.ListenMode.confirmation,
+        partialResults: true,
+        cancelOnError: false,
+        listenFor: const Duration(seconds: 20),
+        pauseFor: const Duration(seconds: 4),
+      ),
+      onResult: (result) {
+        if (!mounted) return;
+        final text = result.recognizedWords.trim();
+        final verified = _matchesOath(text);
+        setState(() {
+          _recognizedText = text;
+          if (verified) {
+            _isVoiceVerified = true;
+            _isListening = false;
+            _statusHintKey = 'oath_verified';
+          }
+        });
+        if (verified) {
+          _speech.stop();
+        }
+      },
+    );
+  }
+
+  bool _matchesOath(String raw) {
+    if (raw.isEmpty) return false;
+    final lower = raw.toLowerCase();
+    // Normalize Arabic diacritics & hamzas
+    final norm = lower
+        .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+        .replaceAll('أ', 'ا')
+        .replaceAll('إ', 'ا')
+        .replaceAll('آ', 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي');
+
+    const arabicKeywords = [
+      'اقسم بالله',
+      'اشهد الله',
+      'والله',
+      'بالله',
+      'اتممت',
+      'خلصت',
+      'قرات',
+      'عملت الورد',
+      'انجزت',
+      'اديت',
+    ];
+    for (final kw in arabicKeywords) {
+      if (norm.contains(kw)) return true;
+    }
+
+    const englishKeywords = [
+      'i swear',
+      'swear by god',
+      'by god',
+      'by allah',
+      'wallahi',
+      'i pledge',
+      'i completed',
+      'i finished',
+      'completed my wird',
+      'finished my wird',
+      'i did it',
+    ];
+    for (final kw in englishKeywords) {
+      if (lower.contains(kw)) return true;
+    }
+
+    return false;
+  }
+
+  Future<void> _confirmAndCompleteWird() async {
     final cubit = context.read<WirdCubit>();
-    Navigator.pop(context); // Close dialog
+    final isQuran = widget.wird.type == 'quran';
 
-    await cubit.logProgress(
-      wirdId: widget.wird.id,
-      fromPage: fromPage,
-      toPage: toPage,
-      readingMode: 'physical_mushaf',
-      notes: 'إقرار وتأكيد إتمام الورد من المصحف الورقي',
-    );
+    Navigator.pop(context);
 
-    // Synchronize completion with Daily Spiritual Audit
-    await WirdAuditSyncHelper.markQuranWirdCompletedToday(
-      source: 'physical_mushaf_pledge',
-    );
+    if (isQuran) {
+      final fromPage = widget.wird.currentPage;
+      final toPage = widget.toPage.clamp(fromPage, 604);
+      final pagesRead = toPage - fromPage + 1;
+      final bonus = pagesRead > widget.wird.targetUnits ? pagesRead - widget.wird.targetUnits : 0;
+      final nextStart = (toPage + 1).clamp(1, 604);
 
-    // Clear persistent pursuit reminders
-    await WirdPursuitService.clearPursuit();
-
-    // Show Celebration Dialog
-    if (mounted) {
-      WirdCelebrationDialog.show(
-        context,
-        title: widget.wird.title,
+      await cubit.logProgress(
+        wirdId: widget.wird.id,
         fromPage: fromPage,
         toPage: toPage,
-        targetPages: widget.wird.targetUnits,
-        nextStartPage: nextStart,
-        bonusPages: bonus,
+        readingMode: 'physical_mushaf',
+        notes: 'إقرار صوتي بإتمام الورد: ${widget.wird.title}',
       );
+
+      await WirdAuditSyncHelper.markQuranWirdCompletedToday(
+        source: 'physical_mushaf_pledge',
+      );
+      await WirdPursuitService.clearPursuit();
+
+      if (mounted) {
+        WirdCelebrationDialog.show(
+          context,
+          title: widget.wird.title,
+          fromPage: fromPage,
+          toPage: toPage,
+          targetPages: widget.wird.targetUnits,
+          nextStartPage: nextStart,
+          bonusPages: bonus,
+        );
+      }
+    } else {
+      if (!widget.wird.isCompletedToday) {
+        await cubit.toggleComplete(widget.wird.id);
+      }
+      await WirdPursuitService.clearPursuit();
     }
   }
 
@@ -85,132 +295,151 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
 
     return AlertDialog(
       backgroundColor: isDark ? AppColors.surfaceDark : AppColors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      contentPadding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Top Quran Icon
-            Center(
-              child: Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.menu_book_rounded, color: AppColors.primary, size: 30),
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // Dialog Title
             Text(
-              'أمانة إتمام الورد من المصحف الورقي',
+              '${context.tr('oath_title_prefix')} ${widget.wird.title}',
               textAlign: TextAlign.center,
               style: GoogleFonts.rubik(
-                fontSize: 16.5,
+                fontSize: 15.5,
                 fontWeight: FontWeight.bold,
                 color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Text(
-              'تقبل الله طاعتكم، تأكيد إتمام الورد أمانة ومسؤولية أمام الله تعالى',
+              context.tr('oath_subtitle'),
               textAlign: TextAlign.center,
               style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
 
-            // Sacred Oath / Pledge Text Card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.accent.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.accent.withValues(alpha: 0.2)),
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    'نص الإقرار والتعهد:',
-                    style: GoogleFonts.rubik(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.accent,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '« أُشْهِدُ اللهَ العظيم أنني أتممت قراءة وردي اليوم كاملاً من مصحفي الورقي بحفظ وأمانة وخشوع، دون تسويف أو ادعاء »',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.amiri(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      height: 1.6,
-                      color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
+            // Language selector (Arabic / English / Auto)
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text('العربية', style: GoogleFonts.rubik(fontSize: 11.5)),
+                  selected: _selectedLang == 'ar',
+                  onSelected: (_) => setState(() => _selectedLang = 'ar'),
+                ),
+                ChoiceChip(
+                  label: Text('English', style: GoogleFonts.rubik(fontSize: 11.5)),
+                  selected: _selectedLang == 'en',
+                  onSelected: (_) => setState(() => _selectedLang = 'en'),
+                ),
+                ChoiceChip(
+                  label: Text(context.tr('oath_lang_auto'), style: GoogleFonts.rubik(fontSize: 11.5)),
+                  selected: _selectedLang == 'auto',
+                  onSelected: (_) => setState(() => _selectedLang = 'auto'),
+                ),
+              ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 12),
 
-            // Checkbox for explicit confirmation
+            // Oath phrase box
             Container(
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: isDark ? Colors.white10 : Colors.grey.shade50,
+                color: AppColors.primary.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: _isPledged ? AppColors.primary : Colors.grey.withValues(alpha: 0.25),
-                ),
               ),
-              child: CheckboxListTile(
-                value: _isPledged,
-                onChanged: (val) => setState(() => _isPledged = val ?? false),
-                activeColor: AppColors.primary,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                title: Text(
-                  'أشهد الله على صدق إقراري بإتمام هذا الورد',
-                  style: GoogleFonts.rubik(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
-                  ),
+              child: Text(
+                _selectedLang == 'en'
+                    ? '"I swear by God that I completed my wird (${widget.wird.title}) honestly today."'
+                    : '« أُقْسِمُ بِاللَّهِ الْعَظِيمِ أَنَّنِي أَتْمَمْتُ وَرْدِي (${widget.wird.title}) الْيَوْمَ بِأَمَانَةٍ »',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.amiri(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  height: 1.5,
+                  color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
                 ),
-                controlAffinity: ListTileControlAffinity.leading,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
 
-            // Confirm / Action Button
+            // Microphone button
+            Center(
+              child: GestureDetector(
+                onTap: _isVoiceVerified ? null : _toggleListening,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _isVoiceVerified
+                        ? Colors.green
+                        : (_isListening ? Colors.redAccent : AppColors.primary),
+                  ),
+                  child: Icon(
+                    _isVoiceVerified
+                        ? Icons.check_rounded
+                        : (_isListening ? Icons.mic_rounded : Icons.mic_none_rounded),
+                    color: Colors.white,
+                    size: 32,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              context.tr(_statusHintKey),
+              textAlign: TextAlign.center,
+              style: GoogleFonts.rubik(
+                fontSize: 11.5,
+                fontWeight: _isVoiceVerified ? FontWeight.bold : FontWeight.normal,
+                color: _isVoiceVerified ? Colors.green : Colors.grey.shade600,
+              ),
+            ),
+            if (_recognizedText.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white10 : Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '"$_recognizedText"',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.rubik(fontSize: 12),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+
+            // Confirm Button (Enabled only after Voice Oath!)
             SizedBox(
-              height: 48,
+              height: 46,
               child: ElevatedButton.icon(
-                onPressed: _isPledged ? _confirmAndCompleteWird : null,
-                icon: const Icon(Icons.check_circle_rounded, size: 20),
+                onPressed: _isVoiceVerified ? _confirmAndCompleteWird : null,
+                icon: const Icon(Icons.verified_rounded, size: 18),
                 label: Text(
-                  'تأكيد الإقرار وإتمام الورد',
-                  style: GoogleFonts.rubik(fontSize: 14, fontWeight: FontWeight.bold),
+                  context.tr('oath_confirm_btn'),
+                  style: GoogleFonts.rubik(fontSize: 13.5, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
                   disabledBackgroundColor: Colors.grey.withValues(alpha: 0.3),
                   elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-
-            // Cancel Button
+            const SizedBox(height: 6),
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: Text(
-                'الرجوع وتأكيد الورد لاحقاً',
+                context.tr('cancel'),
                 style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey),
               ),
             ),

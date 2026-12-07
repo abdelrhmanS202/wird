@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart' as ja;
 import 'package:path_provider/path_provider.dart';
 
 class ReciterModel {
@@ -48,10 +49,10 @@ class QuranAudioService {
       subfolder: 'Alafasy_128kbps',
     ),
     ReciterModel(
-      id: 'abkar',
-      name: 'إدريس أبكر',
-      englishName: 'Idrees Abkar',
-      subfolder: 'Idrees_Abkar_128kbps',
+      id: 'ali_jaber',
+      name: 'علي عبد الله جابر',
+      englishName: 'Ali Abdullah Jaber',
+      subfolder: 'Ali_Jaber_64kbps',
     ),
     ReciterModel(
       id: 'shuraym',
@@ -72,16 +73,34 @@ class QuranAudioService {
       subfolder: 'Minshawy_Murattal_128kbps',
     ),
     ReciterModel(
+      id: 'minshawy_mujawwad',
+      name: 'محمد صديق المنشاوي (مجود)',
+      englishName: 'Mohamed Siddiq El-Minshawi (Mujawwad)',
+      subfolder: 'Minshawy_Mujawwad_192kbps',
+    ),
+    ReciterModel(
       id: 'husary',
       name: 'محمود خليل الحصري (مرتل)',
       englishName: 'Mahmoud Khalil Al-Husary',
       subfolder: 'Husary_128kbps',
     ),
     ReciterModel(
+      id: 'husary_muallim',
+      name: 'محمود خليل الحصري (المعلم)',
+      englishName: 'Mahmoud Khalil Al-Husary (Muallim)',
+      subfolder: 'Husary_Muallim_128kbps',
+    ),
+    ReciterModel(
       id: 'abdulbasit',
       name: 'عبد الباسط عبد الصمد (مرتل)',
       englishName: 'Abdul Basit Abdul Samad',
       subfolder: 'Abdul_Basit_Murattal_192kbps',
+    ),
+    ReciterModel(
+      id: 'abdulbasit_mujawwad',
+      name: 'عبد الباسط عبد الصمد (مجود)',
+      englishName: 'Abdul Basit Abdul Samad (Mujawwad)',
+      subfolder: 'Abdul_Basit_Mujawwad_128kbps',
     ),
     ReciterModel(
       id: 'muaiqly',
@@ -100,6 +119,18 @@ class QuranAudioService {
       name: 'أبو بكر الشاطري',
       englishName: 'Abu Bakr Al-Shatri',
       subfolder: 'Abu_Bakr_Ash-Shaatree_128kbps',
+    ),
+    ReciterModel(
+      id: 'ayyoub',
+      name: 'محمد أيوب',
+      englishName: 'Muhammad Ayyoub',
+      subfolder: 'Muhammad_Ayyoub_128kbps',
+    ),
+    ReciterModel(
+      id: 'rifai',
+      name: 'هاني الرفاعي',
+      englishName: 'Hani Ar-Rifai',
+      subfolder: 'Hani_Rifai_192kbps',
     ),
   ];
 
@@ -135,7 +166,6 @@ class QuranAudioService {
           ),
           iOS: AudioContextIOS(
             category: AVAudioSessionCategory.playback,
-            options: const {AVAudioSessionOptions.defaultToSpeaker},
           ),
         ),
       );
@@ -160,14 +190,23 @@ class QuranAudioService {
 
 /// High-speed local cache and prefetcher to ensure ZERO GAP continuous recitation
 class QuranAudioCacheManager {
-  static final Dio _dio = Dio(BaseOptions(connectTimeout: const Duration(seconds: 8)));
+  static final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 15),
+      headers: {
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      },
+    ),
+  );
   static Directory? _cacheDir;
-  static final Set<String> _inFlightDownloads = {};
+  static final Map<String, Future<String?>> _inFlightDownloads = {};
 
   static Future<Directory> getCacheDir() async {
     if (_cacheDir != null) return _cacheDir!;
-    final temp = await getTemporaryDirectory();
-    final dir = Directory('${temp.path}/quran_audio_cache');
+    final supportDir = await getApplicationSupportDirectory();
+    final dir = Directory('${supportDir.path}/quran_audio_cache');
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
@@ -204,50 +243,111 @@ class QuranAudioCacheManager {
     return null;
   }
 
+  /// Ensures the ayah audio is cached locally and returns its file path (or null on failure).
+  /// Deduplicates concurrent requests for the same ayah.
+  static Future<String?> ensureCached({
+    required String subfolder,
+    required int surahNumber,
+    required int ayahNumber,
+  }) async {
+    final existing = await getCachedPath(
+      subfolder: subfolder,
+      surahNumber: surahNumber,
+      ayahNumber: ayahNumber,
+    );
+    if (existing != null) return existing;
+
+    final key = '${subfolder}_${surahNumber}_$ayahNumber';
+    final inflight = _inFlightDownloads[key];
+    if (inflight != null) {
+      return inflight;
+    }
+
+    final future = () async {
+      try {
+        final file = await getFile(
+          subfolder: subfolder,
+          surahNumber: surahNumber,
+          ayahNumber: ayahNumber,
+        );
+        if (await file.exists() && await file.length() > 2048) {
+          return file.path;
+        }
+        final url = QuranAudioService.getAyahAudioUrl(
+          subfolder: subfolder,
+          surahNumber: surahNumber,
+          ayahNumber: ayahNumber,
+        );
+        debugPrint('[QuranAudio][Cache] Downloading $url -> ${file.path}');
+        final tempFile = File('${file.path}.tmp');
+        await _dio.download(url, tempFile.path);
+        if (await tempFile.exists() && await tempFile.length() > 2048) {
+          if (await file.exists()) {
+            await file.delete();
+          }
+          await tempFile.rename(file.path);
+          debugPrint('[QuranAudio][Cache] Downloaded OK: ${file.path} (${await file.length()} bytes)');
+          return file.path;
+        }
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (e) {
+        debugPrint('[QuranAudio][Cache] Download error for ${subfolder}_${surahNumber}_$ayahNumber: $e');
+      }
+      return null;
+    }();
+
+    _inFlightDownloads[key] = future;
+    try {
+      return await future;
+    } finally {
+      _inFlightDownloads.remove(key);
+    }
+  }
+
   static Future<void> prefetchAyah({
     required String subfolder,
     required int surahNumber,
     required int ayahNumber,
   }) async {
-    final key = '${subfolder}_${surahNumber}_$ayahNumber';
-    if (_inFlightDownloads.contains(key)) return;
-    _inFlightDownloads.add(key);
+    await ensureCached(
+      subfolder: subfolder,
+      surahNumber: surahNumber,
+      ayahNumber: ayahNumber,
+    );
+  }
 
-    try {
-      final file = await getFile(
-        subfolder: subfolder,
-        surahNumber: surahNumber,
-        ayahNumber: ayahNumber,
-      );
-      if (await file.exists() && await file.length() > 2048) {
-        return;
+  /// High-speed parallel batch prefetcher for entire pages or reading sessions
+  static Future<void> batchPrefetchAyahs({
+    required String subfolder,
+    required List<({int surahNumber, int ayahNumber})> items,
+  }) async {
+    final queue = List.of(items);
+    const concurrency = 4;
+    final workers = List.generate(concurrency, (_) async {
+      while (queue.isNotEmpty) {
+        final item = queue.removeAt(0);
+        await prefetchAyah(
+          subfolder: subfolder,
+          surahNumber: item.surahNumber,
+          ayahNumber: item.ayahNumber,
+        );
       }
-      final url = QuranAudioService.getAyahAudioUrl(
-        subfolder: subfolder,
-        surahNumber: surahNumber,
-        ayahNumber: ayahNumber,
-      );
-      final tempFile = File('${file.path}.tmp');
-      await _dio.download(url, tempFile.path);
-      if (await tempFile.exists() && await tempFile.length() > 2048) {
-        await tempFile.rename(file.path);
-      }
-    } catch (_) {
-      // Quiet fallback
-    } finally {
-      _inFlightDownloads.remove(key);
-    }
+    });
+    await Future.wait(workers);
   }
 }
 
-/// Central reactive audio controller for the entire Quran experience
+/// Central reactive audio controller for the entire Quran experience.
+/// Uses just_audio (Android ExoPlayer / iOS AVQueuePlayer) playlist for true native gapless playback.
 class QuranAudioController extends ChangeNotifier {
   static final QuranAudioController _instance = QuranAudioController._internal();
   static QuranAudioController get instance => _instance;
 
-  final AudioPlayer _player = AudioPlayer();
+  final ja.AudioPlayer _player = ja.AudioPlayer();
 
-  ReciterModel _selectedReciter = QuranAudioService.availableReciters[0];
+  ReciterModel _selectedReciter = QuranAudioService.availableReciters[2]; // Default: Mishary Alafasy
   int? _currentSurahNumber;
   String _currentSurahName = '';
   int? _currentAyahNumber;
@@ -258,12 +358,15 @@ class QuranAudioController extends ChangeNotifier {
   int _repeatCountPerAyah = 1; // 1 = play once, 2 = repeat twice, etc.
   int _currentAyahRepeatCounter = 1;
   bool _isRangeLoop = false;
+  double _playbackSpeed = 1.0;
 
   bool _isPlaying = false;
   bool _isLoading = false;
+  bool _isPlaybackActive = false;
 
-  StreamSubscription? _completeSub;
-  StreamSubscription? _stateSub;
+  int _sessionGen = 0;
+  List<({int ayahNumber, int repeatIndex})> _playlistMeta = [];
+  final List<StreamSubscription> _subs = [];
 
   QuranAudioController._internal() {
     _initAudio();
@@ -283,36 +386,46 @@ class QuranAudioController extends ChangeNotifier {
   int get repeatCountPerAyah => _repeatCountPerAyah;
   int get currentAyahRepeatCounter => _currentAyahRepeatCounter;
   bool get isRangeLoop => _isRangeLoop;
+  double get playbackSpeed => _playbackSpeed;
 
-  Future<void> _initAudio() async {
-    try {
-      await _player.setReleaseMode(ReleaseMode.stop);
-      await _player.setAudioContext(
-        AudioContext(
-          android: const AudioContextAndroid(
-            isSpeakerphoneOn: false,
-            stayAwake: true,
-            contentType: AndroidContentType.music,
-            usageType: AndroidUsageType.media,
-            audioFocus: AndroidAudioFocus.gain,
-          ),
-          iOS: AudioContextIOS(
-            category: AVAudioSessionCategory.playback,
-            options: const {AVAudioSessionOptions.defaultToSpeaker},
-          ),
-        ),
-      );
-    } catch (_) {}
+  void _initAudio() {
+    _subs.add(
+      _player.playerStateStream.listen((state) {
+        final playing = state.playing;
+        final processing = state.processingState;
 
-    _completeSub = _player.onPlayerComplete.listen((_) => _onAyahCompleted());
-    _stateSub = _player.onPlayerStateChanged.listen((state) {
-      final playing = state == PlayerState.playing;
-      if (_isPlaying != playing) {
-        _isPlaying = playing;
-        if (playing) _isLoading = false;
-        notifyListeners();
-      }
-    });
+        if (processing == ja.ProcessingState.completed) {
+          _isPlaying = false;
+          _isLoading = false;
+          _isPlaybackActive = false;
+          notifyListeners();
+          return;
+        }
+
+        final loading = processing == ja.ProcessingState.loading ||
+            processing == ja.ProcessingState.buffering;
+
+        if (_isPlaying != playing || _isLoading != loading) {
+          _isPlaying = playing && processing != ja.ProcessingState.idle;
+          _isLoading = loading && _isPlaybackActive;
+          notifyListeners();
+        }
+      }),
+    );
+
+    _subs.add(
+      _player.currentIndexStream.listen((index) {
+        if (index == null || index < 0 || index >= _playlistMeta.length) return;
+        final meta = _playlistMeta[index];
+        if (_currentAyahNumber != meta.ayahNumber ||
+            _currentAyahRepeatCounter != meta.repeatIndex) {
+          _currentAyahNumber = meta.ayahNumber;
+          _currentAyahRepeatCounter = meta.repeatIndex;
+          notifyListeners();
+          _prefetchAround(meta.ayahNumber);
+        }
+      }),
+    );
   }
 
   void setReciter(ReciterModel reciter) {
@@ -333,6 +446,13 @@ class QuranAudioController extends ChangeNotifier {
 
   void toggleRangeLoop() {
     _isRangeLoop = !_isRangeLoop;
+    _player.setLoopMode(_isRangeLoop ? ja.LoopMode.all : ja.LoopMode.off);
+    notifyListeners();
+  }
+
+  void setPlaybackSpeed(double speed) {
+    _playbackSpeed = speed;
+    _player.setSpeed(speed);
     notifyListeners();
   }
 
@@ -346,6 +466,8 @@ class QuranAudioController extends ChangeNotifier {
     int? repeatCount,
     bool? isRangeLoop,
   }) async {
+    final gen = ++_sessionGen;
+
     _currentSurahNumber = surahNumber;
     _currentSurahName = surahName;
     _fromAyah = fromAyah;
@@ -357,128 +479,114 @@ class QuranAudioController extends ChangeNotifier {
 
     _currentAyahNumber = _fromAyah;
     _currentAyahRepeatCounter = 1;
-    await _playCurrentAyah();
-  }
-
-  Future<void> _playCurrentAyah() async {
-    if (_currentSurahNumber == null || _currentAyahNumber == null) return;
+    _isPlaybackActive = true;
     _isLoading = true;
     _isPlaying = true;
     notifyListeners();
 
-    final surahNum = _currentSurahNumber!;
-    final ayahNum = _currentAyahNumber!;
     final subfolder = _selectedReciter.subfolder;
+    final List<({int ayahNumber, int repeatIndex})> metaList = [];
+    final List<ja.AudioSource> sources = [];
 
-    final cachedPath = await QuranAudioCacheManager.getCachedPath(
-      subfolder: subfolder,
-      surahNumber: surahNum,
-      ayahNumber: ayahNum,
-    );
+    // Ensure the first 2 ayahs are checked/cached immediately for instant start
+    for (int a = _fromAyah; a <= _toAyah; a++) {
+      final cachedPath = await QuranAudioCacheManager.getCachedPath(
+        subfolder: subfolder,
+        surahNumber: surahNumber,
+        ayahNumber: a,
+      );
+      if (gen != _sessionGen) return;
 
-    final Source source;
-    if (cachedPath != null) {
-      source = DeviceFileSource(cachedPath);
-      _isLoading = false;
-    } else {
-      final url = QuranAudioService.getAyahAudioUrl(
-        subfolder: subfolder,
-        surahNumber: surahNum,
-        ayahNumber: ayahNum,
-      );
-      source = UrlSource(url);
-      // Cache this ayah in background for instant replays
-      QuranAudioCacheManager.prefetchAyah(
-        subfolder: subfolder,
-        surahNumber: surahNum,
-        ayahNumber: ayahNum,
-      );
+      final ja.AudioSource src = cachedPath != null
+          ? ja.AudioSource.file(cachedPath)
+          : ja.AudioSource.uri(
+              Uri.parse(
+                QuranAudioService.getAyahAudioUrl(
+                  subfolder: subfolder,
+                  surahNumber: surahNumber,
+                  ayahNumber: a,
+                ),
+              ),
+            );
+
+      for (int r = 1; r <= _repeatCountPerAyah; r++) {
+        metaList.add((ayahNumber: a, repeatIndex: r));
+        sources.add(src);
+      }
     }
+
+    if (gen != _sessionGen || sources.isEmpty) return;
+    _playlistMeta = metaList;
+
+    // Kick off background cache prefetch for upcoming ayahs
+    _prefetchAround(_fromAyah);
 
     try {
-      await _player.play(source);
-    } catch (_) {
-      try {
-        await _player.setSource(source);
-        await _player.resume();
-      } catch (e) {
+      await _player.stop();
+      await _player.setAudioSources(
+        sources,
+        initialIndex: 0,
+        initialPosition: Duration.zero,
+        preload: true,
+      );
+      await _player.setLoopMode(_isRangeLoop ? ja.LoopMode.all : ja.LoopMode.off);
+      if (_playbackSpeed != 1.0) {
+        await _player.setSpeed(_playbackSpeed);
+      }
+      if (gen != _sessionGen || !_isPlaybackActive) return;
+      await _player.play();
+    } catch (e) {
+      debugPrint('[QuranAudio] startPlayback error: $e');
+      if (gen == _sessionGen) {
         _isLoading = false;
         _isPlaying = false;
+        _isPlaybackActive = false;
         notifyListeners();
       }
     }
-
-    // Prefetch upcoming 3 ayahs immediately in parallel while current ayah is playing
-    _prefetchUpcomingAyahs();
   }
 
-  void _prefetchUpcomingAyahs() {
-    if (_currentSurahNumber == null || _currentAyahNumber == null) return;
+  void _prefetchAround(int currentAyah) {
+    if (_currentSurahNumber == null) return;
     final subfolder = _selectedReciter.subfolder;
     final surahNum = _currentSurahNumber!;
-    final current = _currentAyahNumber!;
 
-    for (int offset = 1; offset <= 3; offset++) {
-      final nextAyah = current + offset;
-      if (nextAyah <= _toAyah) {
-        QuranAudioCacheManager.prefetchAyah(
+    final List<({int surahNumber, int ayahNumber})> batch = [];
+    final end = (currentAyah + 15).clamp(currentAyah, _toAyah);
+    for (int a = currentAyah; a <= end; a++) {
+      batch.add((surahNumber: surahNum, ayahNumber: a));
+    }
+    if (batch.isNotEmpty) {
+      unawaited(
+        QuranAudioCacheManager.batchPrefetchAyahs(
           subfolder: subfolder,
-          surahNumber: surahNum,
-          ayahNumber: nextAyah,
-        );
-      }
-    }
-  }
-
-  void _onAyahCompleted() {
-    if (!_isPlaying || _currentAyahNumber == null) return;
-
-    // Check repeat count per ayah first (تكرار كل آية للحفظ)
-    if (_currentAyahRepeatCounter < _repeatCountPerAyah) {
-      _currentAyahRepeatCounter++;
-      notifyListeners();
-      _playCurrentAyah();
-      return;
-    }
-
-    // Done repeating this ayah, reset counter for next ayah
-    _currentAyahRepeatCounter = 1;
-
-    // Advance to next ayah in range
-    if (_currentAyahNumber! < _toAyah) {
-      _currentAyahNumber = _currentAyahNumber! + 1;
-      notifyListeners();
-      _playCurrentAyah();
-    } else {
-      // Reached the end of the range
-      if (_isRangeLoop) {
-        _currentAyahNumber = _fromAyah;
-        notifyListeners();
-        _playCurrentAyah();
-      } else {
-        _isPlaying = false;
-        _isLoading = false;
-        notifyListeners();
-      }
+          items: batch,
+        ),
+      );
     }
   }
 
   Future<void> togglePlayPause() async {
     if (_isPlaying) {
+      _isPlaybackActive = false;
       await _player.pause();
       _isPlaying = false;
       notifyListeners();
     } else {
       if (_currentAyahNumber != null && _currentSurahNumber != null) {
-        await _player.resume();
+        _isPlaybackActive = true;
         _isPlaying = true;
         notifyListeners();
+        await _player.play();
       }
     }
   }
 
   Future<void> stop() async {
+    _sessionGen++;
+    _isPlaybackActive = false;
     await _player.stop();
+    _playlistMeta = [];
     _isPlaying = false;
     _isLoading = false;
     _currentAyahNumber = null;
@@ -486,25 +594,24 @@ class QuranAudioController extends ChangeNotifier {
   }
 
   Future<void> skipNext() async {
-    if (_currentAyahNumber != null && _currentAyahNumber! < _totalAyahs) {
-      _currentAyahNumber = _currentAyahNumber! + 1;
-      _currentAyahRepeatCounter = 1;
-      await _playCurrentAyah();
+    if (_player.hasNext) {
+      _isPlaybackActive = true;
+      await _player.seekToNext();
     }
   }
 
   Future<void> skipPrevious() async {
-    if (_currentAyahNumber != null && _currentAyahNumber! > 1) {
-      _currentAyahNumber = _currentAyahNumber! - 1;
-      _currentAyahRepeatCounter = 1;
-      await _playCurrentAyah();
+    if (_player.hasPrevious) {
+      _isPlaybackActive = true;
+      await _player.seekToPrevious();
     }
   }
 
   @override
   void dispose() {
-    _completeSub?.cancel();
-    _stateSub?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
     _player.dispose();
     super.dispose();
   }

@@ -77,6 +77,25 @@ void main() {
       );
       expect(warning, isNull);
     });
+
+    test('Detects circular midnight collision within 15 minutes', () {
+      const existingLateNight = WirdEntity(
+        id: 99,
+        title: 'ورد السحر',
+        type: 'custom',
+        scheduleType: 'fixed_time',
+        fixedTime: '23:55',
+      );
+      final warning = WirdScheduleValidator.validate(
+        title: 'ورد قيام الليل',
+        type: 'custom',
+        scheduleType: 'fixed_time',
+        selectedHour: 0,
+        selectedMinute: 5,
+        otherWirds: [existingLateNight],
+      );
+      expect(warning, contains('تعارض في الموعد'));
+    });
   });
   group('WirdEntity & WirdModel Tests', () {
     test('Correctly calculates page ranges when not completed today', () {

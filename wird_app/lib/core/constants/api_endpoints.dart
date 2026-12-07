@@ -25,6 +25,18 @@ class ApiEndpoints {
   // Wirds
   static const String wirds = '/wirds';
 
+  // Prayer & Adhan Settings
+  static const String prayerSettings = '/prayer/settings';
+  static const String prayerCustomAudio = '/prayer/custom-audio';
+
   // Sync
   static const String offlineSync = '/sync';
+
+  // Tasbih & Analytics Dashboard
+  static const String tasbihToday = '/tasbih/today';
+  static const String tasbihSync = '/tasbih/sync';
+  static const String analyticsDashboard = '/analytics/dashboard';
+
+  // Protection Events
+  static const String protectionEvents = '/protection/events';
 }

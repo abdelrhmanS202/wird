@@ -64,7 +64,7 @@ class _AyahDetailSheetState extends State<AyahDetailSheet> with SingleTickerProv
 
     _selectedReciter = controller.selectedReciter;
     _fromAyah = widget.ayah.numberInSurah;
-    _toAyah = (_fromAyah + 2).clamp(1, _surahTotalAyahs);
+    _toAyah = _surahTotalAyahs;
     _repeatCountPerAyah = controller.repeatCountPerAyah;
     _isLooping = controller.isRangeLoop;
 
@@ -88,6 +88,9 @@ class _AyahDetailSheetState extends State<AyahDetailSheet> with SingleTickerProv
     final controller = QuranAudioController.instance;
     final isCurrentSurah = controller.currentSurahNumber == _surahNumber;
     final isCurrentAyah = controller.currentAyahNumber == _fromAyah;
+    debugPrint(
+      '[QuranAudio] AyahDetail._onPlayTapped: surah=$_surahNumber, from=$_fromAyah, to=$_toAyah, isCurrentSurah=$isCurrentSurah, isCurrentAyah=$isCurrentAyah, isPlaying=${controller.isPlaying}',
+    );
 
     if (isCurrentSurah && isCurrentAyah && controller.isPlaying) {
       controller.togglePlayPause();

@@ -161,6 +161,7 @@ Future<void> initServiceLocator() async {
       logWirdProgressUseCase: sl(),
       setPendingPledgeUseCase: sl(),
       deleteWirdUseCase: sl(),
+      clearAllWirdsUseCase: sl(),
     ),
   );
   sl.registerLazySingleton(() => GetWirdsUseCase(sl()));
@@ -170,6 +171,7 @@ Future<void> initServiceLocator() async {
   sl.registerLazySingleton(() => LogWirdProgressUseCase(sl()));
   sl.registerLazySingleton(() => SetPendingPledgeUseCase(sl()));
   sl.registerLazySingleton(() => DeleteWirdUseCase(sl()));
+  sl.registerLazySingleton(() => ClearAllWirdsUseCase(sl()));
   sl.registerLazySingleton<WirdRepository>(
     () => WirdRepositoryImpl(
       remoteDataSource: sl(),
@@ -186,7 +188,9 @@ Future<void> initServiceLocator() async {
 
   //! Features - Prayer Times
   sl.registerFactory(() => PrayerTimesCubit(service: sl()));
-  sl.registerLazySingleton(() => PrayerTimesService(prefs: sl(), dio: sl()));
+  sl.registerLazySingleton(
+    () => PrayerTimesService(prefs: sl(), dio: sl(), apiConsumer: sl()),
+  );
 
   //! Features - Protection
   sl.registerFactory(

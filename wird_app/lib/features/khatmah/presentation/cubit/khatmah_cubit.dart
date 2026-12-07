@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/services/wird_audit_sync_helper.dart';
+import '../../../../core/services/wird_widget_service.dart';
 import '../../../../core/usecases/usecase.dart';
 import '../../domain/usecases/create_khatmah_usecase.dart';
 import '../../domain/usecases/delete_khatmah_usecase.dart';
@@ -39,6 +40,7 @@ class KhatmahCubit extends Cubit<KhatmahState> {
           khatmah: currentKhatmah,
           allKhatmahs: allKhatmahs,
         ));
+        WirdWidgetService.updateWidgetData(lastReadPage: currentKhatmah.currentPage);
       },
     );
   }
@@ -143,6 +145,7 @@ class KhatmahCubit extends Cubit<KhatmahState> {
           justCelebratedBonus: sessionBonus > 0,
           bonusAmount: sessionBonus,
         ));
+        WirdWidgetService.updateWidgetData(lastReadPage: toPage);
       },
     );
   }

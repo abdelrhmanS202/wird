@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="accessibility_service_desc">خدمة حماية تطبيق وِرد لمنع تشغيل التطبيقات المحظورة وفلترة المواقع وحث المستخدم على الاستعاذة بالله والذكر.</string>
+    <string name="widget_description">ودجت وِرد لمتابعة مواقيت الصلاة والأوراد اليومية والمصحف الشريف</string>
+    <string name="widget_hijri_description">ودجت التقويم الهجري ومنازل القمر والقبلة وتنبيه الأيام البيض</string>
+    <string name="widget_sebha_description">ودجت المسبحة الذكية التفاعلية وحلقة الذكر ومحاسبة النفس</string>
 </resources>
