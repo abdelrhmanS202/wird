@@ -218,7 +218,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             : () async {
                                 debugPrint('🔘 [تم النقر على زر تسجيل الدخول بحساب Google]');
                                 try {
-                                  final googleSignIn = GoogleSignIn(scopes: ['email']);
+                                  final googleSignIn = GoogleSignIn(
+                                    scopes: ['email'],
+                                    serverClientId: '954407900690-jt3mdv25ghps6rncv2hdoesa5m66mgqa.apps.googleusercontent.com',
+                                  );
                                   final account = await googleSignIn.signIn();
                                   if (account != null) {
                                     debugPrint('✅ [Google SDK] تم اختيار الحساب من الجهاز: ${account.email}');
