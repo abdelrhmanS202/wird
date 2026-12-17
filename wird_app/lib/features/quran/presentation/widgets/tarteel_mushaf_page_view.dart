@@ -31,6 +31,8 @@ class TarteelMushafPageView extends StatefulWidget {
   final VoidCallback onScrollToEnd;
   final VoidCallback onScrollFast;
   final void Function(int ayahNumber, int totalWords) onRevealAyah;
+  final VoidCallback? onMushafTap;
+  final bool isVerticalFlow;
 
   const TarteelMushafPageView({
     super.key,
@@ -53,6 +55,8 @@ class TarteelMushafPageView extends StatefulWidget {
     required this.onScrollToEnd,
     required this.onScrollFast,
     required this.onRevealAyah,
+    this.onMushafTap,
+    this.isVerticalFlow = false,
   });
 
   @override
@@ -81,10 +85,67 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
     super.dispose();
   }
 
-  String _formatSeconds(int seconds) {
-    final m = seconds ~/ 60;
-    final s = seconds % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  Widget _buildPageFooter() {
+    final arabicPage = IslamicAyahMarker.toArabicDigits(widget.pageNumber);
+    final lineColor = widget.isDark
+        ? AppColors.accent.withValues(alpha: 0.35)
+        : AppColors.primary.withValues(alpha: 0.25);
+    final textColor = widget.isDark
+        ? AppColors.textPrimaryDark
+        : AppColors.primary;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 36,
+            height: 1,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Colors.transparent, lineColor],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+            decoration: BoxDecoration(
+              color: widget.isDark
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : AppColors.primary.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: widget.isDark
+                    ? AppColors.accent.withValues(alpha: 0.35)
+                    : AppColors.primary.withValues(alpha: 0.22),
+                width: 1,
+              ),
+            ),
+            child: Text(
+              arabicPage,
+              style: GoogleFonts.amiri(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                height: 1.1,
+                color: textColor,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            width: 36,
+            height: 1,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [lineColor, Colors.transparent],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -202,95 +263,84 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
     }
     flushCurrentSection();
 
-    return NotificationListener<ScrollNotification>(
-      onNotification: (scrollInfo) {
-        if (scrollInfo.metrics.pixels >= scrollInfo.metrics.maxScrollExtent - 25 ||
-            scrollInfo.metrics.maxScrollExtent <= 0) {
-          widget.onScrollToEnd();
-        }
-        if (scrollInfo is ScrollUpdateNotification) {
-          final delta = scrollInfo.scrollDelta;
-          if (delta != null && delta > 85) {
-            widget.onScrollFast();
-          }
-        }
-        return false;
-      },
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-        child: Column(
-          children: [
-            ...pageSections,
-
-            const SizedBox(height: 24),
-
-            // Page Dwell & Tadabbur Status Badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: widget.isPageVerified
-                    ? AppColors.success.withValues(alpha: 0.12)
-                    : AppColors.accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    widget.isPageVerified ? Icons.check_circle_rounded : Icons.timer_outlined,
-                    size: 15,
-                    color: widget.isPageVerified ? AppColors.success : AppColors.accent,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    widget.isPageVerified
-                        ? 'تم تدبر الصفحة واستيفاء التلاوة المتأنية'
-                        : 'تدبر الصفحة: ${_formatSeconds(widget.pageDwellSeconds)} / ${_formatSeconds(widget.minDwellSecondsPerPage)} • مرر لنهاية الصفحة',
-                    style: GoogleFonts.rubik(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: widget.isPageVerified ? AppColors.success : AppColors.accent,
-                    ),
-                  ),
-                ],
-              ),
+    if (widget.isVerticalFlow) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onMushafTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          decoration: BoxDecoration(
+            color: widget.isDark
+                ? const Color(0xFF122119)
+                : Colors.white.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: widget.isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : AppColors.primary.withValues(alpha: 0.12),
+              width: 1,
             ),
-            const SizedBox(height: 14),
-
-            // Medina Page Footer (Authentic flourishes)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 28,
-                    height: 1.5,
-                    color: AppColors.accent.withValues(alpha: 0.4),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Text(
-                      '—  ${widget.pageNumber}  —',
-                      style: GoogleFonts.rubik(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: widget.isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    width: 28,
-                    height: 1.5,
-                    color: AppColors.accent.withValues(alpha: 0.4),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ...pageSections,
+              const SizedBox(height: 18),
+              _buildPageFooter(),
+            ],
+          ),
         ),
-      ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onMushafTap,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (scrollInfo) {
+              if (scrollInfo.metrics.pixels >= scrollInfo.metrics.maxScrollExtent - 25 ||
+                  scrollInfo.metrics.maxScrollExtent <= 0) {
+                widget.onScrollToEnd();
+              }
+              if (scrollInfo is ScrollUpdateNotification) {
+                final delta = scrollInfo.scrollDelta;
+                if (delta != null && delta > 85) {
+                  widget.onScrollFast();
+                }
+              }
+              return false;
+            },
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (constraints.maxHeight - 24).clamp(0, double.infinity),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      children: [
+                        ...pageSections,
+                      ],
+                    ),
+                    Column(
+                      children: [
+                        const SizedBox(height: 18),
+                        _buildPageFooter(),
+                        const SizedBox(height: 12),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -319,20 +369,6 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
     // Synchronized Live Voice Recitation Highlight
     final isVoiceHighlighted = widget.voiceActiveAyahNumber == ayah.number;
 
-    // Translucent highlight container background for voice tracking or audio recitation
-    final Color? highlightColor;
-    if (isVoiceHighlighted) {
-      highlightColor = widget.isDark
-          ? AppColors.accent.withValues(alpha: 0.35)
-          : const Color(0xFFD4EDB8); // Soft refreshing green
-    } else if (isPlayingThisAyah) {
-      highlightColor = widget.isDark
-          ? AppColors.accent.withValues(alpha: 0.28)
-          : const Color(0xFFE8F5E9);
-    } else {
-      highlightColor = null;
-    }
-
     final rawTajweedWords = TajweedEngine.parseAyahWords(
       text: ayah.text,
       defaultColor: defaultColor,
@@ -344,64 +380,80 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
     final bool isEntireAyahRevealed = !widget.isTarteelBlurMode || widget.revealedAyahsOnPage.contains(ayah.number);
     final int revealedWords = widget.revealedWordsCountPerAyah[ayah.number] ?? 0;
 
-    // Ayah tap recognizer: if voice is active, tap to select this Ayah for voice recitation; else open detail sheet
-    final ayahTapRecognizer = _createRecognizer(() {
-      if (widget.isVoiceActive && widget.onSelectAyahForVoice != null) {
-        widget.onSelectAyahForVoice!(ayah);
-      } else {
-        AyahDetailSheet.show(
-          context,
-          ayah,
-          isTajweedEnabled: widget.isTajweed,
-        );
-      }
-    });
+    // Ayah tap recognizer: if voice is active, tap to select this Ayah for voice recitation;
+    // when distraction-free tap callback is provided, let outer GestureDetector handle page taps
+    // while IslamicAyahMarker still opens AyahDetailSheet.
+    final ayahTapRecognizer = (widget.onMushafTap != null && !widget.isVoiceActive)
+        ? null
+        : _createRecognizer(() {
+            if (widget.isVoiceActive && widget.onSelectAyahForVoice != null) {
+              widget.onSelectAyahForVoice!(ayah);
+            } else {
+              AyahDetailSheet.show(
+                context,
+                ayah,
+                isTajweedEnabled: widget.isTajweed,
+              );
+            }
+          });
 
     final revealRecognizer = _createRecognizer(() {
       widget.onRevealAyah(ayah.number, rawTajweedWords.length);
     });
 
-    // Word-by-word real-time highlight colors for voice recitation:
-    final Color correctWordBg = widget.isDark
-        ? const Color(0xFF1B5E20).withValues(alpha: 0.45)
-        : const Color(0xFFC8E6C9); // Soft refreshing green for correct word
-    final Color currentExpectedWordBg = widget.isDark
-        ? const Color(0xFFF57F17).withValues(alpha: 0.35)
-        : const Color(0xFFFFF9C4); // Soft warm amber for active listening word
-    final Color errorWordBg = widget.isDark
-        ? const Color(0xFFB71C1C).withValues(alpha: 0.55)
-        : const Color(0xFFFFCDD2); // Distinct warning red for error word
+    // Word-by-word real-time highlight colors (text + underline, avoiding backgroundColor
+    // which bleeds across lines in Flutter's TextAlign.justify + RTL + WidgetSpan).
+    final Color correctTextColor = widget.isDark
+        ? const Color(0xFF81C784)
+        : const Color(0xFF1B5E20);
+    final Color activeWordUnderlineColor = widget.isDark
+        ? const Color(0xFFFFCA28)
+        : const Color(0xFFD97706);
+    final Color playingAyahTextColor = widget.isDark
+        ? const Color(0xFF6EE7B7)
+        : const Color(0xFF0F6B43);
+
+    int wordLogicIdx = 0;
 
     // Attach tap recognizer and progressive word-by-word reveal (واحدة بواحدة)
     for (int wIdx = 0; wIdx < rawTajweedWords.length; wIdx++) {
-      final isWordBlurred = !isEntireAyahRevealed && wIdx >= revealedWords;
       final wordSpans = rawTajweedWords[wIdx];
+      final plainWord = wordSpans.map((s) => s.text ?? '').join().trim();
+      final isDecorativeSymbol = plainWord == '۞' || plainWord == '\u06DE' || plainWord.isEmpty;
 
-      Color? wordBg;
+      final int effectiveIdx = wordLogicIdx;
+      if (!isDecorativeSymbol) {
+        wordLogicIdx++;
+      }
+
+      final isWordBlurred = !isEntireAyahRevealed && !isDecorativeSymbol && effectiveIdx >= revealedWords;
+
+      Color? overrideColor;
       TextDecoration? wordDecoration;
       Color? wordDecorationColor;
       TextDecorationStyle? wordDecorationStyle;
+      double? wordDecorationThickness;
 
-      if (isVoiceHighlighted) {
-        if (wIdx < revealedWords) {
-          // Word recited correctly!
-          wordBg = correctWordBg;
-        } else if (wIdx == revealedWords) {
+      if (isVoiceHighlighted && !isDecorativeSymbol) {
+        if (effectiveIdx < revealedWords) {
+          // Word recited correctly
+          overrideColor = correctTextColor;
+        } else if (effectiveIdx == revealedWords) {
           // Currently expected word
           if (widget.isRecitationError) {
-            wordBg = errorWordBg;
+            overrideColor = Colors.redAccent;
             wordDecoration = TextDecoration.underline;
             wordDecorationColor = Colors.red;
             wordDecorationStyle = TextDecorationStyle.wavy;
+            wordDecorationThickness = 2.0;
           } else {
-            wordBg = currentExpectedWordBg;
+            wordDecoration = TextDecoration.underline;
+            wordDecorationColor = activeWordUnderlineColor;
+            wordDecorationThickness = 2.5;
           }
-        } else {
-          // Upcoming word in this Ayah
-          wordBg = null;
         }
-      } else if (isPlayingThisAyah) {
-        wordBg = highlightColor;
+      } else if (isPlayingThisAyah && !isDecorativeSymbol) {
+        overrideColor = playingAyahTextColor;
       }
 
       for (final span in wordSpans) {
@@ -409,10 +461,11 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
           TextSpan(
             text: span.text,
             style: span.style?.copyWith(
-              backgroundColor: wordBg,
+              color: isWordBlurred ? null : (overrideColor ?? span.style?.color),
               decoration: wordDecoration,
               decorationColor: wordDecorationColor,
               decorationStyle: wordDecorationStyle,
+              decorationThickness: wordDecorationThickness,
               foreground: isWordBlurred
                   ? (Paint()
                     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6.0)
@@ -424,6 +477,17 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
         );
       }
     }
+
+    // Space before marker so final cursive glyphs (e.g., م، ن، ي) are never clipped
+    spans.add(
+      TextSpan(
+        text: ' ',
+        style: GoogleFonts.amiri(
+          fontSize: widget.fontSize,
+          height: widget.lineSpacing,
+        ),
+      ),
+    );
 
     // Embed authentic Islamic Ayah Rosette Marker with dynamic highlight
     spans.add(
@@ -458,7 +522,6 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
         style: GoogleFonts.amiri(
           fontSize: widget.fontSize,
           height: widget.lineSpacing,
-          backgroundColor: highlightColor,
         ),
       ),
     );

@@ -6,6 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_consumer.dart';
 import '../../../../core/network/dio_consumer.dart';
+import '../../../../core/services/general_dhikr_service.dart';
+import '../../../../core/services/hadith_treasures_service.dart';
+import '../../../../core/services/sunnah_reminders_service.dart';
 import '../models/prayer_times_model.dart';
 import 'prayer_sound_cache_service.dart';
 
@@ -34,6 +37,9 @@ class PrayerTimesService {
   static const String _prefFullAddressKey = 'PREF_FULL_ADDRESS';
   static const String _prefPreSoundKey = 'PREF_PRE_SOUND';
   static const String _prefAzanEnabledKey = 'PREF_AZAN_ENABLED';
+  static const String _prefAzanPrayerPrefix = 'PREF_AZAN_ENABLED_';
+  static const String _prefMushafBookmarkPageKey = 'PREF_MUSHAF_BOOKMARK_PAGE';
+  static const List<String> prayerKeys = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
   static const String _prefPreAlertEnabledKey = 'PREF_PRE_ALERT_ENABLED';
   static const String _prefCustomAzanPathKey = 'PREF_CUSTOM_AZAN_PATH';
   static const String _prefCustomAzanNameKey = 'PREF_CUSTOM_AZAN_NAME';
@@ -60,6 +66,12 @@ class PrayerTimesService {
       _prefs.getString(_prefFullAddressKey) ?? 'جمهورية مصر العربية • الشرقية • العاشر من رمضان';
   String get savedPreSound => _prefs.getString(_prefPreSoundKey) ?? 'takbeer_gentle';
   bool get isAzanEnabled => _prefs.getBool(_prefAzanEnabledKey) ?? true;
+  int? get mushafBookmarkPage => _prefs.getInt(_prefMushafBookmarkPageKey);
+  bool isAzanEnabledForPrayer(String prayerKey) =>
+      _prefs.getBool('$_prefAzanPrayerPrefix${prayerKey.toLowerCase()}') ?? true;
+  Map<String, bool> get enabledAzanPrayers => {
+        for (final key in prayerKeys) key: isAzanEnabledForPrayer(key),
+      };
   bool get isPreAlertEnabled => _prefs.getBool(_prefPreAlertEnabledKey) ?? true;
   String? get customAzanPath => _prefs.getString(_prefCustomAzanPathKey);
   String? get customAzanName => _prefs.getString(_prefCustomAzanNameKey);
@@ -77,6 +89,18 @@ class PrayerTimesService {
 
   Future<void> saveAzanEnabled(bool enabled) async {
     await _prefs.setBool(_prefAzanEnabledKey, enabled);
+  }
+
+  Future<void> saveMushafBookmarkPage(int? page) async {
+    if (page == null || page < 1 || page > 604) {
+      await _prefs.remove(_prefMushafBookmarkPageKey);
+    } else {
+      await _prefs.setInt(_prefMushafBookmarkPageKey, page);
+    }
+  }
+
+  Future<void> saveAzanEnabledForPrayer(String prayerKey, bool enabled) async {
+    await _prefs.setBool('$_prefAzanPrayerPrefix${prayerKey.toLowerCase()}', enabled);
   }
 
   Future<void> savePreAlertEnabled(bool enabled) async {
@@ -364,6 +388,22 @@ class PrayerTimesService {
       if (data['azan_enabled'] is bool) {
         await saveAzanEnabled(data['azan_enabled'] as bool);
       }
+      if (data['azan_enabled_prayers'] is Map) {
+        final map = Map<String, dynamic>.from(data['azan_enabled_prayers'] as Map);
+        for (final key in prayerKeys) {
+          if (map[key] is bool) {
+            await saveAzanEnabledForPrayer(key, map[key] as bool);
+          }
+        }
+      }
+      if (data['mushaf_bookmark_page'] is num) {
+        await saveMushafBookmarkPage((data['mushaf_bookmark_page'] as num).toInt());
+      } else if (data.containsKey('mushaf_bookmark_page') && data['mushaf_bookmark_page'] == null) {
+        await saveMushafBookmarkPage(null);
+      }
+      await GeneralDhikrService.instance.applyFromBackendMap(data);
+      await SunnahRemindersService.instance.applyFromBackendMap(data);
+      await HadithTreasuresService.instance.applyFromBackendMap(data);
       if (data['pre_alert_enabled'] is bool) {
         await savePreAlertEnabled(data['pre_alert_enabled'] as bool);
       }
@@ -419,6 +459,8 @@ class PrayerTimesService {
           'custom_azan_name': hasCustomAzan ? customAzanName : null,
           'custom_pre_sound_name': hasCustomPre ? customPreSoundName : null,
           'azan_enabled': isAzanEnabled,
+          'azan_enabled_prayers': enabledAzanPrayers,
+          'mushaf_bookmark_page': mushafBookmarkPage,
           'pre_alert_enabled': isPreAlertEnabled,
           'pre_alert_minutes': 15,
           'ring_on_silent': isRingOnSilentEnabled,

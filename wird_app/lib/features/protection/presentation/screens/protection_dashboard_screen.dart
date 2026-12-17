@@ -356,8 +356,10 @@ class ProtectionDashboardScreen extends StatelessWidget {
   Widget _buildPillarsList(BuildContext context, ProtectionLoaded state, Color cardBg, bool isDark) {
     final settings = state.settings;
 
-    return Container(
-      decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+    return Material(
+      color: cardBg,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           // 1. Web / DNS Protection (Asymmetric Friction)
@@ -454,8 +456,10 @@ class ProtectionDashboardScreen extends StatelessWidget {
   }
 
   Widget _buildActionCenter(BuildContext context, ProtectionLoaded state, Color cardBg, bool isDark) {
-    return Container(
-      decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+    return Material(
+      color: cardBg,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           ListTile(

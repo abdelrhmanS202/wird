@@ -8,8 +8,12 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/general_dhikr_service.dart';
+import '../../../core/services/hadith_treasures_service.dart';
 import '../../../core/services/permission_manager_service.dart';
+import '../../../core/services/sunnah_reminders_service.dart';
+import '../../../core/utils/hijri_date_helper.dart';
 import '../../adhkar/presentation/controllers/adhkar_audio_controller.dart';
+import '../../hadith/data/datasources/hadith_treasures_data.dart';
 import '../../wird_manager/domain/entities/wird_entity.dart';
 import '../data/models/prayer_times_model.dart';
 import '../data/services/prayer_sound_cache_service.dart';
@@ -35,6 +39,10 @@ class NotificationService {
   static const String prePrayerChannelId = 'wird_pre_prayer_channel';
   static const String wirdChannelId = 'wird_routine_channel';
   static const String generalDhikrChannelId = 'wird_general_dhikr_channel';
+  static const String fridaySalawatYaaimsaleChannelId = 'wird_friday_salawat_yaaimsale_v1';
+  static const String fridaySalawatAlafasyChannelId = 'wird_friday_salawat_alafasy_v1';
+  static const String sunnahRemindersChannelId = 'wird_sunnah_reminders_channel_v1';
+  static const String hadithTreasuresChannelId = 'wird_hadith_treasures_channel_v1';
   static const String protectionAlertChannelId = 'wird_protection_alert_channel';
   static const String adhkarAudioChannelId = 'wird_adhkar_media_channel';
   static const int adhkarAudioNotificationId = 8888;
@@ -154,6 +162,44 @@ class NotificationService {
         enableVibration: true,
       );
 
+      const fridaySalawatYaaimsaleChannel = AndroidNotificationChannel(
+        fridaySalawatYaaimsaleChannelId,
+        'تذكير يوم الجمعة (صلي على النبي)',
+        description: 'تذكير دوري بالصلاة على النبي ﷺ ليلة ويوم الجمعة',
+        importance: Importance.high,
+        playSound: true,
+        sound: RawResourceAndroidNotificationSound('yaaimsale'),
+        enableVibration: true,
+      );
+
+      const fridaySalawatAlafasyChannel = AndroidNotificationChannel(
+        fridaySalawatAlafasyChannelId,
+        'تذكير يوم الجمعة (العفاسي)',
+        description: 'تذكير دوري بآية الصلاة على النبي ﷺ ليلة ويوم الجمعة',
+        importance: Importance.high,
+        playSound: true,
+        sound: RawResourceAndroidNotificationSound('quran_salawat'),
+        enableVibration: true,
+      );
+
+      const sunnahRemindersChannel = AndroidNotificationChannel(
+        sunnahRemindersChannelId,
+        'تنبيهات السنن والصيام والختمة',
+        description: 'تذكيرات صيام الاثنين والخميس والأيام البيض والسحور والختمة',
+        importance: Importance.high,
+        playSound: true,
+        enableVibration: true,
+      );
+
+      const hadithTreasuresChannel = AndroidNotificationChannel(
+        hadithTreasuresChannelId,
+        'كنوز الحسنات وأحاديث الذكر',
+        description: 'تذكيرات بأحاديث فضل الذكر قبل الشروق والغروب وحديث الحسنات اليومي',
+        importance: Importance.defaultImportance,
+        playSound: true,
+        enableVibration: true,
+      );
+
       const protectionAlertChannel = AndroidNotificationChannel(
         protectionAlertChannelId,
         'تنبيهات الحماية من الفتن',
@@ -167,6 +213,10 @@ class NotificationService {
       await androidPlugin?.createNotificationChannel(prePrayerChannel);
       await androidPlugin?.createNotificationChannel(wirdChannel);
       await androidPlugin?.createNotificationChannel(generalDhikrChannel);
+      await androidPlugin?.createNotificationChannel(fridaySalawatYaaimsaleChannel);
+      await androidPlugin?.createNotificationChannel(fridaySalawatAlafasyChannel);
+      await androidPlugin?.createNotificationChannel(sunnahRemindersChannel);
+      await androidPlugin?.createNotificationChannel(hadithTreasuresChannel);
       await androidPlugin?.createNotificationChannel(protectionAlertChannel);
       await androidPlugin?.createNotificationChannel(adhkarMediaChannel);
     }
@@ -193,10 +243,9 @@ class NotificationService {
     ];
 
     final now = DateTime.now();
+    final service = prayerService ?? PrayerTimesService(prefs: await SharedPreferences.getInstance());
 
     if (!kIsWeb && Platform.isAndroid) {
-      final prefs = await SharedPreferences.getInstance();
-      final service = prayerService ?? PrayerTimesService(prefs: prefs);
 
       // Cancel legacy flutter_local_notifications prayer IDs to prevent duplicate audio
       for (final p in prayers) {
@@ -236,7 +285,7 @@ class NotificationService {
           });
         }
 
-        if (enableAzan) {
+        if (enableAzan && service.isAzanEnabledForPrayer(prayerKey)) {
           nativeAlarms.add({
             'id': prayerId,
             'triggerAtMillis': prayerTime.millisecondsSinceEpoch,
@@ -296,6 +345,7 @@ class NotificationService {
     } else {
       for (final p in prayers) {
         final prayerId = p['id'] as int;
+        final prayerKey = p['key'] as String;
         final prayerName = p['name'] as String;
         var prayerTime = p['time'] as DateTime;
         if (!prayerTime.isAfter(now)) {
@@ -331,7 +381,7 @@ class NotificationService {
         }
 
         // 2. Exact Prayer Azan Alert
-        if (enableAzan) {
+        if (enableAzan && service.isAzanEnabledForPrayer(prayerKey)) {
           final tzPrayerTime = tz.TZDateTime.from(prayerTime, tz.local);
           try {
             await _notifications.zonedSchedule(
@@ -670,7 +720,8 @@ class NotificationService {
           }
 
           // 3. Persistent nagging reminders (+15m, +30m, +45m, +60m, +90m) until completed
-          if (!isSleepWird) {
+          final sunnahCfg = await SunnahRemindersService.instance.load();
+          if (!isSleepWird && sunnahCfg.wirdOverdueReminderEnabled) {
             const nagOffsets = [15, 30, 45, 60, 90];
             for (int i = 0; i < nagOffsets.length; i++) {
               final nagTime = target.add(Duration(minutes: nagOffsets[i]));
@@ -683,6 +734,27 @@ class NotificationService {
                 );
               }
             }
+          }
+
+          // 4. Automatic Suhoor reminder for Fasting Wirds
+          final isFastingWird = wird.type.toLowerCase() == 'fasting' ||
+              wird.title.contains('صيام') ||
+              wird.title.contains('صوم');
+          if (isFastingWird && sunnahCfg.suhoorEnabled) {
+            final fajrWindow = prayerWindows.isNotEmpty ? prayerWindows.first : null;
+            final fajrHour = (fajrWindow?['hour'] as num?)?.toInt() ?? 4;
+            final fajrMinute = (fajrWindow?['minute'] as num?)?.toInt() ?? 45;
+            var fajrDt = DateTime(now.year, now.month, now.day, fajrHour, fajrMinute);
+            var suhoorDt = fajrDt.subtract(Duration(minutes: sunnahCfg.suhoorMinutesBeforeFajr));
+            if (!suhoorDt.isAfter(now)) {
+              suhoorDt = suhoorDt.add(const Duration(days: 1));
+            }
+            await scheduleWirdReminder(
+              id: safeWirdNotificationId(wird.id, 7),
+              title: '🌙 وقت السحور (${wird.title})',
+              body: 'تسحروا فإن في السحور بركة • بقي ${sunnahCfg.suhoorMinutesBeforeFajr} دقيقة على أذان الفجر',
+              targetTime: suhoorDt,
+            );
           }
         } catch (_) {}
       } else if (wird.isCompletedToday) {
@@ -836,74 +908,475 @@ class NotificationService {
   }
 
   Future<void> cancelGeneralDhikrReminders() async {
-    for (int id = 5000; id <= 5047; id++) {
+    for (int id = 5000; id <= 5099; id++) {
       await cancel(id);
     }
   }
 
-  /// Schedules periodic General Dhikr ("اذكر الله") reminders on their own channel
-  /// (IDs 5000-5047), respecting quiet hours and avoiding collisions within 10 mins of prayer times.
+  Future<void> cancelSunnahAndTrackingReminders() async {
+    for (int id = 6000; id <= 6099; id++) {
+      await cancel(id);
+    }
+  }
+
+  Future<void> cancelHadithTreasuresReminders() async {
+    for (int id = 7000; id <= 7099; id++) {
+      await cancel(id);
+    }
+  }
+
+  /// Schedules time-bound (before sunrise / before sunset / before sleep) and rotating
+  /// daily Hadith treasure notifications (IDs 7000-7099).
+  Future<void> scheduleHadithTreasuresReminders(
+    HadithTreasuresConfig config, {
+    DateTime? fajrTime,
+    DateTime? maghribTime,
+  }) async {
+    await init();
+    await cancelHadithTreasuresReminders();
+    if (kIsWeb) return;
+
+    final now = DateTime.now();
+    final fajrH = fajrTime?.hour ?? 4;
+    final fajrM = fajrTime?.minute ?? 45;
+    final maghribH = maghribTime?.hour ?? 18;
+    final maghribM = maghribTime?.minute ?? 0;
+
+    final selectedItems = config.selectedIds.isEmpty
+        ? HadithTreasuresData.items
+        : HadithTreasuresData.items
+            .where((e) => config.selectedIds.contains(e.id))
+            .toList();
+
+    if (selectedItems.isEmpty) return;
+
+    int nextId = 7000;
+    Future<void> scheduleOne({
+      required DateTime when,
+      required String title,
+      required String body,
+    }) async {
+      if (!when.isAfter(now) || nextId > 7099) return;
+      final id = nextId++;
+      try {
+        await _notifications.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          scheduledDate: tz.TZDateTime.from(when, tz.local),
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              hadithTreasuresChannelId,
+              'كنوز الحسنات وأحاديث الذكر',
+              channelDescription: 'تذكيرات بأحاديث فضل الذكر قبل الشروق والغروب وحديث الحسنات اليومي',
+              importance: Importance.defaultImportance,
+              priority: Priority.defaultPriority,
+              playSound: true,
+              enableVibration: true,
+              color: Color(0xFF083B29),
+              icon: '@mipmap/ic_launcher',
+            ),
+            iOS: DarwinNotificationDetails(
+              presentAlert: true,
+              presentSound: true,
+            ),
+          ),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        );
+      } catch (_) {}
+    }
+
+    final hasSunriseSunset = selectedItems.any((e) => e.id == 'sunnah_100_sunrise_sunset');
+    final hasSleepTasbih = selectedItems.any((e) => e.id == 'tasbih_fatimah_sleep');
+
+    // 1. Time-bound Hadiths (next 7 days)
+    for (int offset = 0; offset < 7 && nextId <= 7080; offset++) {
+      final day = DateTime(now.year, now.month, now.day).add(Duration(days: offset));
+
+      if (config.sunriseSunsetEnabled && hasSunriseSunset) {
+        final morningWhen = DateTime(day.year, day.month, day.day, fajrH, fajrM)
+            .add(const Duration(minutes: 25));
+        await scheduleOne(
+          when: morningWhen,
+          title: '🌅 كنز الحسنات قبل طلوع الشمس',
+          body: 'سبحان الله ١٠٠، والحمد لله ١٠٠، والله أكبر ١٠٠، ولا إله إلا الله ١٠٠ • أفضل من مائة بدنة وفرس وعتق مائة رقبة',
+        );
+
+        final eveningWhen = DateTime(day.year, day.month, day.day, maghribH, maghribM)
+            .subtract(const Duration(minutes: 30));
+        await scheduleOne(
+          when: eveningWhen,
+          title: '🌇 كنز الحسنات قبل غروب الشمس',
+          body: 'لا تفتك أذكار ما قبل الغروب (١٠٠×) لتنال أعظم الأجر قبل انقضاء اليوم',
+        );
+      }
+
+      if (hasSleepTasbih) {
+        await scheduleOne(
+          when: DateTime(day.year, day.month, day.day, 21, 45),
+          title: '✨ كنز قبل النوم (خير من خادم)',
+          body: 'كبّر ٣٤ وسبّح ٣٣ واحمد ٣٣ عند أخذ مضجعك • متفق عليه',
+        );
+      }
+    }
+
+    // 2. Rotating daily Hadith treasure (next 14 days)
+    if (config.dailyEnabled) {
+      final dailyMin = _parseHhMm(config.dailyTime, fallback: 15 * 60 + 30);
+      final dailyH = dailyMin ~/ 60;
+      final dailyM = dailyMin % 60;
+
+      for (int offset = 0; offset < 14 && nextId <= 7099; offset++) {
+        final day = DateTime(now.year, now.month, now.day).add(Duration(days: offset));
+        final when = DateTime(day.year, day.month, day.day, dailyH, dailyM);
+        final item = selectedItems[offset % selectedItems.length];
+        await scheduleOne(
+          when: when,
+          title: '✨ ${item.title}',
+          body: '${item.dhikrPhrase} • الفضل: ${item.rewardSummary}',
+        );
+      }
+    }
+  }
+
+  /// Schedules Sunnah fasting (Mon/Thu, White Days 13-15, Arafah/Ashura), Suhoor,
+  /// Friday Eve/Kahf/Response-hour, and daily Khatmah reminders (IDs 6000-6099).
+  Future<void> scheduleSunnahAndTrackingReminders(
+    SunnahRemindersConfig config, {
+    DateTime? fajrTime,
+    DateTime? maghribTime,
+    int khatmahRemainingPages = 0,
+  }) async {
+    await init();
+    await cancelSunnahAndTrackingReminders();
+    if (kIsWeb) return;
+
+    final now = DateTime.now();
+    final eveningMin = _parseHhMm(config.eveningReminderTime, fallback: 21 * 60);
+    final eveningHour = eveningMin ~/ 60;
+    final eveningMinute = eveningMin % 60;
+
+    final fajrH = fajrTime?.hour ?? 4;
+    final fajrM = fajrTime?.minute ?? 45;
+    final maghribH = maghribTime?.hour ?? 18;
+    final maghribM = maghribTime?.minute ?? 0;
+
+    int nextId = 6000;
+    final Set<String> scheduledSuhoorDates = {};
+
+    Future<void> scheduleOne({
+      required DateTime when,
+      required String title,
+      required String body,
+    }) async {
+      if (!when.isAfter(now) || nextId > 6099) return;
+      final id = nextId++;
+      try {
+        await _notifications.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          scheduledDate: tz.TZDateTime.from(when, tz.local),
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              sunnahRemindersChannelId,
+              'تنبيهات السنن والصيام والختمة',
+              channelDescription: 'تذكيرات صيام الاثنين والخميس والأيام البيض والسحور والختمة',
+              importance: Importance.high,
+              priority: Priority.high,
+              playSound: true,
+              enableVibration: true,
+              color: Color(0xFF083B29),
+              icon: '@mipmap/ic_launcher',
+            ),
+            iOS: DarwinNotificationDetails(
+              presentAlert: true,
+              presentSound: true,
+            ),
+          ),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        );
+      } catch (_) {}
+    }
+
+    Future<void> scheduleSuhoorForDay(DateTime fastDay, String reasonLabel) async {
+      if (!config.suhoorEnabled) return;
+      final key = '${fastDay.year}-${fastDay.month}-${fastDay.day}';
+      if (scheduledSuhoorDates.contains(key)) return;
+      scheduledSuhoorDates.add(key);
+
+      final fajrOnDay = DateTime(fastDay.year, fastDay.month, fastDay.day, fajrH, fajrM);
+      final suhoorTime = fajrOnDay.subtract(Duration(minutes: config.suhoorMinutesBeforeFajr));
+      await scheduleOne(
+        when: suhoorTime,
+        title: '🌙 وقت السحور ($reasonLabel)',
+        body: 'تسحروا فإن في السحور بركة • بقي ${config.suhoorMinutesBeforeFajr} دقيقة على الفجر',
+      );
+    }
+
+    // Scan upcoming 30 days for Hijri + weekly Sunnahs
+    for (int offset = 0; offset < 30 && nextId <= 6090; offset++) {
+      final day = DateTime(now.year, now.month, now.day).add(Duration(days: offset));
+      final tomorrow = day.add(const Duration(days: 1));
+      final hijriTomorrow = HijriDateHelper.fromGregorian(tomorrow);
+      final eveningWhen = DateTime(day.year, day.month, day.day, eveningHour, eveningMinute);
+
+      // 1. Monday & Thursday fasting (Sunday & Wednesday evening + Suhoor)
+      if (config.mondayThursdayEnabled &&
+          (tomorrow.weekday == DateTime.monday || tomorrow.weekday == DateTime.thursday)) {
+        final dayName = tomorrow.weekday == DateTime.monday ? 'الإثنين' : 'الخميس';
+        await scheduleOne(
+          when: eveningWhen,
+          title: '🌙 غداً صيام $dayName',
+          body: 'تُعرض الأعمال في الإثنين والخميس.. لا تنسَ النية والسحور',
+        );
+        await scheduleSuhoorForDay(tomorrow, 'صيام $dayName');
+      }
+
+      // 2. White Days (13, 14, 15 Hijri)
+      if (config.whiteDaysEnabled) {
+        if (hijriTomorrow.day == 13) {
+          await scheduleOne(
+            when: eveningWhen,
+            title: '✨ غداً تبدأ الأيام البيض (${hijriTomorrow.monthArabicName})',
+            body: 'أيام ١٣ و١٤ و١٥ هجرياً • صيامها كصيام الدهر، هيّئ نيتك والسحور',
+          );
+        }
+        if (hijriTomorrow.isWhiteDay) {
+          await scheduleSuhoorForDay(
+            tomorrow,
+            'الأيام البيض ${hijriTomorrow.day} ${hijriTomorrow.monthArabicName}',
+          );
+        }
+      }
+
+      // 3. Arafah & Ashura
+      if (config.arafahAshuraEnabled) {
+        if (hijriTomorrow.isArafah) {
+          await scheduleOne(
+            when: eveningWhen,
+            title: '🕋 غداً يوم عرفة',
+            body: 'صيام يوم عرفة يكفّر السنة الماضية والباقية.. لا تنسَ السحور',
+          );
+          await scheduleSuhoorForDay(tomorrow, 'يوم عرفة');
+        } else if (hijriTomorrow.isAshura) {
+          final label = hijriTomorrow.day == 9 ? 'تاسوعاء' : 'عاشوراء';
+          await scheduleOne(
+            when: eveningWhen,
+            title: '🌙 غداً يوم $label',
+            body: 'صيام عاشوراء يكفّر ذنوب سنة ماضية.. لا تنسَ النية والسحور',
+          );
+          await scheduleSuhoorForDay(tomorrow, 'يوم $label');
+        }
+      }
+
+      // 4. Friday Eve (Thursday evening: "بكرة الجمعة")
+      if (config.fridayEveEnabled && day.weekday == DateTime.thursday) {
+        await scheduleOne(
+          when: eveningWhen,
+          title: '🌸 بكرة الجمعة.. أكثروا من الصلاة على النبي ﷺ',
+          body: 'ليلة الجمعة المباركة قد بدأت • اللهم صلِّ وسلم على نبينا محمد ﷺ',
+        );
+      }
+
+      // 5. Friday Kahf & Hour of Response
+      if (config.kahfFridayEnabled && day.weekday == DateTime.friday) {
+        await scheduleOne(
+          when: DateTime(day.year, day.month, day.day, 9, 30),
+          title: '📖 سورة الكهف • جمعة مباركة',
+          body: 'من قرأ سورة الكهف في يوم الجمعة أضاء له من النور ما بين الجمعتين',
+        );
+        final maghribOnDay = DateTime(day.year, day.month, day.day, maghribH, maghribM);
+        await scheduleOne(
+          when: maghribOnDay.subtract(const Duration(minutes: 45)),
+          title: '🤲 ساعة الاستجابة يوم الجمعة',
+          body: 'اغتنم آخر ساعة قبل المغرب في الدعاء والصلاة على النبي ﷺ',
+        );
+      }
+    }
+
+    // 6. Khatmah daily reminder (today at 19:30 if remaining pages > 0)
+    if (config.khatmahDailyReminderEnabled && khatmahRemainingPages > 0) {
+      var khatmahWhen = DateTime(now.year, now.month, now.day, 19, 30);
+      if (!khatmahWhen.isAfter(now)) {
+        khatmahWhen = now.add(const Duration(hours: 2));
+      }
+      if (khatmahWhen.hour < 22) {
+        await scheduleOne(
+          when: khatmahWhen,
+          title: '📖 تذكير ورد الختمة اليوم',
+          body: 'باقي لك $khatmahRemainingPages صفحات لإتمام ورد ختمتك اليوم',
+        );
+      }
+    }
+  }
+
+  bool _isInQuietHours(int minOfDay, int quietStartMin, int quietEndMin) {
+    return quietStartMin > quietEndMin
+        ? (minOfDay >= quietStartMin || minOfDay < quietEndMin)
+        : (minOfDay >= quietStartMin && minOfDay < quietEndMin);
+  }
+
+  bool _isNearPrayerTime(DateTime candidate, List<DateTime>? upcomingPrayerTimes) {
+    if (upcomingPrayerTimes == null || upcomingPrayerTimes.isEmpty) return false;
+    final candMin = candidate.hour * 60 + candidate.minute;
+    return upcomingPrayerTimes.any((pt) {
+      final ptMin = pt.hour * 60 + pt.minute;
+      return (candMin - ptMin).abs() < 10;
+    });
+  }
+
+  /// Schedules periodic General Dhikr ("اذكر الله") and Friday Salawat reminders,
+  /// respecting quiet hours (default 22:00 - 05:00) and avoiding collisions within 10 mins of prayer times.
   Future<void> scheduleGeneralDhikrReminders(
     GeneralDhikrConfig config, {
     List<DateTime>? upcomingPrayerTimes,
   }) async {
     await init();
     await cancelGeneralDhikrReminders();
-    if (!config.enabled || kIsWeb) return;
+    if (kIsWeb || (!config.enabled && !config.fridayEnabled)) return;
 
     final now = DateTime.now();
-    final interval = Duration(minutes: config.intervalMinutes.clamp(5, 720));
-    final quietStartMin = _parseHhMm(config.quietStart, fallback: 23 * 60);
+    final quietStartMin = _parseHhMm(config.quietStart, fallback: 22 * 60);
     final quietEndMin = _parseHhMm(config.quietEnd, fallback: 5 * 60);
-    final playSound = config.soundId != 'silent';
 
-    DateTime candidate = now.add(interval);
-    int scheduledCount = 0;
+    // 1. Optional periodic General Dhikr reminders (IDs 5000-5023)
+    if (config.enabled) {
+      final interval = Duration(minutes: config.intervalMinutes.clamp(5, 720));
+      final playSound = config.soundId != 'silent';
+      DateTime candidate = now.add(interval);
+      int scheduledCount = 0;
 
-    for (int step = 0; step < 60 && scheduledCount < 24; step++) {
-      final minOfDay = candidate.hour * 60 + candidate.minute;
-      final inQuietHours = quietStartMin > quietEndMin
-          ? (minOfDay >= quietStartMin || minOfDay < quietEndMin)
-          : (minOfDay >= quietStartMin && minOfDay < quietEndMin);
+      for (int step = 0; step < 60 && scheduledCount < 24; step++) {
+        final minOfDay = candidate.hour * 60 + candidate.minute;
+        final inQuietHours = _isInQuietHours(minOfDay, quietStartMin, quietEndMin);
+        final nearPrayer = _isNearPrayerTime(candidate, upcomingPrayerTimes);
 
-      final nearPrayer = upcomingPrayerTimes?.any(
-            (pt) => pt.difference(candidate).inMinutes.abs() < 10,
-          ) ??
-          false;
-
-      if (!inQuietHours && !nearPrayer) {
-        final phrase = GeneralDhikrService.phraseForMode(config.phraseMode, scheduledCount);
-        final tzDate = tz.TZDateTime.from(candidate, tz.local);
-        try {
-          await _notifications.zonedSchedule(
-            id: 5000 + scheduledCount,
-            title: 'اذكر الله 🌿',
-            body: phrase,
-            scheduledDate: tzDate,
-            notificationDetails: NotificationDetails(
-              android: AndroidNotificationDetails(
-                generalDhikrChannelId,
-                'التذكير العام بالله والأذكار',
-                channelDescription: 'تذكيرات دورية هادئة بذكر الله طوال اليوم',
-                importance: Importance.defaultImportance,
-                priority: Priority.defaultPriority,
-                playSound: playSound,
-                enableVibration: true,
-                color: const Color(0xFF083B29),
-                icon: '@mipmap/ic_launcher',
+        if (!inQuietHours && !nearPrayer) {
+          final phrase = GeneralDhikrService.phraseForMode(config.phraseMode, scheduledCount);
+          final tzDate = tz.TZDateTime.from(candidate, tz.local);
+          try {
+            await _notifications.zonedSchedule(
+              id: 5000 + scheduledCount,
+              title: 'اذكر الله 🌿',
+              body: phrase,
+              scheduledDate: tzDate,
+              notificationDetails: NotificationDetails(
+                android: AndroidNotificationDetails(
+                  generalDhikrChannelId,
+                  'التذكير العام بالله والأذكار',
+                  channelDescription: 'تذكيرات دورية هادئة بذكر الله طوال اليوم',
+                  importance: Importance.defaultImportance,
+                  priority: Priority.defaultPriority,
+                  playSound: playSound,
+                  enableVibration: true,
+                  color: const Color(0xFF083B29),
+                  icon: '@mipmap/ic_launcher',
+                ),
+                iOS: DarwinNotificationDetails(
+                  presentAlert: true,
+                  presentSound: playSound,
+                  presentBadge: false,
+                ),
               ),
-              iOS: DarwinNotificationDetails(
-                presentAlert: true,
-                presentSound: playSound,
-                presentBadge: false,
-              ),
-            ),
-            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-          );
-          scheduledCount++;
-        } catch (_) {}
+              androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+            );
+            scheduledCount++;
+          } catch (_) {}
+        }
+        candidate = candidate.add(interval);
       }
-      candidate = candidate.add(interval);
+    }
+
+    // 2. Default Friday & Thursday-night Salawat reminders (IDs 5050-5097)
+    if (config.fridayEnabled) {
+      final fridayInterval = Duration(minutes: config.fridayIntervalMinutes.clamp(15, 360));
+      final thursdayStartMin = (upcomingPrayerTimes != null && upcomingPrayerTimes.length >= 4)
+          ? (upcomingPrayerTimes[3].hour * 60 + upcomingPrayerTimes[3].minute)
+          : 18 * 60;
+
+      final fridayPlaySound = config.fridaySoundId != 'silent';
+      final String fridayChannelId;
+      final String fridayChannelName;
+      final String? fridayRawSound;
+      if (config.fridaySoundId == 'alafasy_salawat') {
+        fridayChannelId = fridaySalawatAlafasyChannelId;
+        fridayChannelName = 'تذكير يوم الجمعة (العفاسي)';
+        fridayRawSound = 'quran_salawat';
+      } else if (config.fridaySoundId == 'silent') {
+        fridayChannelId = generalDhikrChannelId;
+        fridayChannelName = 'التذكير العام بالله والأذكار';
+        fridayRawSound = null;
+      } else {
+        fridayChannelId = fridaySalawatYaaimsaleChannelId;
+        fridayChannelName = 'تذكير يوم الجمعة (صلي على النبي)';
+        fridayRawSound = 'yaaimsale';
+      }
+
+      const fridayBodies = [
+        'أكثروا من الصلاة على النبي ﷺ في ليلة الجمعة ويومها 🌸',
+        '﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾ • اللهم صلِّ وسلم على نبينا محمد ﷺ',
+        'جمعة مباركة • اللهم صلِّ وسلم وبارك على سيدنا محمد وعلى آله وصحبه أجمعين 🤍',
+      ];
+
+      final limitDate = now.add(const Duration(days: 7));
+      DateTime candidate = now.add(fridayInterval);
+      int scheduledFridayCount = 0;
+
+      while (candidate.isBefore(limitDate) && scheduledFridayCount < 48) {
+        final weekday = candidate.weekday;
+        final isTargetDay = weekday == DateTime.friday ||
+            (config.fridayIncludeThursdayNight && weekday == DateTime.thursday);
+
+        if (!isTargetDay) {
+          // Jump to start of next day to avoid unnecessary iterations
+          candidate = DateTime(candidate.year, candidate.month, candidate.day + 1, 0, 0);
+          continue;
+        }
+
+        final minOfDay = candidate.hour * 60 + candidate.minute;
+        final inQuietHours = _isInQuietHours(minOfDay, quietStartMin, quietEndMin);
+        final inThursdayWindow = weekday != DateTime.thursday || minOfDay >= thursdayStartMin;
+        final nearPrayer = _isNearPrayerTime(candidate, upcomingPrayerTimes);
+
+        if (inThursdayWindow && !inQuietHours && !nearPrayer) {
+          final tzDate = tz.TZDateTime.from(candidate, tz.local);
+          try {
+            await _notifications.zonedSchedule(
+              id: 5050 + scheduledFridayCount,
+              title: 'صلِّ على النبي ﷺ 🌸',
+              body: fridayBodies[scheduledFridayCount % fridayBodies.length],
+              scheduledDate: tzDate,
+              notificationDetails: NotificationDetails(
+                android: AndroidNotificationDetails(
+                  fridayChannelId,
+                  fridayChannelName,
+                  channelDescription: 'تذكير دوري بالصلاة على النبي ﷺ ليلة ويوم الجمعة',
+                  importance: Importance.high,
+                  priority: Priority.high,
+                  playSound: fridayPlaySound,
+                  sound: fridayRawSound != null
+                      ? RawResourceAndroidNotificationSound(fridayRawSound)
+                      : null,
+                  enableVibration: true,
+                  color: const Color(0xFF083B29),
+                  icon: '@mipmap/ic_launcher',
+                ),
+                iOS: DarwinNotificationDetails(
+                  presentAlert: true,
+                  presentSound: fridayPlaySound,
+                  sound: fridayRawSound != null ? '$fridayRawSound.mp3' : null,
+                  presentBadge: false,
+                ),
+              ),
+              androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+            );
+            scheduledFridayCount++;
+          } catch (_) {}
+        }
+
+        candidate = candidate.add(fridayInterval);
+      }
     }
   }
 

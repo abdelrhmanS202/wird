@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\KhatmahController;
 use App\Http\Controllers\Api\V1\CustomAudioController;
 use App\Http\Controllers\Api\V1\PrayerSettingController;
 use App\Http\Controllers\Api\V1\ProtectionController;
+use App\Http\Controllers\Api\V1\QuranTranscriptionController;
 use App\Http\Controllers\Api\V1\SyncController;
 use App\Http\Controllers\Api\V1\TasbihController;
 use App\Http\Controllers\Api\V1\WirdController;
@@ -19,6 +20,11 @@ Route::prefix('v1')->group(function () {
         Route::post('/auth/register', [AuthController::class, 'register']);
         Route::post('/auth/login', [AuthController::class, 'login']);
         Route::post('/auth/google', [AuthController::class, 'googleLogin']);
+    });
+
+    // Online Quran Voice Recitation Proxy (rate-limited, keeps GROQ_API_KEY server-side)
+    Route::middleware('throttle:120,1')->group(function () {
+        Route::post('/quran/transcribe', [QuranTranscriptionController::class, 'transcribe']);
     });
 
     // Authenticated Routes Protected with Sanctum & Rate Limiting

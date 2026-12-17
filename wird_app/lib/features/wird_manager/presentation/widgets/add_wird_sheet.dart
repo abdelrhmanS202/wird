@@ -945,14 +945,16 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
 
                   // 8. SOCIAL MEDIA BLOCKER TOGGLE (Specifically for Sleep Wird)
                   if (_selectedType == 'sleep') ...[
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.accent.withValues(alpha: 0.10),
+                    Material(
+                      color: AppColors.accent.withValues(alpha: 0.10),
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppColors.accent.withValues(alpha: 0.25)),
+                        side: BorderSide(color: AppColors.accent.withValues(alpha: 0.25)),
                       ),
-                      child: Column(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
@@ -1024,15 +1026,16 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                         ],
                       ),
                     ),
+                    ),
                     const SizedBox(height: 24),
                   ] else ...[
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Column(
+                    Material(
+                      color: AppColors.primary.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(18),
+                      clipBehavior: Clip.antiAlias,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SwitchListTile.adaptive(
@@ -1227,6 +1230,7 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                           ],
                         ],
                       ),
+                    ),
                     ),
                     const SizedBox(height: 24),
                   ],

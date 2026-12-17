@@ -252,15 +252,17 @@ class _RingtonePickerSheetState extends State<RingtonePickerSheet> {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
+      child: Material(
         color: isSelected ? AppColors.accent.withValues(alpha: 0.12) : cardBg,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isSelected ? AppColors.accent : Colors.grey.withValues(alpha: 0.15),
-          width: isSelected ? 1.5 : 1,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isSelected ? AppColors.accent : Colors.grey.withValues(alpha: 0.15),
+            width: isSelected ? 1.5 : 1,
+          ),
         ),
-      ),
-      child: ListTile(
+        child: ListTile(
         onTap: () => _onSelect(item),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
         leading: Container(
@@ -318,6 +320,7 @@ class _RingtonePickerSheetState extends State<RingtonePickerSheet> {
           ),
           tooltip: isPlaying ? 'إيقاف الاستماع' : 'استماع للرنة',
         ),
+      ),
       ),
     );
   }

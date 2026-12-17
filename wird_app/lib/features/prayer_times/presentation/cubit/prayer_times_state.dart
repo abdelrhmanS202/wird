@@ -18,6 +18,15 @@ class PrayerTimesLoaded extends PrayerTimesState {
   final Duration remaining;
   final bool enableAzan;
   final bool enablePreAlert;
+  final Map<String, bool> enabledAzanPrayers;
+
+  static const Map<String, bool> defaultEnabledAzanPrayers = {
+    'fajr': true,
+    'dhuhr': true,
+    'asr': true,
+    'maghrib': true,
+    'isha': true,
+  };
 
   const PrayerTimesLoaded({
     required this.timings,
@@ -25,6 +34,7 @@ class PrayerTimesLoaded extends PrayerTimesState {
     required this.remaining,
     this.enableAzan = true,
     this.enablePreAlert = true,
+    this.enabledAzanPrayers = defaultEnabledAzanPrayers,
   });
 
   PrayerTimesLoaded copyWith({
@@ -33,6 +43,7 @@ class PrayerTimesLoaded extends PrayerTimesState {
     Duration? remaining,
     bool? enableAzan,
     bool? enablePreAlert,
+    Map<String, bool>? enabledAzanPrayers,
   }) {
     return PrayerTimesLoaded(
       timings: timings ?? this.timings,
@@ -40,11 +51,19 @@ class PrayerTimesLoaded extends PrayerTimesState {
       remaining: remaining ?? this.remaining,
       enableAzan: enableAzan ?? this.enableAzan,
       enablePreAlert: enablePreAlert ?? this.enablePreAlert,
+      enabledAzanPrayers: enabledAzanPrayers ?? this.enabledAzanPrayers,
     );
   }
 
   @override
-  List<Object?> get props => [timings, nextPrayer, remaining.inSeconds, enableAzan, enablePreAlert];
+  List<Object?> get props => [
+        timings,
+        nextPrayer,
+        remaining.inSeconds,
+        enableAzan,
+        enablePreAlert,
+        enabledAzanPrayers,
+      ];
 }
 
 class PrayerTimesError extends PrayerTimesState {

@@ -36,6 +36,14 @@ class _PrayerAlertsStatusScreenState extends State<PrayerAlertsStatusScreen> {
     {'id': 2, 'name': 'الجمعية الإسلامية لأمريكا الشمالية (ISNA)'},
   ];
 
+  static const Map<String, String> _prayerLabels = {
+    'fajr': 'الفجر',
+    'dhuhr': 'الظهر',
+    'asr': 'العصر',
+    'maghrib': 'المغرب',
+    'isha': 'العشاء',
+  };
+
   @override
   void initState() {
     super.initState();
@@ -99,6 +107,38 @@ class _PrayerAlertsStatusScreenState extends State<PrayerAlertsStatusScreen> {
                     inactiveTrackColor: Colors.grey.withValues(alpha: 0.25),
                     onChanged: (_) => cubit.toggleAzan(),
                   ),
+                  if (cubit.service.isAzanEnabled) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'الصلوات المفعّل لها الأذان',
+                      style: GoogleFonts.rubik(fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'اختر الصلوات التي يعمل بها صوت الأذان تلقائياً',
+                      style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _prayerLabels.entries.map((entry) {
+                        final isSelected = prayerState is PrayerTimesLoaded
+                            ? (prayerState.enabledAzanPrayers[entry.key] ?? true)
+                            : cubit.service.isAzanEnabledForPrayer(entry.key);
+                        return _buildPillChip(
+                          label: entry.value,
+                          selected: isSelected,
+                          icon: isSelected ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                          onTap: () async {
+                            await cubit.togglePrayerAzan(entry.key);
+                            if (mounted) setState(() {});
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   const Divider(height: 1),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -387,8 +427,10 @@ class _PrayerAlertsStatusScreenState extends State<PrayerAlertsStatusScreen> {
     required String label,
     required bool selected,
     required VoidCallback onTap,
+    IconData? icon,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final contentColor = selected ? Colors.white : (isDark ? Colors.white70 : Colors.black87);
     return Material(
       color: selected
           ? AppColors.primary
@@ -399,15 +441,32 @@ class _PrayerAlertsStatusScreenState extends State<PrayerAlertsStatusScreen> {
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.rubik(
-              fontSize: 12.5,
-              fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-              color: selected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-            ),
-          ),
+          child: icon != null
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 15, color: contentColor),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.rubik(
+                        fontSize: 12.5,
+                        fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                        color: contentColor,
+                      ),
+                    ),
+                  ],
+                )
+              : Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.rubik(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                    color: contentColor,
+                  ),
+                ),
         ),
       ),
     );
@@ -419,28 +478,31 @@ class _PrayerAlertsStatusScreenState extends State<PrayerAlertsStatusScreen> {
     required IconData icon,
     required List<Widget> children,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: AppColors.primary, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 15),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ...children,
-        ],
+    return Material(
+      color: cardBg,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: AppColors.primary, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...children,
+          ],
+        ),
       ),
     );
   }

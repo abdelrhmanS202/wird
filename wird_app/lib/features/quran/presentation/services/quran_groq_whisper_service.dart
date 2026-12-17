@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:record/record.dart';
+import '../../../../core/constants/api_endpoints.dart';
 import '../../../protection/data/datasources/protection_native_data_source.dart';
 
 /// Real-time Quranic ASR service using Groq's ultra-fast `whisper-large-v3-turbo`
@@ -20,10 +22,10 @@ class QuranGroqWhisperService {
   // Audio format: 16kHz, 16-bit, mono = 32,000 bytes/sec
   static const int _sampleRate = 16000;
   static const int _bytesPerSec = _sampleRate * 2;
-  static const int _minSpeechBytes = 22400; // 0.7s minimum speech
+  static const int _minSpeechBytes = 16000; // 0.5s minimum speech (captures short Ayahs)
   static const int _maxChunkBytes = 160000; // 5.0s max continuous chunk (avoids mid-word cuts)
   static const int _silenceChunksToFlush = 7; // ~560ms pause triggers flush
-  static const double _speechRmsThreshold = 0.018;
+  static const double _speechRmsThreshold = 0.012;
 
   final AudioRecorder _recorder = AudioRecorder();
   final Dio _dio = Dio(
@@ -47,21 +49,52 @@ class QuranGroqWhisperService {
   Future<void> _uploadQueue = Future.value();
 
   bool get isListening => _isListening;
+  bool get hasApiKey => _apiKey.isNotEmpty;
+  bool get _useDirectGroq => _apiKey.isNotEmpty;
+  String get _activeEndpoint => _useDirectGroq
+      ? _groqEndpoint
+      : '${ApiEndpoints.defaultBaseUrl}${ApiEndpoints.quranTranscribe}';
+
+  /// Checks whether the device currently has active internet connectivity.
+  Future<bool> hasInternetConnection() async {
+    try {
+      final host = Uri.parse(_activeEndpoint).host;
+      final result = await InternetAddress.lookup(host)
+          .timeout(const Duration(seconds: 4));
+      return result.isNotEmpty && result.first.rawAddress.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<bool> startListening({
     required Function(String recognizedWords) onResult,
-    String Function()? getPrompt,
+    String? Function()? getPrompt,
+    void Function(String message)? onError,
   }) async {
+    debugPrint('[QuranGroq] === startListening() called ===');
     await stopListening();
+
+    debugPrint('[QuranGroq] mode=${_useDirectGroq ? "direct-groq" : "backend-proxy"} endpoint=$_activeEndpoint');
+
+    final hasNet = await hasInternetConnection();
+    debugPrint('[QuranGroq] hasInternetConnection=$hasNet');
+    if (!hasNet) {
+      debugPrint('[QuranGroq] ABORT: No internet connection');
+      onError?.call('التسميع يتطلب اتصالاً بالإنترنت، يرجى تشغيل الإنترنت والمحاولة مرة أخرى');
+      return false;
+    }
 
     try {
       bool hasPerm = await _recorder.hasPermission();
+      debugPrint('[QuranGroq] initial mic permission=$hasPerm');
       if (!hasPerm) {
         await ProtectionNativeDataSourceImpl().requestMicrophonePermission();
         hasPerm = await _recorder.hasPermission();
+        debugPrint('[QuranGroq] post-request mic permission=$hasPerm');
       }
       if (!hasPerm) {
-        debugPrint('[QuranGroq] Microphone permission denied');
+        debugPrint('[QuranGroq] ABORT: Microphone permission denied');
         return false;
       }
 
@@ -83,20 +116,27 @@ class QuranGroqWhisperService {
       );
 
       _isListening = true;
+      int chunkCount = 0;
       debugPrint('[QuranGroq] Mic stream started (sid=$sid)');
 
       _audioSub = stream.listen(
         (chunk) {
           if (!_isListening || sid != _sessionId || chunk.isEmpty) return;
+          chunkCount++;
           _processPcmChunk(
             chunk,
             sid: sid,
+            chunkCount: chunkCount,
             onResult: onResult,
             getPrompt: getPrompt,
+            onError: onError,
           );
         },
         onError: (Object e) {
           debugPrint('[QuranGroq] Mic stream error: $e');
+        },
+        onDone: () {
+          debugPrint('[QuranGroq] Mic stream closed (sid=$sid)');
         },
       );
 
@@ -111,13 +151,20 @@ class QuranGroqWhisperService {
   void _processPcmChunk(
     Uint8List chunk, {
     required int sid,
+    required int chunkCount,
     required Function(String recognizedWords) onResult,
-    String Function()? getPrompt,
+    String? Function()? getPrompt,
+    void Function(String message)? onError,
   }) {
     final rms = _computeRms(chunk);
+    if (chunkCount <= 3 || chunkCount % 25 == 0) {
+      debugPrint('[QuranGroq][Mic] chunk #$chunkCount bytes=${chunk.length} rms=${rms.toStringAsFixed(4)} '
+          'inSpeech=$_inSpeech silent=$_silentChunks bufBytes=${_speechBuffer.length}');
+    }
 
     if (rms >= _speechRmsThreshold) {
       if (!_inSpeech) {
+        debugPrint('[QuranGroq][VAD] Speech START (rms=${rms.toStringAsFixed(4)})');
         _inSpeech = true;
         for (final pre in _preSpeechRoll) {
           _speechBuffer.addAll(pre);
@@ -132,7 +179,8 @@ class QuranGroqWhisperService {
         _silentChunks++;
         _speechBuffer.addAll(chunk);
         if (_silentChunks >= _silenceChunksToFlush) {
-          _flushBuffer(sid: sid, onResult: onResult, getPrompt: getPrompt);
+          debugPrint('[QuranGroq][VAD] Silence flush (${_speechBuffer.length} bytes)');
+          _flushBuffer(sid: sid, onResult: onResult, getPrompt: getPrompt, onError: onError);
         }
       } else {
         if (_preSpeechRoll.length >= 3) {
@@ -143,16 +191,19 @@ class QuranGroqWhisperService {
     }
 
     if (_inSpeech && _speechBuffer.length >= _maxChunkBytes) {
-      _flushBuffer(sid: sid, onResult: onResult, getPrompt: getPrompt);
+      debugPrint('[QuranGroq][VAD] Max chunk flush (${_speechBuffer.length} bytes)');
+      _flushBuffer(sid: sid, onResult: onResult, getPrompt: getPrompt, onError: onError);
     }
   }
 
   void _flushBuffer({
     required int sid,
     required Function(String recognizedWords) onResult,
-    String Function()? getPrompt,
+    String? Function()? getPrompt,
+    void Function(String message)? onError,
   }) {
     if (_speechBuffer.length < _minSpeechBytes || _peakRmsInBuffer < _speechRmsThreshold) {
+      debugPrint('[QuranGroq][VAD] Dropped short/quiet buffer: bytes=${_speechBuffer.length} peakRms=${_peakRmsInBuffer.toStringAsFixed(4)}');
       _speechBuffer.clear();
       _inSpeech = false;
       _silentChunks = 0;
@@ -161,6 +212,7 @@ class QuranGroqWhisperService {
     }
 
     final pcmBytes = Uint8List.fromList(_speechBuffer);
+    final peakRms = _peakRmsInBuffer;
     _speechBuffer.clear();
     _inSpeech = false;
     _silentChunks = 0;
@@ -168,6 +220,7 @@ class QuranGroqWhisperService {
 
     final wavBytes = _wrapPcmAsWav(pcmBytes);
     final prompt = getPrompt?.call();
+    debugPrint('[QuranGroq][Upload] Queuing wav=${wavBytes.length} bytes (${(pcmBytes.length / _bytesPerSec).toStringAsFixed(2)}s, peakRms=${peakRms.toStringAsFixed(4)}) prompt="$prompt"');
 
     _uploadQueue = _uploadQueue.then((_) async {
       if (!_isListening || sid != _sessionId) return;
@@ -176,6 +229,7 @@ class QuranGroqWhisperService {
         sid: sid,
         prompt: prompt,
         onResult: onResult,
+        onError: onError,
       );
     });
   }
@@ -185,23 +239,28 @@ class QuranGroqWhisperService {
     required int sid,
     String? prompt,
     required Function(String recognizedWords) onResult,
+    void Function(String message)? onError,
   }) async {
     try {
       final formData = FormData.fromMap({
         'file': MultipartFile.fromBytes(wavBytes, filename: 'ayah.wav'),
-        'model': _model,
-        'language': 'ar',
-        'response_format': 'json',
-        'temperature': '0',
+        if (_useDirectGroq) ...{
+          'model': _model,
+          'language': 'ar',
+          'response_format': 'json',
+          'temperature': '0',
+        },
         if (prompt != null && prompt.isNotEmpty) 'prompt': prompt,
       });
 
       final sw = Stopwatch()..start();
       final response = await _dio.post<Map<String, dynamic>>(
-        _groqEndpoint,
+        _activeEndpoint,
         data: formData,
         options: Options(
-          headers: {'Authorization': 'Bearer $_apiKey'},
+          headers: {
+            if (_useDirectGroq) 'Authorization': 'Bearer $_apiKey',
+          },
         ),
       );
       sw.stop();
@@ -211,7 +270,10 @@ class QuranGroqWhisperService {
       final text = (response.data?['text']?.toString() ?? '').trim();
       debugPrint('[QuranGroq] (${sw.elapsedMilliseconds}ms) -> "$text"');
 
-      if (text.isEmpty || _isLikelyNoiseHallucination(text)) return;
+      if (text.isEmpty || _isLikelyNoiseHallucination(text)) {
+        debugPrint('[QuranGroq] Filtered empty/hallucination text: "$text"');
+        return;
+      }
 
       // Avoid echoing a single trailing word from the previous chunk
       final newWords = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
@@ -227,6 +289,18 @@ class QuranGroqWhisperService {
           ? text
           : '$_accumulatedTranscript $text';
       onResult(_accumulatedTranscript);
+    } on DioException catch (e) {
+      debugPrint('[QuranGroq] Transcription DioException: status=${e.response?.statusCode} data=${e.response?.data} msg=${e.message}');
+      if (!_isListening || sid != _sessionId) return;
+      final status = e.response?.statusCode;
+      if (status == 401 || status == 403) {
+        onError?.call('تعذر التسميع: مفتاح Groq API غير صالح أو منتهي');
+      } else if (status == 404 || status == 503) {
+        onError?.call('خدمة التسميع على السيرفر غير مفعّلة بعد، يرجى رفع تحديث السيرفر');
+      } else if (e.type == DioExceptionType.connectionError ||
+          e.type == DioExceptionType.connectionTimeout) {
+        onError?.call('انقطع الاتصال بالإنترنت أثناء التسميع');
+      }
     } catch (e) {
       debugPrint('[QuranGroq] Transcription error: $e');
     }

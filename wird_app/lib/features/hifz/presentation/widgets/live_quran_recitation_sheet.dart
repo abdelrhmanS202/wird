@@ -180,9 +180,11 @@ class _LiveQuranRecitationSheetState extends State<LiveQuranRecitationSheet>
   }
 
   Future<void> _initSpeechAndStart() async {
+    debugPrint('[HifzRecitationSheet] _initSpeechAndStart() called');
     final success = await _speechService.startListening(
       onResult: _processRecognizedSpeech,
     );
+    debugPrint('[HifzRecitationSheet] startListening -> $success (err=${_speechService.errorNotifier.value})');
     if (mounted) {
       setState(() {
         _isListening = success;
@@ -191,6 +193,7 @@ class _LiveQuranRecitationSheetState extends State<LiveQuranRecitationSheet>
   }
 
   void _processRecognizedSpeech(String text) {
+    debugPrint('[HifzRecitationSheet] recognized: "$text"');
     if (!mounted || _isCompletedTarget || _currentAyahWords.isEmpty) return;
 
     setState(() {

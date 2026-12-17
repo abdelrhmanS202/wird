@@ -1,5 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../constants/api_endpoints.dart';
+import '../network/api_consumer.dart';
+import '../network/dio_consumer.dart';
 
 class GeneralDhikrConfig {
   final bool enabled;
@@ -10,16 +13,24 @@ class GeneralDhikrConfig {
   final String soundId; // soft_chime, silent, custom
   final String? customSoundPath;
   final String? customSoundName;
+  final bool fridayEnabled;
+  final bool fridayIncludeThursdayNight;
+  final int fridayIntervalMinutes;
+  final String fridaySoundId; // yaaimsale, alafasy_salawat, silent
 
   const GeneralDhikrConfig({
     this.enabled = false,
     this.intervalMinutes = 60,
     this.phraseMode = 'auto',
-    this.quietStart = '23:00',
+    this.quietStart = '22:00',
     this.quietEnd = '05:00',
     this.soundId = 'soft_chime',
     this.customSoundPath,
     this.customSoundName,
+    this.fridayEnabled = true,
+    this.fridayIncludeThursdayNight = true,
+    this.fridayIntervalMinutes = 60,
+    this.fridaySoundId = 'yaaimsale',
   });
 
   GeneralDhikrConfig copyWith({
@@ -32,6 +43,10 @@ class GeneralDhikrConfig {
     String? customSoundPath,
     String? customSoundName,
     bool clearCustomSound = false,
+    bool? fridayEnabled,
+    bool? fridayIncludeThursdayNight,
+    int? fridayIntervalMinutes,
+    String? fridaySoundId,
   }) {
     return GeneralDhikrConfig(
       enabled: enabled ?? this.enabled,
@@ -42,6 +57,10 @@ class GeneralDhikrConfig {
       soundId: soundId ?? this.soundId,
       customSoundPath: clearCustomSound ? null : (customSoundPath ?? this.customSoundPath),
       customSoundName: clearCustomSound ? null : (customSoundName ?? this.customSoundName),
+      fridayEnabled: fridayEnabled ?? this.fridayEnabled,
+      fridayIncludeThursdayNight: fridayIncludeThursdayNight ?? this.fridayIncludeThursdayNight,
+      fridayIntervalMinutes: fridayIntervalMinutes ?? this.fridayIntervalMinutes,
+      fridaySoundId: fridaySoundId ?? this.fridaySoundId,
     );
   }
 }
@@ -58,6 +77,10 @@ class GeneralDhikrService {
   static const String _kSoundId = 'general_dhikr_sound_id';
   static const String _kCustomPath = 'general_dhikr_custom_path';
   static const String _kCustomName = 'general_dhikr_custom_name';
+  static const String _kFridayEnabled = 'general_dhikr_friday_enabled';
+  static const String _kFridayThursdayNight = 'general_dhikr_friday_thursday_night';
+  static const String _kFridayInterval = 'general_dhikr_friday_interval';
+  static const String _kFridaySoundId = 'general_dhikr_friday_sound_id';
 
   static const List<String> autoPhrases = [
     'سبحان الله وبحمده، سبحان الله العظيم 🌿',
@@ -91,15 +114,62 @@ class GeneralDhikrService {
       enabled: prefs.getBool(_kEnabled) ?? false,
       intervalMinutes: prefs.getInt(_kInterval) ?? 60,
       phraseMode: prefs.getString(_kPhrase) ?? 'auto',
-      quietStart: prefs.getString(_kQuietStart) ?? '23:00',
+      quietStart: prefs.getString(_kQuietStart) ?? '22:00',
       quietEnd: prefs.getString(_kQuietEnd) ?? '05:00',
       soundId: prefs.getString(_kSoundId) ?? 'soft_chime',
       customSoundPath: prefs.getString(_kCustomPath),
       customSoundName: prefs.getString(_kCustomName),
+      fridayEnabled: prefs.getBool(_kFridayEnabled) ?? true,
+      fridayIncludeThursdayNight: prefs.getBool(_kFridayThursdayNight) ?? true,
+      fridayIntervalMinutes: prefs.getInt(_kFridayInterval) ?? 60,
+      fridaySoundId: prefs.getString(_kFridaySoundId) ?? 'yaaimsale',
     );
   }
 
-  Future<void> save(GeneralDhikrConfig config, {Dio? dio}) async {
+  Future<void> applyFromBackendMap(Map<String, dynamic> data) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (data['general_dhikr_enabled'] is bool) {
+      await prefs.setBool(_kEnabled, data['general_dhikr_enabled'] as bool);
+    }
+    if (data['general_dhikr_interval_minutes'] is num) {
+      await prefs.setInt(_kInterval, (data['general_dhikr_interval_minutes'] as num).toInt());
+    }
+    final phraseMode = data['general_dhikr_phrase_mode']?.toString();
+    if (phraseMode != null && phraseMode.isNotEmpty) {
+      await prefs.setString(_kPhrase, phraseMode);
+    }
+    final quietStart = data['general_dhikr_quiet_start']?.toString();
+    if (quietStart != null && quietStart.isNotEmpty) {
+      await prefs.setString(_kQuietStart, quietStart);
+    }
+    final quietEnd = data['general_dhikr_quiet_end']?.toString();
+    if (quietEnd != null && quietEnd.isNotEmpty) {
+      await prefs.setString(_kQuietEnd, quietEnd);
+    }
+    final soundId = data['general_dhikr_sound_id']?.toString();
+    if (soundId != null && soundId.isNotEmpty) {
+      await prefs.setString(_kSoundId, soundId);
+    }
+    if (data['general_dhikr_friday_enabled'] is bool) {
+      await prefs.setBool(_kFridayEnabled, data['general_dhikr_friday_enabled'] as bool);
+    }
+    if (data['general_dhikr_friday_thursday_night'] is bool) {
+      await prefs.setBool(_kFridayThursdayNight, data['general_dhikr_friday_thursday_night'] as bool);
+    }
+    if (data['general_dhikr_friday_interval_minutes'] is num) {
+      await prefs.setInt(_kFridayInterval, (data['general_dhikr_friday_interval_minutes'] as num).toInt());
+    }
+    final fridaySoundId = data['general_dhikr_friday_sound_id']?.toString();
+    if (fridaySoundId != null && fridaySoundId.isNotEmpty) {
+      await prefs.setString(_kFridaySoundId, fridaySoundId);
+    }
+  }
+
+  Future<void> save(
+    GeneralDhikrConfig config, {
+    ApiConsumer? apiConsumer,
+    Dio? dio,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kEnabled, config.enabled);
     await prefs.setInt(_kInterval, config.intervalMinutes);
@@ -107,6 +177,10 @@ class GeneralDhikrService {
     await prefs.setString(_kQuietStart, config.quietStart);
     await prefs.setString(_kQuietEnd, config.quietEnd);
     await prefs.setString(_kSoundId, config.soundId);
+    await prefs.setBool(_kFridayEnabled, config.fridayEnabled);
+    await prefs.setBool(_kFridayThursdayNight, config.fridayIncludeThursdayNight);
+    await prefs.setInt(_kFridayInterval, config.fridayIntervalMinutes);
+    await prefs.setString(_kFridaySoundId, config.fridaySoundId);
 
     if (config.customSoundPath != null && config.customSoundPath!.isNotEmpty) {
       await prefs.setString(_kCustomPath, config.customSoundPath!);
@@ -116,17 +190,31 @@ class GeneralDhikrService {
       await prefs.remove(_kCustomName);
     }
 
-    if (dio != null) {
+    final payload = {
+      'general_dhikr_enabled': config.enabled,
+      'general_dhikr_interval_minutes': config.intervalMinutes,
+      'general_dhikr_phrase_mode': config.phraseMode,
+      'general_dhikr_quiet_start': config.quietStart,
+      'general_dhikr_quiet_end': config.quietEnd,
+      'general_dhikr_sound_id': config.soundId,
+      'general_dhikr_custom_sound_name': config.customSoundName,
+      'general_dhikr_friday_enabled': config.fridayEnabled,
+      'general_dhikr_friday_thursday_night': config.fridayIncludeThursdayNight,
+      'general_dhikr_friday_interval_minutes': config.fridayIntervalMinutes,
+      'general_dhikr_friday_sound_id': config.fridaySoundId,
+    };
+
+    if (apiConsumer != null) {
+      final hasAuth = apiConsumer is! DioConsumer ||
+          (apiConsumer.client.options.headers['Authorization']?.toString().isNotEmpty ?? false);
+      if (hasAuth) {
+        try {
+          await apiConsumer.put(ApiEndpoints.prayerSettings, body: payload);
+        } catch (_) {}
+      }
+    } else if (dio != null) {
       try {
-        await dio.put('/prayer/settings', data: {
-          'general_dhikr_enabled': config.enabled,
-          'general_dhikr_interval_minutes': config.intervalMinutes,
-          'general_dhikr_phrase_mode': config.phraseMode,
-          'general_dhikr_quiet_start': config.quietStart,
-          'general_dhikr_quiet_end': config.quietEnd,
-          'general_dhikr_sound_id': config.soundId,
-          'general_dhikr_custom_sound_name': config.customSoundName,
-        });
+        await dio.put(ApiEndpoints.prayerSettings, data: payload);
       } catch (_) {}
     }
   }

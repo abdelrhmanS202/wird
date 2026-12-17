@@ -14,6 +14,7 @@ import '../../prayer_times/data/models/azan_voices_catalog.dart';
 import '../../prayer_times/presentation/cubit/prayer_times_cubit.dart';
 import '../../prayer_times/presentation/cubit/prayer_times_state.dart';
 import '../../adhkar/presentation/screens/general_dhikr_screen.dart';
+import '../../prayer_times/presentation/screens/sunnah_reminders_screen.dart';
 import '../../prayer_times/presentation/screens/prayer_location_screen.dart';
 import '../../prayer_times/presentation/screens/prayer_sounds_screen.dart';
 import '../../prayer_times/presentation/screens/prayer_alerts_status_screen.dart';
@@ -218,8 +219,10 @@ class ProfileSettingsView extends StatelessWidget {
               // 2. PRAYER TIMES & AZAN (الأذان ومواقيت الصلاة)
               _buildSectionTitle('الأذان ومواقيت الصلاة', icon: Icons.mosque_rounded),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     ListTile(
@@ -301,11 +304,10 @@ class ProfileSettingsView extends StatelessWidget {
               // 2.5 GENERAL DHIKR REMINDERS (التذكير العام بالله)
               _buildSectionTitle('التذكير العام بالله (اذكر الله)', icon: Icons.favorite_rounded),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(20),
-                ),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
                 child: ListTile(
                   leading: const Icon(Icons.auto_awesome_rounded, color: AppColors.primary),
                   title: Text('تذكير دوري بذكر الله', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
@@ -320,13 +322,34 @@ class ProfileSettingsView extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: const Icon(Icons.nights_stay_rounded, color: AppColors.primary),
+                  title: Text('تنبيهات السنن والصيام والختمة', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    'صيام الإثنين والخميس، الأيام البيض، السحور، ليلة الجمعة، وتأخر الورد',
+                    style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SunnahRemindersScreen()),
+                  ),
+                ),
+              ),
               const SizedBox(height: 22),
 
               // 3. WIRD REMINDERS & FOCUS (تنبيهات الورد والتركيز)
               _buildSectionTitle('تنبيهات الورد والتركيز', icon: Icons.alarm_rounded),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     ListTile(
@@ -470,8 +493,10 @@ class ProfileSettingsView extends StatelessWidget {
               // 4. TEMPTATION & PORN BLOCKING (الفتن)
               _buildSectionTitle('الفتن', icon: Icons.shield_rounded, color: AppColors.error),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     ListTile(
@@ -528,8 +553,10 @@ class ProfileSettingsView extends StatelessWidget {
               // 5. APPEARANCE & LANGUAGE (المظهر واللغة)
               _buildSectionTitle('المظهر واللغة', icon: Icons.palette_outlined),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     BlocBuilder<LocaleCubit, Locale>(
@@ -931,8 +958,10 @@ class _SyncButtonSectionState extends State<_SyncButtonSection> {
   @override
   Widget build(BuildContext context) {
     final tr = AppLocalizations.of(context);
-    return Container(
-      decoration: BoxDecoration(color: widget.cardBg, borderRadius: BorderRadius.circular(20)),
+    return Material(
+      color: widget.cardBg,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         leading: const Icon(Icons.cloud_sync_rounded, color: AppColors.primary),
         title: Text(tr.translate('cloud_sync'), style: GoogleFonts.rubik(fontWeight: FontWeight.bold)),

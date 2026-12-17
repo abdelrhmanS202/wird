@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/di/injection_container.dart';
+import '../../../../core/network/api_consumer.dart';
 import '../../../../core/services/general_dhikr_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/custom_audio_library_card.dart';
@@ -28,6 +30,19 @@ class _GeneralDhikrScreenState extends State<GeneralDhikrScreen> {
     {'minutes': 360, 'label': 'كل 6 ساعات'},
   ];
 
+  static const List<Map<String, dynamic>> _fridayIntervals = [
+    {'minutes': 30, 'label': 'كل 30 دقيقة'},
+    {'minutes': 60, 'label': 'كل ساعة'},
+    {'minutes': 120, 'label': 'كل ساعتين'},
+    {'minutes': 180, 'label': 'كل 3 ساعات'},
+  ];
+
+  static const List<Map<String, String>> _fridaySounds = [
+    {'id': 'yaaimsale', 'label': 'صلي على النبي ﷺ'},
+    {'id': 'alafasy_salawat', 'label': 'آية الصلاة على النبي (العفاسي)'},
+    {'id': 'silent', 'label': 'صامت باهتزاز'},
+  ];
+
   static const List<Map<String, String>> _phrases = [
     {'id': 'auto', 'label': 'تنويع تلقائي'},
     {'id': 'subhanallah', 'label': 'سبحان الله وبحمده'},
@@ -36,6 +51,54 @@ class _GeneralDhikrScreenState extends State<GeneralDhikrScreen> {
     {'id': 'tahlil', 'label': 'لا إله إلا الله'},
     {'id': 'hawqala', 'label': 'لا حول ولا قوة إلا بالله'},
   ];
+
+  static const List<Map<String, String>> _quietStartPresets = [
+    {'value': '21:00', 'label': '9:00 م'},
+    {'value': '22:00', 'label': '10:00 م'},
+    {'value': '23:00', 'label': '11:00 م'},
+    {'value': '00:00', 'label': '12:00 ص'},
+  ];
+
+  TimeOfDay _parseTimeOfDay(String hhMm, {int fallbackHour = 22}) {
+    final parts = hhMm.split(':');
+    if (parts.length == 2) {
+      final h = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (h != null && m != null) {
+        return TimeOfDay(hour: h.clamp(0, 23), minute: m.clamp(0, 59));
+      }
+    }
+    return TimeOfDay(hour: fallbackHour, minute: 0);
+  }
+
+  String _toHhMm(TimeOfDay tod) =>
+      '${tod.hour.toString().padLeft(2, '0')}:${tod.minute.toString().padLeft(2, '0')}';
+
+  String _formatArabicTime(String hhMm) {
+    final tod = _parseTimeOfDay(hhMm);
+    final isPm = tod.hour >= 12;
+    final h12 = tod.hour % 12 == 0 ? 12 : tod.hour % 12;
+    final min = tod.minute.toString().padLeft(2, '0');
+    return '$h12:$min ${isPm ? 'مساءً' : 'صباحاً'}';
+  }
+
+  Future<void> _pickQuietTime({required bool isStart}) async {
+    final initial = _parseTimeOfDay(
+      isStart ? _config.quietStart : _config.quietEnd,
+      fallbackHour: isStart ? 22 : 5,
+    );
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: initial,
+    );
+    if (picked == null || !mounted) return;
+    final formatted = _toHhMm(picked);
+    await _updateAndSchedule(
+      isStart
+          ? _config.copyWith(quietStart: formatted)
+          : _config.copyWith(quietEnd: formatted),
+    );
+  }
 
   @override
   void initState() {
@@ -55,7 +118,10 @@ class _GeneralDhikrScreenState extends State<GeneralDhikrScreen> {
 
   Future<void> _updateAndSchedule(GeneralDhikrConfig updated) async {
     setState(() => _config = updated);
-    await GeneralDhikrService.instance.save(updated);
+    await GeneralDhikrService.instance.save(
+      updated,
+      apiConsumer: sl.isRegistered<ApiConsumer>() ? sl<ApiConsumer>() : null,
+    );
 
     List<DateTime>? upcomingPrayers;
     if (mounted) {
@@ -97,7 +163,94 @@ class _GeneralDhikrScreenState extends State<GeneralDhikrScreen> {
               children: [
                 _buildCard(
                   cardBg: cardBg,
-                  title: 'تفعيل التذكير الدوري',
+                  title: 'تذكير يوم الجمعة (الصلاة على النبي ﷺ)',
+                  icon: Icons.mosque_rounded,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'تذكير الصلاة على النبي ﷺ يوم الجمعة',
+                        style: GoogleFonts.rubik(fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        'مفعّل افتراضياً • يعمل يوم الجمعة وليلة الجمعة ويتوقف ${_formatArabicTime(_config.quietStart)}',
+                        style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey),
+                      ),
+                      value: _config.fridayEnabled,
+                      activeThumbColor: Colors.white,
+                      activeTrackColor: AppColors.primary,
+                      inactiveThumbColor: Colors.grey.shade400,
+                      inactiveTrackColor: Colors.grey.withValues(alpha: 0.25),
+                      onChanged: (v) => _updateAndSchedule(_config.copyWith(fridayEnabled: v)),
+                    ),
+                    if (_config.fridayEnabled) ...[
+                      const Divider(height: 12),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'تضمين ليلة الجمعة (الخميس مساءً)',
+                          style: GoogleFonts.rubik(fontSize: 13.5, fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          'يبدأ التذكير من مغرب الخميس حتى ${_formatArabicTime(_config.quietStart)}',
+                          style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
+                        ),
+                        value: _config.fridayIncludeThursdayNight,
+                        activeThumbColor: Colors.white,
+                        activeTrackColor: AppColors.primary,
+                        inactiveThumbColor: Colors.grey.shade400,
+                        inactiveTrackColor: Colors.grey.withValues(alpha: 0.25),
+                        onChanged: (v) => _updateAndSchedule(
+                          _config.copyWith(fridayIncludeThursdayNight: v),
+                        ),
+                      ),
+                      const Divider(height: 12),
+                      Text(
+                        'تكرار التذكير يوم الجمعة',
+                        style: GoogleFonts.rubik(fontSize: 13, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _fridayIntervals.map((item) {
+                          final mins = item['minutes'] as int;
+                          return _buildPill(
+                            label: item['label'] as String,
+                            selected: _config.fridayIntervalMinutes == mins,
+                            onTap: () => _updateAndSchedule(
+                              _config.copyWith(fridayIntervalMinutes: mins),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'صوت تذكير الجمعة',
+                        style: GoogleFonts.rubik(fontSize: 13, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _fridaySounds.map((item) {
+                          final id = item['id']!;
+                          return _buildPill(
+                            label: item['label']!,
+                            selected: _config.fridaySoundId == id,
+                            onTap: () => _updateAndSchedule(
+                              _config.copyWith(fridaySoundId: id),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 16),
+                _buildCard(
+                  cardBg: cardBg,
+                  title: 'تفعيل التذكير الدوري العام (اختياري)',
                   icon: Icons.favorite_rounded,
                   children: [
                     SwitchListTile(
@@ -107,7 +260,7 @@ class _GeneralDhikrScreenState extends State<GeneralDhikrScreen> {
                         style: GoogleFonts.rubik(fontSize: 14, fontWeight: FontWeight.w600),
                       ),
                       subtitle: Text(
-                        'يتأجل تلقائياً إذا اقترب موعد الأذان ويتوقف في ساعات النوم',
+                        'اختياري • يتأجل تلقائياً عند الأذان ويتوقف ${_formatArabicTime(_config.quietStart)}',
                         style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey),
                       ),
                       value: _config.enabled,
@@ -116,6 +269,60 @@ class _GeneralDhikrScreenState extends State<GeneralDhikrScreen> {
                       inactiveThumbColor: Colors.grey.shade400,
                       inactiveTrackColor: Colors.grey.withValues(alpha: 0.25),
                       onChanged: (v) => _updateAndSchedule(_config.copyWith(enabled: v)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                _buildCard(
+                  cardBg: cardBg,
+                  title: 'وقت إيقاف التنبيهات (ساعات النوم)',
+                  icon: Icons.bedtime_rounded,
+                  children: [
+                    Text(
+                      'تتوقف التنبيهات الدورية وتنبيهات الجمعة من ${_formatArabicTime(_config.quietStart)} حتى ${_formatArabicTime(_config.quietEnd)}',
+                      style: GoogleFonts.rubik(fontSize: 12.5, color: Colors.grey.shade600),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'إيقاف التنبيهات بدءاً من:',
+                      style: GoogleFonts.rubik(fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ..._quietStartPresets.map((item) {
+                          final val = item['value']!;
+                          return _buildPill(
+                            label: item['label']!,
+                            selected: _config.quietStart == val,
+                            onTap: () => _updateAndSchedule(_config.copyWith(quietStart: val)),
+                          );
+                        }),
+                        _buildPill(
+                          label: _quietStartPresets.any((p) => p['value'] == _config.quietStart)
+                              ? 'وقت مخصص ⏰'
+                              : 'مخصص (${_formatArabicTime(_config.quietStart)})',
+                          selected: !_quietStartPresets.any((p) => p['value'] == _config.quietStart),
+                          onTap: () => _pickQuietTime(isStart: true),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'استئناف التنبيهات صباحاً:',
+                          style: GoogleFonts.rubik(fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                        _buildPill(
+                          label: _formatArabicTime(_config.quietEnd),
+                          selected: true,
+                          onTap: () => _pickQuietTime(isStart: false),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -245,28 +452,31 @@ class _GeneralDhikrScreenState extends State<GeneralDhikrScreen> {
     required IconData icon,
     required List<Widget> children,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: AppColors.primary, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 15),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ...children,
-        ],
+    return Material(
+      color: cardBg,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: AppColors.primary, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...children,
+          ],
+        ),
       ),
     );
   }

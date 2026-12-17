@@ -1312,11 +1312,10 @@ class _PrayerSettingsSheetState extends State<PrayerSettingsSheet> {
                         enablePre = state.enablePreAlert;
                       }
 
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
+                      return Material(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(16),
+                        clipBehavior: Clip.antiAlias,
                         child: Column(
                           children: [
                             SwitchListTile(

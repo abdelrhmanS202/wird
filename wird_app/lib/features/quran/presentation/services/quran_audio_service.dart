@@ -593,17 +593,48 @@ class QuranAudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get hasNextAyah {
+    if (_playlistMeta.isEmpty || _currentAyahNumber == null) return false;
+    return _playlistMeta.any((m) => m.ayahNumber > _currentAyahNumber!);
+  }
+
+  bool get hasPreviousAyah {
+    if (_playlistMeta.isEmpty || _currentAyahNumber == null) return false;
+    return _playlistMeta.any((m) => m.ayahNumber < _currentAyahNumber!);
+  }
+
   Future<void> skipNext() async {
-    if (_player.hasNext) {
+    if (_playlistMeta.isEmpty) return;
+    final currentAyah = _currentAyahNumber ?? _fromAyah;
+    final targetIdx = _playlistMeta.indexWhere((m) => m.ayahNumber > currentAyah);
+    if (targetIdx != -1) {
       _isPlaybackActive = true;
-      await _player.seekToNext();
+      await _player.seek(Duration.zero, index: targetIdx);
+      if (!_player.playing) {
+        await _player.play();
+      }
     }
   }
 
   Future<void> skipPrevious() async {
-    if (_player.hasPrevious) {
+    if (_playlistMeta.isEmpty) return;
+    final currentAyah = _currentAyahNumber ?? _fromAyah;
+    final prevAyah = currentAyah - 1;
+    final targetIdx = _playlistMeta.indexWhere(
+      (m) => m.ayahNumber == prevAyah && m.repeatIndex == 1,
+    );
+    if (targetIdx != -1) {
       _isPlaybackActive = true;
-      await _player.seekToPrevious();
+      await _player.seek(Duration.zero, index: targetIdx);
+      if (!_player.playing) {
+        await _player.play();
+      }
+    } else if (_playlistMeta.isNotEmpty) {
+      _isPlaybackActive = true;
+      await _player.seek(Duration.zero, index: 0);
+      if (!_player.playing) {
+        await _player.play();
+      }
     }
   }
 

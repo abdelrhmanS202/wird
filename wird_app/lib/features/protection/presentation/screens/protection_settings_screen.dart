@@ -622,8 +622,10 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
               // 4. PROTECTION PILLARS TOGGLES
               _buildSectionTitle('المحاور الأساسية للحماية'),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     SwitchListTile(
@@ -696,8 +698,10 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
               // 5. APPS MANAGEMENT SHORTCUT
               _buildSectionTitle('إدارة التطبيقات والمدة'),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     ListTile(
@@ -733,8 +737,10 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
               // 6. DNS PROVIDER CONFIGURATION
               _buildSectionTitle('خادم الـ DNS العائلي المجاني'),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
                 child: RadioGroup<String>(
                   groupValue: settings.preferredDnsProvider,
                   onChanged: (val) {
@@ -771,8 +777,10 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
               // 7. TESTING & SYSTEM PERMISSIONS
               _buildSectionTitle('تجربة الحماية وصلاحيات الهاتف'),
               const SizedBox(height: 8),
-              Container(
-                decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
+              Material(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     ListTile(

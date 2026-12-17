@@ -189,6 +189,16 @@ class QuranDataSource {
     return surahs.where((s) => s.startPage == page).toList();
   }
 
+  static const List<int> juzStartPages = [
+    1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
+    201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
+    402, 422, 442, 462, 482, 502, 522, 542, 562, 582,
+  ];
+
+  static int getStartPageForJuz(int juz) {
+    return juzStartPages[(juz - 1).clamp(0, 29)];
+  }
+
   static int getJuzForPage(int page) {
     if (_pagesCache.containsKey(page) && _pagesCache[page]!.isNotEmpty) {
       return _pagesCache[page]!.first.juz;
@@ -448,8 +458,23 @@ class QuranDataSource {
       final nearbyPages = [priorityPage, if (priorityPage < 604) priorityPage + 1];
       final nearbyEntries = index.where((e) => nearbyPages.contains(e.ayah.page)).toList();
 
-      // A. Check trailing window of >= 2 words on nearby pages
+      // A. Check LEADING window of >= 2 words on nearby pages (user starts from beginning of an Ayah)
       if (spokenWords.length >= 2) {
+        final maxLead = spokenWords.length > 8 ? 8 : spokenWords.length;
+        for (int windowSize = maxLead; windowSize >= 2; windowSize--) {
+          final windowStr = spokenWords.sublist(0, windowSize).join(' ');
+          for (final entry in nearbyEntries) {
+            if (entry.normalizedText.startsWith(windowStr)) {
+              return entry.ayah;
+            }
+          }
+          for (final entry in nearbyEntries) {
+            if (entry.normalizedText.contains(windowStr)) {
+              return entry.ayah;
+            }
+          }
+        }
+        // Fallback: trailing window of >= 2 words on nearby pages
         for (int windowSize = spokenWords.length; windowSize >= 2; windowSize--) {
           final windowStr = spokenWords.sublist(spokenWords.length - windowSize).join(' ');
           for (final entry in nearbyEntries) {
@@ -472,6 +497,21 @@ class QuranDataSource {
     // If user recited 2 or more words (e.g. "إنا أعطيناك", "قل هو الله", "تبت يدا"),
     // find it globally across the Quran BEFORE falling back to weak fuzzy overlaps on the local page!
     if (spokenWords.length >= 2) {
+      final maxLead = spokenWords.length > 8 ? 8 : spokenWords.length;
+      for (int windowSize = maxLead; windowSize >= 2; windowSize--) {
+        final windowStr = spokenWords.sublist(0, windowSize).join(' ');
+        for (final entry in index) {
+          if (entry.normalizedText.startsWith(windowStr)) {
+            return entry.ayah;
+          }
+        }
+        for (final entry in index) {
+          if (entry.normalizedText.contains(windowStr)) {
+            return entry.ayah;
+          }
+        }
+      }
+
       for (int windowSize = spokenWords.length; windowSize >= 2; windowSize--) {
         final windowStr = spokenWords.sublist(spokenWords.length - windowSize).join(' ');
         for (final entry in index) {

@@ -38,6 +38,7 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
+  bool _mushafControlsVisible = false;
   StreamSubscription? _widgetClickedSubscription;
 
   @override
@@ -228,26 +229,40 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
                 );
               },
             ),
-            const QuranScreen(),
+            QuranScreen(
+              controlsVisible: _mushafControlsVisible,
+              onControlsVisibilityChanged: (visible) {
+                if (_mushafControlsVisible != visible) {
+                  setState(() => _mushafControlsVisible = visible);
+                }
+              },
+            ),
             const AdhkarHadithHubScreen(),
             const KhatmahScreen(),
             const ProfileSettingsView(),
           ],
         ),
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 16,
-              offset: const Offset(0, -4),
-            ),
-          ],
-        ),
-        child: NavigationBar(
-          selectedIndex: _currentIndex,
-          onDestinationSelected: (idx) => setState(() => _currentIndex = idx),
+      bottomNavigationBar: (_currentIndex == 1 && !_mushafControlsVisible)
+          ? null
+          : Container(
+              decoration: BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 16,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
+              ),
+              child: NavigationBar(
+                selectedIndex: _currentIndex,
+                onDestinationSelected: (idx) => setState(() {
+                  _currentIndex = idx;
+                  if (idx == 1) {
+                    _mushafControlsVisible = false;
+                  }
+                }),
           destinations: [
             NavigationDestination(
               icon: const Icon(Icons.home_outlined),

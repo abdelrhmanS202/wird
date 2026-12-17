@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -5,21 +6,23 @@ import '../../../../core/constants/asset_constants.dart';
 import '../../../../core/di/injection_container.dart' as di;
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/services/offline_sync_service.dart';
+import '../../../../core/services/sunnah_reminders_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/theme_cubit.dart';
+import '../../../../core/utils/hijri_date_helper.dart';
 import '../../../../core/utils/url_helper.dart';
 import '../../khatmah/presentation/cubit/khatmah_cubit.dart';
+import '../../khatmah/presentation/cubit/khatmah_state.dart';
 import '../../adhkar/presentation/screens/adhkar_screen.dart';
+import '../../hadith/data/datasources/hadith_treasures_data.dart';
 import '../../hadith/presentation/screens/hadith_reader_screen.dart';
+import '../../hadith/presentation/screens/hadith_treasures_screen.dart';
 import '../../reading/presentation/screens/book_reading_screen.dart';
 import '../../sleep/presentation/screens/sleep_wird_screen.dart';
 import '../../quran/presentation/screens/quran_screen.dart';
 import '../../auth/presentation/cubit/auth_cubit.dart';
 import '../../auth/presentation/cubit/auth_state.dart';
 import '../../prayer_times/presentation/screens/qibla_compass_screen.dart';
-import '../../protection/presentation/cubit/protection_cubit.dart';
-import '../../protection/presentation/cubit/protection_state.dart';
-import '../../protection/presentation/screens/protection_dashboard_screen.dart';
 import '../../wird_manager/domain/entities/wird_entity.dart';
 import '../../wird_manager/presentation/cubit/wird_cubit.dart';
 import '../../wird_manager/presentation/cubit/wird_state.dart';
@@ -47,6 +50,8 @@ class HomeDashboardView extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tr = AppLocalizations.of(context);
+    final hijriNow = HijriDateHelper.fromGregorian(DateTime.now());
+    final hijriLabel = '${hijriNow.day} ${hijriNow.monthArabicName} ${hijriNow.year} هـ';
 
     return Scaffold(
       appBar: AppBar(
@@ -79,13 +84,28 @@ class HomeDashboardView extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(
-              tr.translate('app_name'),
-              style: GoogleFonts.rubik(
-                fontWeight: FontWeight.bold,
-                fontSize: 22,
-                color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  tr.translate('app_name'),
+                  style: GoogleFonts.rubik(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 20,
+                    height: 1.1,
+                    color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+                  ),
+                ),
+                Text(
+                  hijriLabel,
+                  style: GoogleFonts.rubik(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -197,58 +217,10 @@ class HomeDashboardView extends StatelessWidget {
           child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Refined Daily Inspiration Bar (Calm, Elegant & Spiritual)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF13251D) : const Color(0xFFF5EFE3),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isDark ? Colors.white10 : const Color(0xFFE4DAC7),
-                  width: 0.8,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: AppColors.goldBonus.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.auto_awesome_rounded, color: AppColors.goldBonus, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          tr.translate('inspiration'),
-                          style: GoogleFonts.rubik(
-                            color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          tr.translate('hadith_sub'),
-                          style: GoogleFonts.rubik(
-                            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _HomeTopCarouselCard(isDark: isDark),
             const SizedBox(height: 10),
-
-            // Smart Protection Shield Entry Banner
-            _buildProtectionBanner(context, isDark),
+            _HomeKhatmahCard(isDark: isDark),
+            const SizedBox(height: 10),
 
             // Unified Swipable Hero Carousel (Prayer Times, Current Wird, Add Wird)
             HomeHeroCarousel(
@@ -904,95 +876,336 @@ class HomeDashboardView extends StatelessWidget {
     );
   }
 
-  Widget _buildProtectionBanner(BuildContext context, bool isDark) {
-    return BlocBuilder<ProtectionCubit, ProtectionState>(
+}
+
+class _HomeTopCarouselCard extends StatefulWidget {
+  final bool isDark;
+
+  const _HomeTopCarouselCard({required this.isDark});
+
+  @override
+  State<_HomeTopCarouselCard> createState() => _HomeTopCarouselCardState();
+}
+
+class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
+  final PageController _pageController = PageController();
+  int _currentPage = 0;
+  Timer? _autoTimer;
+  int _slideCount = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _autoTimer = Timer.periodic(const Duration(seconds: 7), (_) {
+      if (!mounted || _slideCount <= 1 || !_pageController.hasClients) return;
+      final next = (_currentPage + 1) % _slideCount;
+      _pageController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoTimer?.cancel();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<SunnahRemindersConfig>(
+      future: SunnahRemindersService.instance.load(),
+      builder: (context, snapshot) {
+        final config = snapshot.data ?? const SunnahRemindersConfig();
+        return BlocBuilder<WirdCubit, WirdState>(
+          builder: (context, wirdState) {
+            int overdueWirdCount = 0;
+            if (wirdState is WirdLoaded) {
+              final now = DateTime.now();
+              for (final w in wirdState.wirds) {
+                if (w.isCompletedToday) continue;
+                final timeStr = w.fixedTime;
+                if (timeStr == null || timeStr.isEmpty) continue;
+                final parts = timeStr.split(':');
+                if (parts.length == 2) {
+                  final h = int.tryParse(parts[0]);
+                  final m = int.tryParse(parts[1]);
+                  if (h != null && m != null) {
+                    final sched = DateTime(now.year, now.month, now.day, h, m);
+                    if (now.isAfter(sched.add(const Duration(minutes: 30)))) {
+                      overdueWirdCount++;
+                    }
+                  }
+                }
+              }
+            }
+
+            final sunnahBanners = SunnahRemindersService.instance.getActiveHomeBanners(
+              config,
+              hasActiveKhatmah: false, // Khatmah has its own dedicated card below
+              overdueWirdCount: overdueWirdCount,
+            );
+
+            final hourOffset = DateTime.now().hour % HadithTreasuresData.items.length;
+            final hadithSlides = [
+              HadithTreasuresData.items[hourOffset],
+              HadithTreasuresData.items[(hourOffset + 1) % HadithTreasuresData.items.length],
+              HadithTreasuresData.items[(hourOffset + 2) % HadithTreasuresData.items.length],
+            ];
+
+            final slides = <({String title, String subtitle, IconData icon, String? hadithId})>[
+              for (final b in sunnahBanners)
+                (title: b.title, subtitle: b.subtitle, icon: b.icon, hadithId: null),
+              for (final h in hadithSlides)
+                (title: h.title, subtitle: h.rewardSummary, icon: Icons.auto_awesome_rounded, hadithId: h.id),
+            ];
+
+            _slideCount = slides.length;
+            final safeIndex = _currentPage.clamp(0, slides.length - 1);
+
+            return Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+              decoration: BoxDecoration(
+                color: widget.isDark ? const Color(0xFF13251D) : const Color(0xFFF9F4EA),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: widget.isDark ? Colors.white10 : const Color(0xFFE7DEC9),
+                  width: 1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: widget.isDark ? 0.16 : 0.04),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: 68,
+                    child: PageView.builder(
+                      controller: _pageController,
+                      itemCount: slides.length,
+                      onPageChanged: (idx) => setState(() => _currentPage = idx),
+                      itemBuilder: (ctx, idx) {
+                        final slide = slides[idx];
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: slide.hadithId != null
+                              ? () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => HadithTreasuresScreen(
+                                        initialHadithId: slide.hadithId,
+                                      ),
+                                    ),
+                                  )
+                              : null,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(slide.icon, color: AppColors.goldBonus, size: 16),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      slide.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.rubik(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.bold,
+                                        height: 1.2,
+                                        color: widget.isDark
+                                            ? AppColors.textPrimaryDark
+                                            : AppColors.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                slide.subtitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.rubik(
+                                  fontSize: 11,
+                                  height: 1.25,
+                                  color: widget.isDark
+                                      ? AppColors.textSecondaryDark
+                                      : AppColors.textSecondaryLight,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(slides.length, (idx) {
+                      final active = idx == safeIndex;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                        width: active ? 14 : 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: active
+                              ? AppColors.primary
+                              : AppColors.goldBonus.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      );
+                    }),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _HomeKhatmahCard extends StatelessWidget {
+  final bool isDark;
+
+  const _HomeKhatmahCard({required this.isDark});
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<KhatmahCubit, KhatmahState>(
       builder: (context, state) {
-        bool isProtected = true;
-        int streak = 1;
-        if (state is ProtectionLoaded) {
-          isProtected = state.isOverallProtected;
-          streak = state.stats.streakDays;
+        if (state is! KhatmahLoaded || state.khatmah.isCompleted) {
+          return const SizedBox.shrink();
         }
+        final khatmah = state.khatmah;
+        final progress = (khatmah.progressPercentage / 100).clamp(0.0, 1.0);
 
         return Container(
-          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: isDark ? AppColors.surfaceDark : AppColors.white,
-            borderRadius: BorderRadius.circular(16),
+            color: isDark ? AppColors.cardDark : Colors.white,
+            borderRadius: BorderRadius.circular(15),
             border: Border.all(
-              color: (isProtected ? AppColors.primary : Colors.orange).withValues(alpha: isDark ? 0.2 : 0.1),
-              width: 1,
+              color: isDark ? Colors.white10 : const Color(0xFFEAE3D5),
             ),
             boxShadow: [
               BoxShadow(
-                color: isDark ? Colors.black12 : AppColors.primary.withValues(alpha: 0.04),
+                color: Colors.black.withValues(alpha: isDark ? 0.14 : 0.03),
                 blurRadius: 8,
                 offset: const Offset(0, 2),
               ),
             ],
           ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: onNavigateToProtection ?? () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ProtectionDashboardScreen()),
-                );
-              },
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: (isProtected ? AppColors.accent : Colors.orange).withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        isProtected ? Icons.shield_rounded : Icons.shield_outlined,
-                        color: isProtected ? AppColors.accent : Colors.orange,
-                        size: 20,
-                      ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        isProtected ? 'درع الحماية والاستقامة مفعل' : 'درع الحماية متوقف - اضغط للتفعيل',
-                        style: GoogleFonts.rubik(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+                    child: const Icon(
+                      Icons.menu_book_rounded,
+                      color: AppColors.primary,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (khatmah.title != null && khatmah.title!.isNotEmpty)
+                              ? khatmah.title!
+                              : 'ورد ختمتك اليوم',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.rubik(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+                          ),
                         ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.goldBonus.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '$streak يوم ثبات',
-                        style: GoogleFonts.rubik(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.goldBonus,
+                        const SizedBox(height: 1),
+                        Text(
+                          'ورد اليوم ${khatmah.dailyTargetPages} صفحة • المتبقي ${khatmah.remainingPages} صفحة',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.rubik(
+                            fontSize: 11,
+                            color: isDark ? Colors.white70 : Colors.black54,
+                          ),
                         ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => QuranScreen(initialPage: khatmah.todayStartPage),
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.chevron_left_rounded,
-                      size: 20,
-                      color: AppColors.textSecondaryLight,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
-                  ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'اقرأ الآن',
+                          style: GoogleFonts.rubik(fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(width: 2),
+                        const Icon(Icons.chevron_right_rounded, size: 15),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 4,
+                  backgroundColor: isDark
+                      ? Colors.white.withValues(alpha: 0.1)
+                      : AppColors.primary.withValues(alpha: 0.12),
+                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
                 ),
               ),
-            ),
+            ],
           ),
         );
       },

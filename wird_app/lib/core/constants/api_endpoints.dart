@@ -39,4 +39,7 @@ class ApiEndpoints {
 
   // Protection Events
   static const String protectionEvents = '/protection/events';
+
+  // Quran Online Recitation Transcription Proxy
+  static const String quranTranscribe = '/quran/transcribe';
 }

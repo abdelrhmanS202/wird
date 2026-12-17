@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -35,105 +36,129 @@ class IslamicAyahMarker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final arabicNumber = toArabicDigits(number);
+    final isThreeDigits = arabicNumber.length >= 3;
+    final double width = isThreeDigits ? 32 : 28;
+    const double height = 28;
 
-    return InkWell(
+    final inkColor = isSelected
+        ? AppColors.accent
+        : (isDark ? const Color(0xFFEAE3D2) : Colors.black);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.accent.withValues(alpha: 0.35)
-              : (isDark ? const Color(0xFF1E382B) : const Color(0xFFEFF7EE)),
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: isSelected
-                  ? AppColors.accent.withValues(alpha: 0.3)
-                  : Colors.black.withValues(alpha: 0.04),
-              blurRadius: 4,
-              offset: const Offset(0, 1),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: CustomPaint(
+            painter: _MushafAyahRosettePainter(
+              inkColor: inkColor,
+              highlightFill: isSelected
+                  ? AppColors.accent.withValues(alpha: 0.18)
+                  : Colors.transparent,
             ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // Islamic Rosette Symbol
-            CustomPaint(
-              size: const Size(22, 22),
-              painter: _IslamicRosettePainter(
-                fillColor: isSelected
-                    ? AppColors.accent
-                    : (isDark ? const Color(0xFF2C5640) : const Color(0xFFC7E2C2)),
-                borderColor: AppColors.accent,
-              ),
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: Center(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
                   child: Text(
                     arabicNumber,
+                    maxLines: 1,
+                    softWrap: false,
                     textAlign: TextAlign.center,
+                    textDirection: TextDirection.ltr,
                     style: GoogleFonts.amiri(
-                      fontSize: arabicNumber.length > 2 ? 10 : 11.5,
+                      fontSize: isThreeDigits ? 11 : 12.5,
                       fontWeight: FontWeight.bold,
-                      height: 1.1,
-                      color: isDark ? AppColors.white : AppColors.primary,
+                      height: 1.0,
+                      color: inkColor,
                     ),
                   ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _IslamicRosettePainter extends CustomPainter {
-  final Color fillColor;
-  final Color borderColor;
+/// Authentic Medina Mushaf 8-pointed rosette (۝) with inner ring and finials.
+class _MushafAyahRosettePainter extends CustomPainter {
+  final Color inkColor;
+  final Color highlightFill;
 
-  _IslamicRosettePainter({
-    required this.fillColor,
-    required this.borderColor,
+  _MushafAyahRosettePainter({
+    required this.inkColor,
+    required this.highlightFill,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paintFill = Paint()
-      ..color = fillColor
-      ..style = PaintingStyle.fill;
-
-    final paintStroke = Paint()
-      ..color = borderColor.withValues(alpha: 0.6)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
     final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2.1;
+    final rx = (size.width / 2) - 1.5;
+    final ry = (size.height / 2) - 1.5;
 
-    // Draw circular base with soft Islamic ring
-    canvas.drawCircle(center, radius, paintFill);
-    canvas.drawCircle(center, radius, paintStroke);
+    final strokePaint = Paint()
+      ..color = inkColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.25
+      ..strokeJoin = StrokeJoin.round;
 
-    // Decorative inner dots/rosette accents
-    final accentPaint = Paint()
-      ..color = borderColor.withValues(alpha: 0.8)
+    final thinStrokePaint = Paint()
+      ..color = inkColor.withValues(alpha: 0.75)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.85;
+
+    final fillPaint = Paint()
+      ..color = highlightFill
       ..style = PaintingStyle.fill;
 
-    canvas.drawCircle(Offset(center.dx, center.dy - radius + 1.5), 1.2, accentPaint);
-    canvas.drawCircle(Offset(center.dx, center.dy + radius - 1.5), 1.2, accentPaint);
-    canvas.drawCircle(Offset(center.dx - radius + 1.5, center.dy), 1.2, accentPaint);
-    canvas.drawCircle(Offset(center.dx + radius - 1.5, center.dy), 1.2, accentPaint);
+    // 8-lobed Mushaf rosette outer contour
+    final outerPath = Path();
+    const lobes = 8;
+    const steps = 64;
+    for (int i = 0; i <= steps; i++) {
+      final theta = (i / steps) * 2 * math.pi;
+      final wave = 0.88 + 0.12 * math.cos(lobes * theta);
+      final x = center.dx + rx * wave * math.cos(theta);
+      final y = center.dy + ry * wave * math.sin(theta);
+      if (i == 0) {
+        outerPath.moveTo(x, y);
+      } else {
+        outerPath.lineTo(x, y);
+      }
+    }
+    outerPath.close();
+
+    if (highlightFill.a > 0) {
+      canvas.drawPath(outerPath, fillPaint);
+    }
+    canvas.drawPath(outerPath, strokePaint);
+
+    // Inner oval/circle frame for the verse number
+    final innerRect = Rect.fromCenter(
+      center: center,
+      width: (rx * 2) * 0.72,
+      height: (ry * 2) * 0.72,
+    );
+    canvas.drawOval(innerRect, thinStrokePaint);
+
+    // Subtle top & bottom Mushaf finial dots
+    final dotPaint = Paint()
+      ..color = inkColor
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(Offset(center.dx, center.dy - ry + 0.4), 1.0, dotPaint);
+    canvas.drawCircle(Offset(center.dx, center.dy + ry - 0.4), 1.0, dotPaint);
   }
 
   @override
-  bool shouldRepaint(covariant _IslamicRosettePainter oldDelegate) {
-    return oldDelegate.fillColor != fillColor || oldDelegate.borderColor != borderColor;
+  bool shouldRepaint(covariant _MushafAyahRosettePainter oldDelegate) {
+    return oldDelegate.inkColor != inkColor ||
+        oldDelegate.highlightFill != highlightFill;
   }
 }

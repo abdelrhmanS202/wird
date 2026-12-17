@@ -615,14 +615,17 @@ class QuranAppearanceSheet extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'تباعد أسطر المصحف (فراغات ترتيل)',
-                      style: GoogleFonts.rubik(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.accent,
+                    Expanded(
+                      child: Text(
+                        'تباعد أسطر المصحف (فراغات ترتيل)',
+                        style: GoogleFonts.rubik(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.accent,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       lineSpacing == 2.2 ? 'متوسط' : (lineSpacing > 2.2 ? 'واسع ومريح' : 'مدمج'),
                       style: GoogleFonts.rubik(

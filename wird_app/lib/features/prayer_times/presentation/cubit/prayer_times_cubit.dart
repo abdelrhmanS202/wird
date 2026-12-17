@@ -2,6 +2,9 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../data/services/prayer_times_service.dart';
 import '../../services/notification_service.dart';
+import '../../../../core/services/general_dhikr_service.dart';
+import '../../../../core/services/hadith_treasures_service.dart';
+import '../../../../core/services/sunnah_reminders_service.dart';
 import '../../../../core/services/wird_widget_service.dart';
 import 'prayer_times_state.dart';
 
@@ -33,12 +36,45 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
         prayerService: _service,
       );
 
+      // Schedule default Friday Salawat & optional General Dhikr reminders
+      unawaited(GeneralDhikrService.instance.load().then((dhikrConfig) {
+        return NotificationService.instance.scheduleGeneralDhikrReminders(
+          dhikrConfig,
+          upcomingPrayerTimes: [
+            timings.getPrayerDateTime('fajr'),
+            timings.getPrayerDateTime('dhuhr'),
+            timings.getPrayerDateTime('asr'),
+            timings.getPrayerDateTime('maghrib'),
+            timings.getPrayerDateTime('isha'),
+          ],
+        );
+      }));
+
+      // Schedule Sunnah (Mon/Thu, White Days, Friday Eve/Kahf, Suhoor) reminders
+      unawaited(SunnahRemindersService.instance.load().then((sunnahConfig) {
+        return NotificationService.instance.scheduleSunnahAndTrackingReminders(
+          sunnahConfig,
+          fajrTime: timings.getPrayerDateTime('fajr'),
+          maghribTime: timings.getPrayerDateTime('maghrib'),
+        );
+      }));
+
+      // Schedule Hadith Treasures (before sunrise/sunset, before sleep, daily rotating)
+      unawaited(HadithTreasuresService.instance.load().then((hadithConfig) {
+        return NotificationService.instance.scheduleHadithTreasuresReminders(
+          hadithConfig,
+          fajrTime: timings.getPrayerDateTime('fajr'),
+          maghribTime: timings.getPrayerDateTime('maghrib'),
+        );
+      }));
+
       emit(PrayerTimesLoaded(
         timings: timings,
         nextPrayer: next,
         remaining: next.remaining,
         enableAzan: azanEnabled,
         enablePreAlert: preAlertEnabled,
+        enabledAzanPrayers: _service.enabledAzanPrayers,
       ));
 
       WirdWidgetService.updateWidgetData(prayerTimes: timings);
@@ -82,6 +118,23 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
       await NotificationService.instance.scheduleDailyPrayers(
         timings: currentState.timings,
         enableAzan: newVal,
+        enablePreAlert: currentState.enablePreAlert,
+        prayerService: _service,
+      );
+      unawaited(_service.syncSettingsToBackend());
+    }
+  }
+
+  Future<void> togglePrayerAzan(String prayerKey) async {
+    final newVal = !_service.isAzanEnabledForPrayer(prayerKey);
+    await _service.saveAzanEnabledForPrayer(prayerKey, newVal);
+
+    final currentState = state;
+    if (currentState is PrayerTimesLoaded) {
+      emit(currentState.copyWith(enabledAzanPrayers: _service.enabledAzanPrayers));
+      await NotificationService.instance.scheduleDailyPrayers(
+        timings: currentState.timings,
+        enableAzan: currentState.enableAzan,
         enablePreAlert: currentState.enablePreAlert,
         prayerService: _service,
       );
