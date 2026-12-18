@@ -72,6 +72,7 @@ class PrayerAudioService : Service() {
     private var originalAlarmVolume = -1
     private val mainHandler = Handler(Looper.getMainLooper())
     private val flipMonitor = FlipToSilenceDetector.FlipMonitor()
+    private val volumeMonitor = FlipToSilenceDetector.VolumeButtonMonitor()
     private var currentSessionId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -243,6 +244,19 @@ class PrayerAudioService : Service() {
                 stopForegroundCompat()
                 stopSelf()
             }
+        }
+
+        volumeMonitor.start(this) {
+            if (sessionId != currentSessionId) return@start
+            postSilentInfoNotification(
+                prayerName = prayerName,
+                isPreAlert = isPreAlert,
+                preMinutes = preMinutes,
+                reason = "تم كتم الصوت بزر الصوت 🔕"
+            )
+            cleanupPlayback()
+            stopForegroundCompat()
+            stopSelf()
         }
     }
 
@@ -481,6 +495,7 @@ class PrayerAudioService : Service() {
         isPlaying = false
         mainHandler.removeCallbacksAndMessages(null)
         flipMonitor.stop()
+        volumeMonitor.stop()
 
         try {
             mediaPlayer?.stop()

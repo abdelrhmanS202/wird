@@ -172,6 +172,9 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
             ),
             textAlign: TextAlign.justify,
             textDirection: TextDirection.rtl,
+            textHeightBehavior: const TextHeightBehavior(
+              leadingDistribution: TextLeadingDistribution.even,
+            ),
           ),
         );
         currentSurahAyahs.clear();
@@ -269,7 +272,7 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
         onTap: widget.onMushafTap,
         child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
           decoration: BoxDecoration(
             color: widget.isDark
                 ? const Color(0xFF122119)
@@ -314,10 +317,10 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
               return false;
             },
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  minHeight: (constraints.maxHeight - 24).clamp(0, double.infinity),
+                  minHeight: (constraints.maxHeight - 38).clamp(0, double.infinity),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

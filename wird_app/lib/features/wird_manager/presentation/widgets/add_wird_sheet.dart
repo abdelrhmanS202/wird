@@ -1125,66 +1125,141 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                               ),
                               onChanged: (v) => setState(() => _boostVolume = v),
                             ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Text('الصوت:', style: GoogleFonts.rubik(fontSize: 12, fontWeight: FontWeight.w600)),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: DropdownButton<String>(
-                                    value: _alertSoundRaw,
-                                    isExpanded: true,
-                                    isDense: true,
-                                    underline: const SizedBox.shrink(),
-                                    items: const [
-                                      DropdownMenuItem(value: 'tone_gentle', child: Text('رنة هادئة ناعمة')),
-                                      DropdownMenuItem(value: 'tone_serene', child: Text('نغمة الصفاء والسكينة')),
-                                      DropdownMenuItem(value: 'tone_ping', child: Text('نقرة تنبيه سريعة')),
-                                      DropdownMenuItem(value: 'quran_tatmain', child: Text('ألا بذكر الله تطمئن القلوب')),
-                                      DropdownMenuItem(value: 'quran_inshirah', child: Text('ألم نشرح لك صدرك')),
-                                      DropdownMenuItem(value: 'system', child: Text('نغمة الجهاز الافتراضية')),
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: AppColors.primary.withValues(alpha: 0.28),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.music_note_rounded, color: AppColors.primary, size: 18),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'صوت تنبيه الورد',
+                                        style: GoogleFonts.rubik(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
                                     ],
-                                    onChanged: (val) {
-                                      if (val != null) {
-                                        RingtoneService.instance.stopPreview();
-                                        setState(() {
-                                          _alertSoundRaw = val;
-                                          _customSoundPath = null;
-                                          _customSoundName = null;
-                                          _isPreviewPlaying = false;
-                                        });
-                                      }
-                                    },
                                   ),
-                                ),
-                                const SizedBox(width: 6),
-                                IconButton(
-                                  tooltip: _isPreviewPlaying ? 'إيقاف' : 'تشغيل المعاينة',
-                                  icon: Icon(
-                                    _isPreviewPlaying ? Icons.stop_circle_rounded : Icons.play_circle_filled_rounded,
-                                    color: AppColors.primary,
-                                    size: 28,
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'اضغط لاختيار النغمة أو الآية التي ترن عند موعد الورد',
+                                    style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey.shade600),
                                   ),
-                                  onPressed: () async {
-                                    if (_isPreviewPlaying) {
-                                      await RingtoneService.instance.stopPreview();
-                                      if (mounted) setState(() => _isPreviewPlaying = false);
-                                      return;
-                                    }
-                                    final item = RingtoneService.availableRingtones.firstWhere(
-                                      (r) => r.rawName == _alertSoundRaw,
-                                      orElse: () => RingtoneService.availableRingtones.first,
-                                    );
-                                    setState(() => _isPreviewPlaying = true);
-                                    await RingtoneService.instance.playPreview(
-                                      item,
-                                      onCompleted: () {
-                                        if (mounted) setState(() => _isPreviewPlaying = false);
-                                      },
-                                    );
-                                  },
-                                ),
-                              ],
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: AppColors.primary.withValues(alpha: 0.35),
+                                            ),
+                                          ),
+                                          child: DropdownButtonHideUnderline(
+                                            child: DropdownButton<String>(
+                                              value: const {
+                                                'tone_gentle',
+                                                'tone_serene',
+                                                'tone_ping',
+                                                'wird_tone_1',
+                                                'wird_tone_2',
+                                                'wird_tone_3',
+                                                'wird_tone_4',
+                                                'wird_dosari_sabbih',
+                                                'wird_dosari_fazkuruni',
+                                                'wird_dosari_tabattal',
+                                                'wird_dosari_rabbana',
+                                                'wird_dosari_yunus',
+                                                'system',
+                                              }.contains(_alertSoundRaw)
+                                                  ? _alertSoundRaw
+                                                  : 'tone_gentle',
+                                              isExpanded: true,
+                                              icon: const Icon(
+                                                Icons.keyboard_arrow_down_rounded,
+                                                color: AppColors.primary,
+                                              ),
+                                              style: GoogleFonts.rubik(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w500,
+                                                color: isDark ? Colors.white : Colors.black87,
+                                              ),
+                                              items: const [
+                                                DropdownMenuItem(value: 'tone_gentle', child: Text('رنة هادئة ناعمة')),
+                                                DropdownMenuItem(value: 'tone_serene', child: Text('نغمة الصفاء والسكينة')),
+                                                DropdownMenuItem(value: 'tone_ping', child: Text('نقرة تنبيه سريعة')),
+                                                DropdownMenuItem(value: 'wird_tone_1', child: Text('نغمة الورد الهادئة 🌸')),
+                                                DropdownMenuItem(value: 'wird_tone_2', child: Text('رنّة المنبه الروحية ✨')),
+                                                DropdownMenuItem(value: 'wird_tone_3', child: Text('نغمة التذكير النقية 🕊️')),
+                                                DropdownMenuItem(value: 'wird_tone_4', child: Text('رنّة السكينة المباركة 🌙')),
+                                                DropdownMenuItem(value: 'wird_dosari_sabbih', child: Text('وسبح بحمد ربك قبل طلوع الشمس وقبل غروبها (الدوسري)')),
+                                                DropdownMenuItem(value: 'wird_dosari_fazkuruni', child: Text('فاذكروني أذكركم واشكروا لي (الدوسري)')),
+                                                DropdownMenuItem(value: 'wird_dosari_tabattal', child: Text('واذكر اسم ربك وتبتل إليه تبتيلا (الدوسري)')),
+                                                DropdownMenuItem(value: 'wird_dosari_rabbana', child: Text('ربنا آتنا في الدنيا حسنة (الدوسري)')),
+                                                DropdownMenuItem(value: 'wird_dosari_yunus', child: Text('لا إله إلا أنت سبحانك إني كنت من الظالمين (الدوسري)')),
+                                                DropdownMenuItem(value: 'system', child: Text('نغمة الجهاز الافتراضية')),
+                                              ],
+                                              onChanged: (val) {
+                                                if (val != null) {
+                                                  RingtoneService.instance.stopPreview();
+                                                  setState(() {
+                                                    _alertSoundRaw = val;
+                                                    _customSoundPath = null;
+                                                    _customSoundName = null;
+                                                    _isPreviewPlaying = false;
+                                                  });
+                                                }
+                                              },
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        tooltip: _isPreviewPlaying ? 'إيقاف' : 'تشغيل المعاينة',
+                                        icon: Icon(
+                                          _isPreviewPlaying ? Icons.stop_circle_rounded : Icons.play_circle_filled_rounded,
+                                          color: AppColors.primary,
+                                          size: 32,
+                                        ),
+                                        onPressed: () async {
+                                          if (_isPreviewPlaying) {
+                                            await RingtoneService.instance.stopPreview();
+                                            if (mounted) setState(() => _isPreviewPlaying = false);
+                                            return;
+                                          }
+                                          final item = RingtoneService.availableRingtones.firstWhere(
+                                            (r) => r.rawName == _alertSoundRaw,
+                                            orElse: () => RingtoneService.availableRingtones.first,
+                                          );
+                                          setState(() => _isPreviewPlaying = true);
+                                          await RingtoneService.instance.playPreview(
+                                            item,
+                                            onCompleted: () {
+                                              if (mounted) setState(() => _isPreviewPlaying = false);
+                                            },
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 10),
                             if (_customSoundName != null && _customSoundName!.isNotEmpty) ...[
@@ -1288,6 +1363,7 @@ class _AddWirdSheetState extends State<AddWirdSheet> {
                   scheduleType: _scheduleType,
                   fixedTime: '${_selectedTime.hour.toString().padLeft(2, '0')}:${_selectedTime.minute.toString().padLeft(2, '0')}',
                   prayerName: _scheduleType == 'prayer_linked' ? _selectedPrayer : null,
+                  offsetMinutes: widget.existingWird?.offsetMinutes ?? 0,
                   preAlarmMinutes: _preAlarm,
                   sleepGuardMode: _sleepGuardMode,
                   sleepSnoozeMinutes: _sleepSnoozeMinutes,

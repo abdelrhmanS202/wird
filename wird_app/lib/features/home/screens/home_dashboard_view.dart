@@ -956,28 +956,52 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
               HadithTreasuresData.items[(hourOffset + 2) % HadithTreasuresData.items.length],
             ];
 
-            final slides = <({String title, String subtitle, IconData icon, String? hadithId})>[
+            final slides = <({String title, String subtitle, IconData icon, String? hadithId, bool isAlert, Color accent})>[
               for (final b in sunnahBanners)
-                (title: b.title, subtitle: b.subtitle, icon: b.icon, hadithId: null),
+                (
+                  title: b.title,
+                  subtitle: b.subtitle,
+                  icon: b.icon,
+                  hadithId: null,
+                  isAlert: b.isAlert,
+                  accent: b.accentColor,
+                ),
               for (final h in hadithSlides)
-                (title: h.title, subtitle: h.rewardSummary, icon: Icons.auto_awesome_rounded, hadithId: h.id),
+                (
+                  title: h.title,
+                  subtitle: h.rewardSummary,
+                  icon: Icons.auto_awesome_rounded,
+                  hadithId: h.id,
+                  isAlert: false,
+                  accent: AppColors.goldBonus,
+                ),
             ];
 
             _slideCount = slides.length;
             final safeIndex = _currentPage.clamp(0, slides.length - 1);
+            final currentSlide = slides[safeIndex];
+            final isAlertActive = currentSlide.isAlert;
+            const alertRed = Color(0xFFC62828);
 
-            return Container(
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
               decoration: BoxDecoration(
-                color: widget.isDark ? const Color(0xFF13251D) : const Color(0xFFF9F4EA),
+                color: isAlertActive
+                    ? (widget.isDark ? const Color(0xFF2B1215) : const Color(0xFFFDF0F0))
+                    : (widget.isDark ? const Color(0xFF13251D) : const Color(0xFFF9F4EA)),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: widget.isDark ? Colors.white10 : const Color(0xFFE7DEC9),
-                  width: 1,
+                  color: isAlertActive
+                      ? alertRed.withValues(alpha: widget.isDark ? 0.75 : 0.65)
+                      : (widget.isDark ? Colors.white10 : const Color(0xFFE7DEC9)),
+                  width: isAlertActive ? 1.4 : 1,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: widget.isDark ? 0.16 : 0.04),
+                    color: isAlertActive
+                        ? alertRed.withValues(alpha: 0.14)
+                        : Colors.black.withValues(alpha: widget.isDark ? 0.16 : 0.04),
                     blurRadius: 10,
                     offset: const Offset(0, 3),
                   ),
@@ -994,6 +1018,7 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
                       onPageChanged: (idx) => setState(() => _currentPage = idx),
                       itemBuilder: (ctx, idx) {
                         final slide = slides[idx];
+                        final slideIconColor = slide.isAlert ? alertRed : slide.accent;
                         return InkWell(
                           borderRadius: BorderRadius.circular(10),
                           onTap: slide.hadithId != null
@@ -1013,7 +1038,11 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(slide.icon, color: AppColors.goldBonus, size: 16),
+                                  Icon(
+                                    slide.isAlert ? Icons.alarm_rounded : slide.icon,
+                                    color: slideIconColor,
+                                    size: 17,
+                                  ),
                                   const SizedBox(width: 5),
                                   Flexible(
                                     child: Text(
@@ -1024,9 +1053,11 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
                                         fontSize: 13.5,
                                         fontWeight: FontWeight.bold,
                                         height: 1.2,
-                                        color: widget.isDark
-                                            ? AppColors.textPrimaryDark
-                                            : AppColors.primary,
+                                        color: slide.isAlert
+                                            ? (widget.isDark ? const Color(0xFFFF8A80) : alertRed)
+                                            : (widget.isDark
+                                                ? AppColors.textPrimaryDark
+                                                : AppColors.primary),
                                       ),
                                     ),
                                   ),
@@ -1057,6 +1088,7 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: List.generate(slides.length, (idx) {
                       final active = idx == safeIndex;
+                      final dotAlert = slides[idx].isAlert;
                       return AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
                         margin: const EdgeInsets.symmetric(horizontal: 2.5),
@@ -1064,8 +1096,10 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
                         height: 5,
                         decoration: BoxDecoration(
                           color: active
-                              ? AppColors.primary
-                              : AppColors.goldBonus.withValues(alpha: 0.35),
+                              ? (dotAlert ? alertRed : AppColors.primary)
+                              : (dotAlert
+                                  ? alertRed.withValues(alpha: 0.45)
+                                  : AppColors.goldBonus.withValues(alpha: 0.35)),
                           borderRadius: BorderRadius.circular(4),
                         ),
                       );

@@ -393,7 +393,7 @@ class ProfileSettingsView extends StatelessWidget {
                       subtitle: FutureBuilder<RingtoneItem>(
                         future: RingtoneService.instance.getSelectedRingtone(),
                         builder: (context, snap) {
-                          final title = snap.data?.title ?? 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ';
+                          final title = snap.data?.title ?? 'نغمة الورد الهادئة 🌸';
                           return Text('الرنة الحالية: $title', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey));
                         },
                       ),

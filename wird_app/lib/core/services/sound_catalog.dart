@@ -58,24 +58,34 @@ class SoundCatalog {
     // 1. أذكار الجمعة والصلاة على النبي ﷺ
     SoundEntry(
       id: 'yaaimsale',
-      title: 'الصلاة على النبي ﷺ (مخصص) 🌸',
-      subtitle: 'تسجيل مخصص - يا أيها الذين آمنوا صلوا عليه',
+      title: 'صلِّ على محمد ﷺ 🌸',
+      subtitle: 'تذكير بالصلاة على النبي محمد ﷺ',
       sheikhName: 'صوت مخصص',
       category: SoundCategory.friday,
-      rawName: 'yaaimsale',
-      assetPath: 'audio/yaAimSale.mp3',
-      durationText: '8 ثوانٍ',
+      rawName: 'sle_ai_mohmed',
+      assetPath: 'audio/sleAiMohmed.m4a',
+      durationText: '5 ثوانٍ',
       isCustom: true,
     ),
     SoundEntry(
-      id: 'alafasy_salawat',
+      id: 'dosari_salawat',
       title: '﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾ 🌸',
       subtitle: 'الصلاة والتسليم على الحبيب المصطفى ﷺ',
-      sheikhName: 'الشيخ مشاري العفاسي',
+      sheikhName: 'الشيخ ياسر الدوسري',
       category: SoundCategory.friday,
-      rawName: 'quran_salawat',
-      assetPath: 'audio/quran_salawat.mp3',
-      durationText: '5 ثوانٍ',
+      rawName: 'quran_salawat_dosari',
+      assetPath: 'audio/quran_salawat_dosari.mp3',
+      durationText: '17 ثانية',
+    ),
+    SoundEntry(
+      id: 'minshawi_salawat',
+      title: '﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾ 🌸',
+      subtitle: 'الصلاة والتسليم على الحبيب المصطفى ﷺ',
+      sheikhName: 'الشيخ محمد صديق المنشاوي',
+      category: SoundCategory.friday,
+      rawName: 'quran_salawat_minshawi',
+      assetPath: 'audio/quran_salawat_minshawi.mp3',
+      durationText: '18 ثانية',
     ),
 
     // 2. ورد النوم وسَكَن الليل
@@ -224,7 +234,7 @@ class SoundCatalog {
 
   /// ترشيح الصوت الافتراضي ليوم الجمعة
   static SoundEntry getFridayDefaultSound() {
-    return builtInSounds.firstWhere((s) => s.id == 'alafasy_salawat');
+    return builtInSounds.firstWhere((s) => s.id == 'dosari_salawat');
   }
 
   /// ترشيح الصوت الافتراضي لورد النوم

@@ -96,13 +96,13 @@ class SocialMediaGuardService : Service() {
             val primaryTextColor: Int
         )
 
-        // 1. أذكار يوم الجمعة المبارك والصلاة على النبي ﷺ (الصوت المعتمد: yaaimsale)
+        // 1. أذكار يوم الجمعة المبارك والصلاة على النبي ﷺ (الصوت المعتمد: sle_ai_mohmed)
         val FRIDAY_REMINDERS = listOf(
             ContextualReminder(
                 title = "﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾",
                 message = "أكثر من الصلاة على النبي ﷺ في يوم الجمعة واغتنم ساعة الإجابة.",
                 mode = MODE_FRIDAY,
-                defaultSound = "yaaimsale",
+                defaultSound = "sle_ai_mohmed",
                 iconEmoji = "",
                 headerTitle = "وِرْد • يوم الجمعة",
                 primaryActionText = "صلّيت على النبي ﷺ",
@@ -112,7 +112,7 @@ class SocialMediaGuardService : Service() {
                 title = "﴿ وَاذْكُر رَّبَّكَ إِذَا نَسِيتَ ﴾",
                 message = "لا تنسَ قراءة سورة الكهف والإكثار من الصلاة على نبينا محمد ﷺ.",
                 mode = MODE_FRIDAY,
-                defaultSound = "yaaimsale",
+                defaultSound = "sle_ai_mohmed",
                 iconEmoji = "",
                 headerTitle = "وِرْد • يوم الجمعة",
                 primaryActionText = "سورة الكهف",
@@ -150,7 +150,7 @@ class SocialMediaGuardService : Service() {
                 title = "﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾",
                 message = "خذ لحظة وصلِّ على حبيبك المصطفى ﷺ.",
                 mode = MODE_DHIKR,
-                defaultSound = "yaaimsale",
+                defaultSound = "sle_ai_mohmed",
                 iconEmoji = "",
                 headerTitle = "وِرْد • الصلاة على النبي ﷺ",
                 primaryActionText = "صلّيت على النبي ﷺ",
@@ -160,7 +160,7 @@ class SocialMediaGuardService : Service() {
                 title = "﴿ وَاذْكُر رَّبَّكَ إِذَا نَسِيتَ ﴾",
                 message = "رطّب لسانك الآن بدقيقة استغفار وتسبيح.",
                 mode = MODE_DHIKR,
-                defaultSound = "quran_wazkur",
+                defaultSound = "tone_serene",
                 iconEmoji = "",
                 headerTitle = "وِرْد • تذكرة",
                 primaryActionText = "ذكرت الله",
@@ -286,7 +286,7 @@ class SocialMediaGuardService : Service() {
 
             createChannels(context)
 
-            // 1. Play sound: contextual recitation (yaaimsale for Friday, quran_subata for night, etc.)
+            // 1. Play sound: contextual recitation (sle_ai_mohmed for Friday, quran_subata for night, etc.)
             try {
                 val rawName = preferredSound ?: com.wird.app.wird_app.protection.SoundCatalog.getSoundForContext(context, mode)
 
@@ -992,7 +992,7 @@ class SocialMediaGuardService : Service() {
                 title = fridayReminder.title,
                 message = fridayReminder.message,
                 mode = MODE_FRIDAY,
-                preferredSound = "yaaimsale",
+                preferredSound = "sle_ai_mohmed",
                 headerTitle = fridayReminder.headerTitle
             )
             showMindfulOverlay(this, fridayReminder)

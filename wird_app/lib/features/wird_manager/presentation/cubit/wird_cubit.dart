@@ -132,7 +132,11 @@ class WirdCubit extends Cubit<WirdState> {
 
     final result = await createWirdUseCase(body);
     result.fold(
-      (failure) => emit(WirdError(failure.message)),
+      (failure) {
+        if (state is! WirdLoaded) {
+          emit(WirdError(failure.message));
+        }
+      },
       (createdWird) {
         final currentState = state;
         final currentList = currentState is WirdLoaded ? currentState.wirds : <WirdEntity>[];
@@ -200,7 +204,14 @@ class WirdCubit extends Cubit<WirdState> {
 
     final result = await updateWirdUseCase(wirdId, body);
     result.fold(
-      (failure) => emit(WirdError(failure.message)),
+      (failure) {
+        // Keep existing loaded list visible and re-sync from server/cache
+        if (state is WirdLoaded) {
+          loadWirds();
+        } else {
+          emit(WirdError(failure.message));
+        }
+      },
       (updatedWird) {
         final currentState = state;
         if (currentState is WirdLoaded) {

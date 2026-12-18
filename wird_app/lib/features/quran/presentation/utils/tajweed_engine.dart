@@ -123,7 +123,16 @@ class TajweedEngine {
   static bool _isDiacritic(int code) {
     return (code >= 0x064B && code <= 0x065F) ||
         (code >= 0x0670 && code <= 0x06DC) ||
-        (code >= 0x06DF && code <= 0x06E8);
+        (code >= 0x06DF && code <= 0x06E8) ||
+        (code >= 0x06EA && code <= 0x06ED);
+  }
+
+  /// Strips KFGQPC-specific U+06ED (small low meem sequential-tanween marker)
+  /// which Amiri renders as a detached floating 'م' below the baseline, while
+  /// preserving real Iqlab (U+06E2 'ۢ') and Sajdah (U+06E9 '۩').
+  static String normalizeUthmaniForAmiri(String text) {
+    if (!text.contains('\u06ED')) return text;
+    return text.replaceAll('\u06ED', '');
   }
 
   static int _getClusterEnd(String word, int startIndex) {
@@ -160,11 +169,12 @@ class TajweedEngine {
     double height = 2.3,
     bool isTajweedEnabled = true,
   }) {
+    final normalized = normalizeUthmaniForAmiri(text);
     // If Tajweed is disabled: pure, seamless Uthmanic calligraphy!
     if (!isTajweedEnabled) {
       return [
         TextSpan(
-          text: text,
+          text: normalized,
           style: GoogleFonts.amiri(
             fontSize: fontSize,
             height: height,
@@ -176,7 +186,7 @@ class TajweedEngine {
     }
 
     final spans = <TextSpan>[];
-    final words = text.split(' ');
+    final words = normalized.split(' ');
 
     for (int w = 0; w < words.length; w++) {
       final word = words[w];
@@ -210,7 +220,7 @@ class TajweedEngine {
     double height = 2.3,
     bool isTajweedEnabled = true,
   }) {
-    final words = text.split(' ');
+    final words = normalizeUthmaniForAmiri(text).split(' ');
     final List<List<TextSpan>> result = [];
 
     for (int w = 0; w < words.length; w++) {

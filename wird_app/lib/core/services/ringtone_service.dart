@@ -36,69 +36,89 @@ class RingtoneService {
   String? _currentlyPlayingId;
 
   static const List<RingtoneItem> availableRingtones = [
-    // 1. آيات قرآنية وأذكار
+    // 1. نغمات الورد والمنبه
     RingtoneItem(
-      id: 'quran_salawat',
-      title: '﴿ إِنَّ اللَّهَ وَمَلَائِكَتَهُ يُصَلُّونَ عَلَى النَّبِيِّ ﴾ 🌸',
-      subtitle: 'الصلاة والتسليم على النبي ﷺ - مشاري العفاسي',
-      category: 'آيات وأذكار',
-      assetPath: 'audio/quran_salawat.mp3',
-      rawName: 'quran_salawat',
+      id: 'wird_tone_1',
+      title: 'نغمة الورد الهادئة 🌸',
+      subtitle: 'تنبيه روحاني هادئ للأوراد اليومية',
+      category: 'نغمات الورد والمنبه',
+      assetPath: 'audio/1.mp4',
+      rawName: 'wird_tone_1',
+      durationText: 'نغمة مميزة',
+    ),
+    RingtoneItem(
+      id: 'wird_tone_2',
+      title: 'رنّة المنبه الروحية ✨',
+      subtitle: 'نغمة متوازنة واضحة للتذكير بالورد',
+      category: 'نغمات الورد والمنبه',
+      assetPath: 'audio/2.mp4',
+      rawName: 'wird_tone_2',
+      durationText: 'نغمة مميزة',
+    ),
+    RingtoneItem(
+      id: 'wird_tone_3',
+      title: 'نغمة التذكير النقية 🕊️',
+      subtitle: 'صوت نقي ولطيف لتنبيهات الأذكار',
+      category: 'نغمات الورد والمنبه',
+      assetPath: 'audio/3.mp4',
+      rawName: 'wird_tone_3',
+      durationText: 'نغمة مميزة',
+    ),
+    RingtoneItem(
+      id: 'wird_tone_4',
+      title: 'رنّة السكينة المباركة 🌙',
+      subtitle: 'تنبيه لطيف ومريح للأعصاب',
+      category: 'نغمات الورد والمنبه',
+      assetPath: 'audio/4.mp4',
+      rawName: 'wird_tone_4',
+      durationText: 'نغمة مميزة',
+    ),
+
+    // 2. آيات الأوراد (بصوت الشيخ ياسر الدوسري)
+    RingtoneItem(
+      id: 'wird_dosari_sabbih',
+      title: '﴿ وَسَبِّحْ بِحَمْدِ رَبِّكَ قَبْلَ طُلُوعِ الشَّمْسِ وَقَبْلَ غُرُوبِهَا ﴾ 🌅',
+      subtitle: 'مثالية لورد أذكار الصباح والمساء - ياسر الدوسري',
+      category: 'آيات الأوراد (ياسر الدوسري)',
+      assetPath: 'audio/wird_dosari_sabbih.mp3',
+      rawName: 'wird_dosari_sabbih',
+      durationText: '19 ثانية',
+    ),
+    RingtoneItem(
+      id: 'wird_dosari_fazkuruni',
+      title: '﴿ فَاذْكُرُونِي أَذْكُرْكُمْ وَاشْكُرُوا لِي وَلَا تَكْفُرُونِ ﴾ 🌿',
+      subtitle: 'تذكير بالذكر والشكر - ياسر الدوسري',
+      category: 'آيات الأوراد (ياسر الدوسري)',
+      assetPath: 'audio/wird_dosari_fazkuruni.mp3',
+      rawName: 'wird_dosari_fazkuruni',
+      durationText: '11 ثانية',
+    ),
+    RingtoneItem(
+      id: 'wird_dosari_tabattal',
+      title: '﴿ وَاذْكُرِ اسْمَ رَبِّكَ وَتَبَتَّلْ إِلَيْهِ تَبْتِيلًا ﴾ ✨',
+      subtitle: 'تلاوة خاشعة لبدء الورد - ياسر الدوسري',
+      category: 'آيات الأوراد (ياسر الدوسري)',
+      assetPath: 'audio/wird_dosari_tabattal.mp3',
+      rawName: 'wird_dosari_tabattal',
       durationText: '5 ثوانٍ',
     ),
     RingtoneItem(
-      id: 'quran_tatmain',
-      title: '﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾ 🤍',
-      subtitle: 'طمأنينة القلب وسكينة النفس - مشاري العفاسي',
-      category: 'آيات وأذكار',
-      assetPath: 'audio/quran_tatmain.mp3',
-      rawName: 'quran_tatmain',
-      durationText: '5 ثوانٍ',
+      id: 'wird_dosari_rabbana',
+      title: '﴿ رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً ﴾ 🤲',
+      subtitle: 'دعاء جامع للخير - ياسر الدوسري',
+      category: 'آيات الأوراد (ياسر الدوسري)',
+      assetPath: 'audio/wird_dosari_rabbana.mp3',
+      rawName: 'wird_dosari_rabbana',
+      durationText: '25 ثانية',
     ),
     RingtoneItem(
-      id: 'quran_subata',
-      title: '﴿ وَجَعَلْنَا نَوْمَكُمْ سُبَاتًا ﴾ 🌙',
-      subtitle: 'ورد النوم وسكون الليل - مشاري العفاسي',
-      category: 'آيات وأذكار',
-      assetPath: 'audio/quran_subata.mp3',
-      rawName: 'quran_subata',
-      durationText: '3 ثوانٍ',
-    ),
-    RingtoneItem(
-      id: 'quran_bismillah',
-      title: 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ 🌿',
-      subtitle: 'تلاوة مباركة خاشعة - مشاري العفاسي',
-      category: 'آيات وأذكار',
-      assetPath: 'audio/quran_bismillah.mp3',
-      rawName: 'quran_bismillah',
-      durationText: '3 ثوانٍ',
-    ),
-    RingtoneItem(
-      id: 'quran_alhamdulillah',
-      title: 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ 🤍',
-      subtitle: 'فاتحة الكتاب المباركة - مشاري العفاسي',
-      category: 'آيات وأذكار',
-      assetPath: 'audio/quran_alhamdulillah.mp3',
-      rawName: 'quran_alhamdulillah',
-      durationText: '3 ثوانٍ',
-    ),
-    RingtoneItem(
-      id: 'quran_ikhlas',
-      title: 'قُلْ هُوَ اللَّهُ أَحَدٌ ✨',
-      subtitle: 'سورة الإخلاص - مشاري العفاسي',
-      category: 'آيات وأذكار',
-      assetPath: 'audio/quran_ikhlas.mp3',
-      rawName: 'quran_ikhlas',
-      durationText: '2.5 ثانية',
-    ),
-    RingtoneItem(
-      id: 'quran_inshirah',
-      title: 'أَلَمْ نَشْرَحْ لَكَ صَدْرَكَ 🕊️',
-      subtitle: 'سورة الشرح وبشارة التيسير - مشاري العفاسي',
-      category: 'آيات وأذكار',
-      assetPath: 'audio/quran_inshirah.mp3',
-      rawName: 'quran_inshirah',
-      durationText: '3 ثوانٍ',
+      id: 'wird_dosari_yunus',
+      title: '﴿ لَا إِلَٰهَ إِلَّا أَنتَ سُبْحَانَكَ إِنِّي كُنتُ مِنَ الظَّالِمِينَ ﴾ 🤍',
+      subtitle: 'دعاء الاستغفار وتفريج الكرب - ياسر الدوسري',
+      category: 'آيات الأوراد (ياسر الدوسري)',
+      assetPath: 'audio/wird_dosari_yunus.mp3',
+      rawName: 'wird_dosari_yunus',
+      durationText: '29 ثانية',
     ),
 
     // 2. رنات هادئة وسريعة
@@ -144,7 +164,7 @@ class RingtoneService {
 
   Future<String> getSelectedRingtoneId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_prefKeySelectedRingtone) ?? 'quran_bismillah';
+    return prefs.getString(_prefKeySelectedRingtone) ?? 'wird_tone_1';
   }
 
   Future<RingtoneItem> getSelectedRingtone() async {

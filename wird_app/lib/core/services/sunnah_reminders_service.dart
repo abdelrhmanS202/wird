@@ -64,6 +64,7 @@ class HomeSunnahBanner {
   final IconData icon;
   final Color accentColor;
   final bool isKhatmahAction;
+  final bool isAlert;
 
   const HomeSunnahBanner({
     required this.id,
@@ -72,6 +73,7 @@ class HomeSunnahBanner {
     required this.icon,
     required this.accentColor,
     this.isKhatmahAction = false,
+    this.isAlert = false,
   });
 }
 
@@ -203,17 +205,19 @@ class SunnahRemindersService {
         banners.add(const HomeSunnahBanner(
           id: 'mon_fast',
           title: 'غداً صيام الإثنين 🌙',
-          subtitle: 'تُعرض فيه الأعمال.. لا تنسَ نية الصيام والسحور قبل الفجر',
-          icon: Icons.nights_stay_rounded,
-          accentColor: Color(0xFF0E6B4B),
+          subtitle: 'تُعرض الأعمال على الله في الإثنين والخميس.. لا تنسَ النية والسحور',
+          icon: Icons.alarm_rounded,
+          accentColor: Color(0xFFC62828),
+          isAlert: true,
         ));
       } else if (tomorrow.weekday == DateTime.thursday) {
         banners.add(const HomeSunnahBanner(
           id: 'thu_fast',
           title: 'غداً صيام الخميس 🌙',
-          subtitle: 'سنة نبوية مباركة.. هيّئ نيتك واستعد للسحور',
-          icon: Icons.nights_stay_rounded,
-          accentColor: Color(0xFF0E6B4B),
+          subtitle: 'تُعرض الأعمال على الله في الإثنين والخميس.. هيّئ نيتك للسحور',
+          icon: Icons.alarm_rounded,
+          accentColor: Color(0xFFC62828),
+          isAlert: true,
         ));
       }
     }
@@ -224,15 +228,16 @@ class SunnahRemindersService {
         banners.add(HomeSunnahBanner(
           id: 'white_days_eve',
           title: 'غداً تبدأ الأيام البيض (${hijriTomorrow.monthArabicName}) ✨',
-          subtitle: 'أيام ١٣ و١٤ و١٥ هجرياً • كصيام الدهر، لا تنسَ النية والسحور',
-          icon: Icons.brightness_3_rounded,
-          accentColor: const Color(0xFFD97706),
+          subtitle: '«صيام ثلاثة أيام من كل شهر صيام الدهر» • لا تنسَ النية والسحور',
+          icon: Icons.alarm_rounded,
+          accentColor: const Color(0xFFC62828),
+          isAlert: true,
         ));
       } else if (hijriToday.isWhiteDay) {
         banners.add(HomeSunnahBanner(
           id: 'white_day_today',
           title: 'اليوم ${hijriToday.day} ${hijriToday.monthArabicName} (الأيام البيض) 🌕',
-          subtitle: 'تقبّل الله صيامك وقيامك وطاعاتك',
+          subtitle: 'تقبّل الله صيامك • صيام الأيام البيض كصيام الدهر كله',
           icon: Icons.brightness_7_rounded,
           accentColor: const Color(0xFFD97706),
         ));
@@ -246,16 +251,18 @@ class SunnahRemindersService {
           id: 'arafah_eve',
           title: 'غداً يوم عرفة 🕋',
           subtitle: 'صيامه يكفّر السنة الماضية والباقية.. لا تنسَ السحور والدعاء',
-          icon: Icons.mosque_rounded,
-          accentColor: Color(0xFFB71C1C),
+          icon: Icons.alarm_rounded,
+          accentColor: Color(0xFFC62828),
+          isAlert: true,
         ));
       } else if (hijriTomorrow.isAshura) {
         banners.add(HomeSunnahBanner(
           id: 'ashura_eve',
           title: 'غداً ${hijriTomorrow.day == 9 ? "تاسوعاء" : "عاشوراء"} (${hijriTomorrow.day} محرم) 🌙',
           subtitle: 'صيامه يكفّر ذنوب سنة ماضية.. لا تنسَ النية والسحور',
-          icon: Icons.nights_stay_rounded,
-          accentColor: const Color(0xFF0E6B4B),
+          icon: Icons.alarm_rounded,
+          accentColor: const Color(0xFFC62828),
+          isAlert: true,
         ));
       }
     }
@@ -302,6 +309,27 @@ class SunnahRemindersService {
         subtitle: 'بادر بإتمام أورادك اليومية ولو باليسير',
         icon: Icons.alarm_rounded,
         accentColor: const Color(0xFFC62828),
+        isAlert: true,
+      ));
+    }
+
+    // 7. Time-aware Nawafil reminders (Duha & Witr/Qiyam)
+    final hour = current.hour;
+    if (hour >= 6 && hour < 12) {
+      banners.add(const HomeSunnahBanner(
+        id: 'sunnah_duha',
+        title: 'سنة صلاة الضحى (صلاة الأوابين) ☀️',
+        subtitle: 'ركعتان تجزئان عن صدقة كل مفصل في بدنك (360 صدقة)',
+        icon: Icons.wb_sunny_rounded,
+        accentColor: Color(0xFFD97706),
+      ));
+    } else if (hour >= 20 || hour < 4) {
+      banners.add(const HomeSunnahBanner(
+        id: 'sunnah_witr',
+        title: 'سنة الوتر وقيام الليل 🌙',
+        subtitle: '«اجعلوا آخر صلاتكم بالليل وتراً» • شرف المؤمن قيامه بالليل',
+        icon: Icons.nights_stay_rounded,
+        accentColor: Color(0xFF0E6B4B),
       ));
     }
 

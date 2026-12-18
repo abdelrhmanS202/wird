@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.KeyEvent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -23,6 +24,22 @@ import java.io.File
 import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            if (PrayerAudioService.isPlaying || WirdAlarmReceiver.isPlaying) {
+                if (PrayerAudioService.isPlaying) {
+                    PrayerAudioService.stopPlayback(this)
+                }
+                if (WirdAlarmReceiver.isPlaying) {
+                    WirdAlarmReceiver.stopAlarm()
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
     private val CHANNEL = "com.wird.app/system_permissions"
     private val COMPASS_CHANNEL = "com.wird.app/compass"
     private var pendingAudioPickResult: MethodChannel.Result? = null

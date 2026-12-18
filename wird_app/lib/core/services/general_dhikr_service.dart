@@ -16,7 +16,7 @@ class GeneralDhikrConfig {
   final bool fridayEnabled;
   final bool fridayIncludeThursdayNight;
   final int fridayIntervalMinutes;
-  final String fridaySoundId; // yaaimsale, alafasy_salawat, silent
+  final String fridaySoundId; // yaaimsale, dosari_salawat, minshawi_salawat, silent
 
   const GeneralDhikrConfig({
     this.enabled = false,
@@ -122,7 +122,7 @@ class GeneralDhikrService {
       fridayEnabled: prefs.getBool(_kFridayEnabled) ?? true,
       fridayIncludeThursdayNight: prefs.getBool(_kFridayThursdayNight) ?? true,
       fridayIntervalMinutes: prefs.getInt(_kFridayInterval) ?? 60,
-      fridaySoundId: prefs.getString(_kFridaySoundId) ?? 'yaaimsale',
+      fridaySoundId: _normalizeFridaySoundId(prefs.getString(_kFridaySoundId)),
     );
   }
 
@@ -161,8 +161,14 @@ class GeneralDhikrService {
     }
     final fridaySoundId = data['general_dhikr_friday_sound_id']?.toString();
     if (fridaySoundId != null && fridaySoundId.isNotEmpty) {
-      await prefs.setString(_kFridaySoundId, fridaySoundId);
+      await prefs.setString(_kFridaySoundId, _normalizeFridaySoundId(fridaySoundId));
     }
+  }
+
+  static String _normalizeFridaySoundId(String? id) {
+    if (id == null || id.isEmpty) return 'yaaimsale';
+    if (id == 'alafasy_salawat') return 'dosari_salawat';
+    return id;
   }
 
   Future<void> save(

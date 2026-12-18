@@ -60,6 +60,15 @@ class WerdAccessibilityService : AccessibilityService() {
         "com.kwai.video"
     )
 
+    private val socialDomains = listOf(
+        "facebook.com", "fb.com", "m.facebook.com",
+        "instagram.com", "tiktok.com",
+        "youtube.com", "m.youtube.com", "youtu.be",
+        "twitter.com", "x.com",
+        "snapchat.com", "reddit.com", "threads.net",
+        "netflix.com", "twitch.tv"
+    )
+
     private val supportedBrowsers = setOf(
         "com.android.chrome",
         "org.chromium.chrome",
@@ -231,7 +240,7 @@ class WerdAccessibilityService : AccessibilityService() {
         // 2. Instant App Blocking (General Blocked Apps)
         if (blockedPackages.contains(pkgName)) {
             val now = System.currentTimeMillis()
-            if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 3000) {
+            if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 600) {
                 lastInterceptedPackage = pkgName
                 lastInterceptTime = now
 
@@ -260,7 +269,7 @@ class WerdAccessibilityService : AccessibilityService() {
 
             if (prayerCheck.first && blockDuringPrayer) {
                 val now = System.currentTimeMillis()
-                if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 3000) {
+                if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 600) {
                     lastInterceptedPackage = pkgName
                     lastInterceptTime = now
 
@@ -281,7 +290,7 @@ class WerdAccessibilityService : AccessibilityService() {
 
             if (wirdCheck.first && blockDuringWird) {
                 val now = System.currentTimeMillis()
-                if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 3000) {
+                if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 600) {
                     lastInterceptedPackage = pkgName
                     lastInterceptTime = now
 
@@ -444,6 +453,52 @@ class WerdAccessibilityService : AccessibilityService() {
                 triggerInterruption(reason)
                 return
             }
+
+            // Block social media websites inside browsers during Prayer or Wird windows
+            val lower = text.lowercase(Locale.ROOT)
+            val matchedSocialDomain = socialDomains.firstOrNull { lower.contains(it) }
+            if (matchedSocialDomain != null) {
+                val nativePrefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                val blockDuringPrayer = nativePrefs.getBoolean("block_social_during_prayer", true)
+                val prayerCheck = checkIsPrayerTimeNow(nativePrefs)
+                if (prayerCheck.first && blockDuringPrayer) {
+                    if ((now - lastInterceptTime) > 600) {
+                        lastInterceptTime = now
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                        val prayerName = prayerCheck.second ?: "الصلاة المفروضة"
+                        SpiritualInterruptionActivity.launch(
+                            this,
+                            "موعد: $prayerName 🕌 (تصفح السوشيال ميديا محظور وقت الصلاة)",
+                            SpiritualInterruptionActivity.MODE_PRAYER
+                        )
+                        recordBlockMetric("prayer_social_block_count")
+                    }
+                    return
+                }
+
+                val blockDuringWird = nativePrefs.getBoolean("block_social_during_wird", true)
+                val wirdCheck = checkIsWirdTimeNow(nativePrefs)
+                if (wirdCheck.first && blockDuringWird) {
+                    if ((now - lastInterceptTime) > 600) {
+                        lastInterceptTime = now
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                        val wirdTitle = wirdCheck.second ?: "الورد اليومي"
+                        val wirdType = wirdCheck.third ?: "quran"
+                        val targetMode = if (wirdType == "sleep" || wirdTitle.contains("نوم") || wirdTitle.contains("النوم")) {
+                            SpiritualInterruptionActivity.MODE_SLEEP
+                        } else {
+                            SpiritualInterruptionActivity.MODE_QURAN
+                        }
+                        SpiritualInterruptionActivity.launch(
+                            this,
+                            "موعد: $wirdTitle",
+                            targetMode
+                        )
+                        recordBlockMetric("wird_social_block_count")
+                    }
+                    return
+                }
+            }
         }
     }
 
@@ -605,6 +660,7 @@ class WerdAccessibilityService : AccessibilityService() {
         val jsonString = prefs.getString("wird_windows_json", null) ?: return Triple(false, null, null)
         val calendar = java.util.Calendar.getInstance()
         val nowMinuteOfDay = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
 
         try {
             val array = org.json.JSONArray(jsonString)
@@ -617,6 +673,14 @@ class WerdAccessibilityService : AccessibilityService() {
                 val blockSocialMedia = obj.optBoolean("blockSocialMedia", type == "sleep")
                 if (!blockSocialMedia) continue
 
+                if (type == "sleep") {
+                    val sleepGuardMode = obj.optString("sleepGuardMode", "auto_block")
+                    if (sleepGuardMode == "notify_then_block") {
+                        val confirmedDate = prefs.getString("sleep_block_confirmed_date", "") ?: ""
+                        if (confirmedDate != todayStr) continue
+                    }
+                }
+
                 val hour = obj.optInt("hour", -1)
                 val minute = obj.optInt("minute", -1)
                 val duration = obj.optInt("durationMinutes", 45)
@@ -626,15 +690,17 @@ class WerdAccessibilityService : AccessibilityService() {
                     val startMinute = hour * 60 + minute
                     val endMinute = startMinute + duration
 
-                    if (endMinute >= 1440) {
+                    val isMatch = if (endMinute >= 1440) {
                         val wrapEnd = endMinute % 1440
-                        if (nowMinuteOfDay >= (startMinute - 5) || nowMinuteOfDay <= wrapEnd) {
-                            return Triple(true, title, type)
-                        }
+                        nowMinuteOfDay >= (startMinute - 5) || nowMinuteOfDay <= wrapEnd
+                    } else if (startMinute - 5 < 0) {
+                        nowMinuteOfDay >= (1440 + startMinute - 5) || nowMinuteOfDay <= endMinute
                     } else {
-                        if (nowMinuteOfDay in (startMinute - 5)..endMinute) {
-                            return Triple(true, title, type)
-                        }
+                        nowMinuteOfDay in (startMinute - 5)..endMinute
+                    }
+
+                    if (isMatch) {
+                        return Triple(true, title, type)
                     }
                 }
             }

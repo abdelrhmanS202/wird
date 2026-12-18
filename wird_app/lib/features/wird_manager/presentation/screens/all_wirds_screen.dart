@@ -259,6 +259,32 @@ class _AllWirdsScreenState extends State<AllWirdsScreen> {
             );
           }
 
+          if (state is WirdError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.error_outline_rounded, size: 48, color: Colors.orange),
+                    const SizedBox(height: 12),
+                    Text(
+                      state.message,
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.rubik(fontSize: 14),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: () => context.read<WirdCubit>().loadWirds(),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: Text('إعادة التحميل', style: GoogleFonts.rubik()),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
           if (state is! WirdLoaded) {
             return const SizedBox.shrink();
           }

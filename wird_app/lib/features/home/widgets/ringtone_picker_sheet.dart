@@ -21,7 +21,7 @@ class RingtonePickerSheet extends StatefulWidget {
 }
 
 class _RingtonePickerSheetState extends State<RingtonePickerSheet> {
-  String _selectedId = 'quran_bismillah';
+  String _selectedId = 'wird_tone_1';
   String? _playingId;
   bool _isLoading = true;
 
@@ -140,7 +140,7 @@ class _RingtonePickerSheetState extends State<RingtonePickerSheet> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            'اختر رنة خفيفة (آيات، أدعية، أو نغمات قصيرة ثانية وثانيتين)',
+                            'اختر رنة خفيفة للورد والمنبه (نغمات هادئة وقصيرة)',
                             style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
                           ),
                         ],
@@ -154,9 +154,15 @@ class _RingtonePickerSheetState extends State<RingtonePickerSheet> {
                 Expanded(
                   child: ListView(
                     children: [
-                      _buildSectionTitle('آيات وأذكار قرآنية', isDark),
+                      _buildSectionTitle('نغمات الورد والمنبه', isDark),
                       ...RingtoneService.availableRingtones
-                          .where((r) => r.category == 'آيات وأذكار')
+                          .where((r) => r.category == 'نغمات الورد والمنبه')
+                          .map((r) => _buildRingtoneTile(r, cardBg, isDark)),
+
+                      const SizedBox(height: 14),
+                      _buildSectionTitle('آيات الأوراد (ياسر الدوسري)', isDark),
+                      ...RingtoneService.availableRingtones
+                          .where((r) => r.category == 'آيات الأوراد (ياسر الدوسري)')
                           .map((r) => _buildRingtoneTile(r, cardBg, isDark)),
 
                       const SizedBox(height: 14),

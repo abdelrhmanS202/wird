@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../cubit/prayer_times_cubit.dart';
 import '../cubit/prayer_times_state.dart';
+import '../screens/prayer_alerts_status_screen.dart';
 import 'prayer_settings_sheet.dart';
 
 class PrayerTimesCard extends StatelessWidget {
@@ -268,52 +270,69 @@ class PrayerTimesCard extends StatelessWidget {
                   children: displayItems.map((item) {
                     final isHighlighted = item.isNext;
                     return Expanded(
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: isHighlighted
-                              ? AppColors.accent.withValues(alpha: 0.28)
-                              : (item.isCurrent
-                                  ? Colors.white.withValues(alpha: 0.08)
-                                  : Colors.transparent),
-                          borderRadius: BorderRadius.circular(10),
-                          border: isHighlighted
-                              ? Border.all(color: AppColors.accent.withValues(alpha: 0.6), width: 1.2)
-                              : null,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              item.icon,
-                              size: 15,
-                              color: isHighlighted ? AppColors.accent : Colors.white70,
-                            ),
-                            const SizedBox(height: 2),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                item.arabicName,
-                                style: GoogleFonts.rubik(
-                                  fontSize: 10.5,
-                                  fontWeight: isHighlighted ? FontWeight.bold : FontWeight.w500,
-                                  color: isHighlighted ? AppColors.accent : Colors.white,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onLongPress: () {
+                              HapticFeedback.mediumImpact();
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const PrayerAlertsStatusScreen(),
                                 ),
+                              );
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: isHighlighted
+                                    ? AppColors.accent.withValues(alpha: 0.28)
+                                    : (item.isCurrent
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : Colors.transparent),
+                                borderRadius: BorderRadius.circular(10),
+                                border: isHighlighted
+                                    ? Border.all(color: AppColors.accent.withValues(alpha: 0.6), width: 1.2)
+                                    : null,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    item.icon,
+                                    size: 15,
+                                    color: isHighlighted ? AppColors.accent : Colors.white70,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      item.arabicName,
+                                      style: GoogleFonts.rubik(
+                                        fontSize: 10.5,
+                                        fontWeight: isHighlighted ? FontWeight.bold : FontWeight.w500,
+                                        color: isHighlighted ? AppColors.accent : Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 1),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      item.formattedTime,
+                                      style: GoogleFonts.rubik(
+                                        fontSize: 9,
+                                        color: isHighlighted ? Colors.white : Colors.white60,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 1),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                item.formattedTime,
-                                style: GoogleFonts.rubik(
-                                  fontSize: 9,
-                                  color: isHighlighted ? Colors.white : Colors.white60,
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     );

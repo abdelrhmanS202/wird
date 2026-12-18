@@ -64,32 +64,38 @@ class WirdRepositoryImpl implements WirdRepository {
     final mapWithId = Map<String, dynamic>.from(data);
     mapWithId['id'] = generatedId;
     final localWird = WirdModel.fromJson(mapWithId);
-
-    // Save locally first for instant response
     final currentCached = await localDataSource.getCachedWirds();
-    final updatedList = [
-      localWird,
-      ...currentCached.where((w) => w.id != generatedId && (w.type != localWird.type || !['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(w.type.toLowerCase())))
-    ];
-    await localDataSource.cacheWirds(updatedList);
 
-    // Background sync to backend; if offline, enqueue for batch sync
-    remoteDataSource.createWird(mapWithId).then((remoteWird) async {
-      final latest = await localDataSource.getCachedWirds();
-      final replaced = latest.map((w) {
-        if (w.id == generatedId || (w.type == remoteWird.type && ['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(w.type.toLowerCase()))) {
-          return remoteWird;
-        }
-        return w;
-      }).toList();
-      await localDataSource.cacheWirds(replaced);
-    }).catchError((_) {
+    // Try remote first so we get the real database ID (prevents 404 on immediate edit/delete)
+    try {
+      final remoteWird = await remoteDataSource.createWird(mapWithId);
+      final updatedList = _deduplicateModels([
+        remoteWird,
+        ...currentCached.where((w) =>
+            w.id != generatedId &&
+            w.id != remoteWird.id &&
+            (w.type != remoteWird.type ||
+                !['quran', 'adhkar', 'hadith', 'sleep', 'reading']
+                    .contains(remoteWird.type.toLowerCase()))),
+      ]);
+      await localDataSource.cacheWirds(updatedList);
+      return Right(remoteWird);
+    } catch (_) {
+      // Offline fallback: cache locally and enqueue for sync
+      final updatedList = _deduplicateModels([
+        localWird,
+        ...currentCached.where((w) =>
+            w.id != generatedId &&
+            (w.type != localWird.type ||
+                !['quran', 'adhkar', 'hadith', 'sleep', 'reading']
+                    .contains(localWird.type.toLowerCase()))),
+      ]);
+      await localDataSource.cacheWirds(updatedList);
       final queuePayload = Map<String, dynamic>.from(mapWithId);
       queuePayload['client_id'] = generatedId;
       offlineSyncService?.enqueueCreatedWird(queuePayload);
-    });
-
-    return Right(localWird);
+      return Right(localWird);
+    }
   }
 
   @override
@@ -134,16 +140,16 @@ class WirdRepositoryImpl implements WirdRepository {
     }).toList();
 
     if (updated != null) {
-      await localDataSource.cacheWirds(updatedList);
-
-      // 2. Fire-and-forget sync to backend
-      remoteDataSource.updateWird(wirdId, data).then((remoteWird) async {
-        final latest = await localDataSource.getCachedWirds();
-        final replaced = latest.map((w) => w.id == wirdId ? remoteWird : w).toList();
+      // 2. Sync to backend and prefer the fresh server record
+      try {
+        final remoteWird = await remoteDataSource.updateWird(wirdId, data);
+        final replaced = updatedList.map((w) => w.id == wirdId ? remoteWird : w).toList();
         await localDataSource.cacheWirds(replaced);
-      }).catchError((_) {});
-
-      return Right(updated!);
+        return Right(remoteWird);
+      } catch (_) {
+        await localDataSource.cacheWirds(updatedList);
+        return Right(updated!);
+      }
     }
 
     return const Left(CacheFailure('فشل في العثور على الورد لتعديله'));
@@ -276,7 +282,9 @@ class WirdRepositoryImpl implements WirdRepository {
     final updated = current.where((w) => w.id != wirdId).toList();
     await localDataSource.cacheWirds(updated);
 
-    remoteDataSource.deleteWird(wirdId).catchError((_) {});
+    try {
+      await remoteDataSource.deleteWird(wirdId);
+    } catch (_) {}
     return const Right(null);
   }
 

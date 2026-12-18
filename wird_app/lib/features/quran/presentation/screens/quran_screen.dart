@@ -30,7 +30,7 @@ import '../widgets/quran_session_banners.dart';
 import '../widgets/tarteel_mushaf_page_view.dart';
 
 class QuranScreen extends StatefulWidget {
-  final int initialPage;
+  final int? initialPage;
   final int? wirdId;
   final int? targetUnits;
   final bool? controlsVisible;
@@ -38,7 +38,7 @@ class QuranScreen extends StatefulWidget {
 
   const QuranScreen({
     super.key,
-    this.initialPage = 1,
+    this.initialPage,
     this.wirdId,
     this.targetUnits,
     this.controlsVisible,
@@ -82,6 +82,8 @@ class _QuranScreenState extends State<QuranScreen> {
   Timer? _dwellTimer;
   bool _showTamahalWarning = false;
   Timer? _tamahalTimer;
+  Timer? _lastPageSyncTimer;
+  bool _hasUserNavigated = false;
 
   // Ayah Auto-Scroll Engine (الآية قصادي على طول)
   final Map<int, GlobalKey> _ayahKeys = {};
@@ -129,7 +131,13 @@ class _QuranScreenState extends State<QuranScreen> {
   void initState() {
     super.initState();
     _showControls = widget.controlsVisible ?? false;
-    _currentPage = widget.initialPage.clamp(1, 604);
+    int? initialResolved = widget.initialPage;
+    if (initialResolved == null) {
+      try {
+        initialResolved = context.read<PrayerTimesCubit>().service.mushafBookmarkPage;
+      } catch (_) {}
+    }
+    _currentPage = (initialResolved ?? 1).clamp(1, 604);
     _verticalAnchorPage = _currentPage;
     _highestPageReached = _currentPage;
     _pageController = PageController(initialPage: _currentPage - 1);
@@ -203,10 +211,62 @@ class _QuranScreenState extends State<QuranScreen> {
       if (mounted) {
         setState(() => _bookmarkedPage = service.mushafBookmarkPage);
       }
+
+      if (widget.initialPage == null && !_hasUserNavigated) {
+        final prefs = await SharedPreferences.getInstance();
+        final localLast = prefs.getInt('last_read_quran_page') ?? service.mushafBookmarkPage;
+        if (localLast != null && localLast >= 1 && localLast <= 604 && localLast != _currentPage && mounted && !_hasUserNavigated) {
+          _jumpToRestoredPage(localLast);
+        }
+      }
+
       final updated = await service.fetchSettingsFromBackend();
       if (updated && mounted) {
         setState(() => _bookmarkedPage = service.mushafBookmarkPage);
+        if (widget.initialPage == null && !_hasUserNavigated) {
+          final remotePage = service.mushafBookmarkPage;
+          if (remotePage != null && remotePage >= 1 && remotePage <= 604 && remotePage != _currentPage) {
+            _jumpToRestoredPage(remotePage);
+          }
+        }
       }
+    } catch (_) {}
+  }
+
+  void _jumpToRestoredPage(int page) {
+    final clamped = page.clamp(1, 604);
+    setState(() {
+      _currentPage = clamped;
+      if (_scrollDirection == Axis.vertical) {
+        _verticalAnchorPage = clamped;
+      }
+      if (clamped > _highestPageReached) {
+        _highestPageReached = clamped;
+      }
+    });
+    if (_scrollDirection == Axis.vertical) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _verticalScrollController.hasClients) {
+          _verticalScrollController.jumpTo(0);
+        }
+      });
+    } else if (_pageController.hasClients) {
+      _pageController.jumpToPage(clamped - 1);
+    }
+  }
+
+  void _persistLastReadPage(int pageNumber) {
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setInt('last_read_quran_page', pageNumber);
+    });
+    WirdWidgetService.updateWidgetData(lastReadPage: pageNumber);
+    try {
+      final service = context.read<PrayerTimesCubit>().service;
+      service.saveMushafBookmarkPage(pageNumber);
+      _lastPageSyncTimer?.cancel();
+      _lastPageSyncTimer = Timer(const Duration(milliseconds: 1500), () {
+        unawaited(service.syncSettingsToBackend());
+      });
     } catch (_) {}
   }
 
@@ -349,7 +409,7 @@ class _QuranScreenState extends State<QuranScreen> {
 
     if (widget.targetUnits != null) {
       _sessionTargetUnits = widget.targetUnits!;
-      _sessionStartPage = widget.initialPage;
+      _sessionStartPage = widget.initialPage ?? _currentPage;
       _sessionEndTargetPage = (_sessionStartPage + _sessionTargetUnits - 1).clamp(1, 604);
     } else if (_activeWird != null) {
       _sessionTargetUnits = _activeWird!.targetUnits;
@@ -364,8 +424,8 @@ class _QuranScreenState extends State<QuranScreen> {
       }
     } else {
       _sessionTargetUnits = 0;
-      _sessionStartPage = widget.initialPage;
-      _sessionEndTargetPage = widget.initialPage;
+      _sessionStartPage = widget.initialPage ?? _currentPage;
+      _sessionEndTargetPage = widget.initialPage ?? _currentPage;
     }
 
     _highestPageReached = _currentPage;
@@ -472,6 +532,12 @@ class _QuranScreenState extends State<QuranScreen> {
   void dispose() {
     _dwellTimer?.cancel();
     _tamahalTimer?.cancel();
+    if (_lastPageSyncTimer?.isActive ?? false) {
+      _lastPageSyncTimer?.cancel();
+      try {
+        unawaited(context.read<PrayerTimesCubit>().service.syncSettingsToBackend());
+      } catch (_) {}
+    }
     _saveExtraReading(showCelebration: false);
     _recitationController.dispose();
     QuranAudioController.instance.removeListener(_onAudioChanged);
@@ -512,6 +578,7 @@ class _QuranScreenState extends State<QuranScreen> {
 
   void _goToPage(int page) {
     final clamped = page.clamp(1, 604);
+    _hasUserNavigated = true;
     setState(() {
       _currentPage = clamped;
       if (_scrollDirection == Axis.vertical) {
@@ -531,10 +598,12 @@ class _QuranScreenState extends State<QuranScreen> {
       _pageController.jumpToPage(clamped - 1);
     }
     _checkAutoProgress();
+    _persistLastReadPage(clamped);
   }
 
   void _onPageActive(int pageNumber) {
     if (_currentPage == pageNumber) return;
+    _hasUserNavigated = true;
     setState(() {
       _currentPage = pageNumber;
       _lastScrolledAyahNumber = null;
@@ -544,10 +613,7 @@ class _QuranScreenState extends State<QuranScreen> {
     });
     _recitationController.onPageTurned(pageNumber);
     _checkAutoProgress();
-    SharedPreferences.getInstance().then((prefs) {
-      prefs.setInt('last_read_quran_page', pageNumber);
-    });
-    WirdWidgetService.updateWidgetData(lastReadPage: pageNumber);
+    _persistLastReadPage(pageNumber);
   }
 
   void _updateCurrentPageFromVerticalScroll() {

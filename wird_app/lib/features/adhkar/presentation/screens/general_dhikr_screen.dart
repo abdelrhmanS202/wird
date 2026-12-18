@@ -38,9 +38,21 @@ class _GeneralDhikrScreenState extends State<GeneralDhikrScreen> {
   ];
 
   static const List<Map<String, String>> _fridaySounds = [
-    {'id': 'yaaimsale', 'label': 'صلي على النبي ﷺ'},
-    {'id': 'alafasy_salawat', 'label': 'آية الصلاة على النبي (العفاسي)'},
+    {'id': 'yaaimsale', 'label': 'صلِّ على محمد ﷺ'},
+    {'id': 'dosari_salawat', 'label': 'آية الصلاة على النبي (ياسر الدوسري)'},
+    {'id': 'minshawi_salawat', 'label': 'آية الصلاة على النبي (المنشاوي)'},
     {'id': 'silent', 'label': 'صامت باهتزاز'},
+  ];
+
+  static const List<Map<String, String>> _generalQuranSounds = [
+    {'id': 'quran_salawat_dosari', 'label': 'آية الصلاة على النبي (ياسر الدوسري)'},
+    {'id': 'quran_salawat_minshawi', 'label': 'آية الصلاة على النبي (المنشاوي)'},
+    {'id': 'quran_tatmain', 'label': '﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾'},
+    {'id': 'quran_subata', 'label': '﴿ وَجَعَلْنَا نَوْمَكُمْ سُبَاتًا ﴾'},
+    {'id': 'quran_bismillah', 'label': 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ'},
+    {'id': 'quran_alhamdulillah', 'label': 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ'},
+    {'id': 'quran_ikhlas', 'label': 'قُلْ هُوَ اللَّهُ أَحَدٌ'},
+    {'id': 'quran_inshirah', 'label': 'أَلَمْ نَشْرَحْ لَكَ صَدْرَكَ'},
   ];
 
   static const List<Map<String, String>> _phrases = [
@@ -395,6 +407,30 @@ class _GeneralDhikrScreenState extends State<GeneralDhikrScreen> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'آيات وأذكار قرآنية',
+                        style: GoogleFonts.rubik(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _generalQuranSounds.map((s) {
+                          final id = s['id']!;
+                          return _buildPill(
+                            label: s['label']!,
+                            selected: _config.soundId == id,
+                            onTap: () => _updateAndSchedule(
+                              _config.copyWith(soundId: id, clearCustomSound: true),
+                            ),
+                          );
+                        }).toList(),
                       ),
                       const SizedBox(height: 14),
                       CustomAudioLibraryCard(

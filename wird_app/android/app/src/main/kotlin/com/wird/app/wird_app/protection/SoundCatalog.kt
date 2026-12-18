@@ -15,8 +15,9 @@ object SoundCatalog {
 
     val ENTRIES = listOf(
         // Friday & Salawat
-        SoundCatalogEntry("yaaimsale", "الصلاة على النبي ﷺ (مخصص)", "الصوت المعتمد", "friday", "yaaimsale"),
-        SoundCatalogEntry("alafasy_salawat", "الصلاة على النبي ﷺ", "الشيخ مشاري العفاسي", "friday", "quran_salawat"),
+        SoundCatalogEntry("yaaimsale", "صلِّ على محمد ﷺ", "الصوت المعتمد", "friday", "sle_ai_mohmed"),
+        SoundCatalogEntry("dosari_salawat", "الصلاة على النبي ﷺ", "الشيخ ياسر الدوسري", "friday", "quran_salawat_dosari"),
+        SoundCatalogEntry("minshawi_salawat", "الصلاة على النبي ﷺ", "الشيخ محمد صديق المنشاوي", "friday", "quran_salawat_minshawi"),
 
         // Sleep
         SoundCatalogEntry("alafasy_subata", "وجعلنا نومكم سباتاً", "الشيخ مشاري العفاسي", "sleep", "quran_subata"),
@@ -51,24 +52,18 @@ object SoundCatalog {
             return customModeSound
         }
 
-        // 2. Global user-selected sound
-        val globalSelected = prefs.getString("selected_raw_sound", null)
-        if (!globalSelected.isNullOrEmpty() && globalSelected != "tone_gentle" && globalSelected != "system") {
-            return globalSelected
-        }
-
-        // 3. Check Friday condition - always default to yaaimsale on Friday
+        // 2. Check Friday condition - always default to sle_ai_mohmed on Friday
         val calendar = Calendar.getInstance()
         val isFriday = (calendar.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY)
         if (isFriday && (mode == "dhikr" || mode == "friday")) {
-            return "yaaimsale"
+            return "sle_ai_mohmed"
         }
 
         // 4. Default contextual mapping
         return when (mode) {
             "sleep" -> "quran_subata"
             "quran" -> "quran_tatmain"
-            "friday" -> "yaaimsale"
+            "friday" -> "sle_ai_mohmed"
             "prayer" -> "tone_gentle"
             "temptation" -> "quran_tatmain"
             else -> "tone_serene"

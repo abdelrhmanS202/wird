@@ -39,8 +39,19 @@ class NotificationService {
   static const String prePrayerChannelId = 'wird_pre_prayer_channel';
   static const String wirdChannelId = 'wird_routine_channel';
   static const String generalDhikrChannelId = 'wird_general_dhikr_channel';
-  static const String fridaySalawatYaaimsaleChannelId = 'wird_friday_salawat_yaaimsale_v1';
-  static const String fridaySalawatAlafasyChannelId = 'wird_friday_salawat_alafasy_v1';
+  static const Map<String, String> generalDhikrQuranSounds = {
+    'quran_salawat_dosari': 'تذكير عام (آية الصلاة على النبي - الدوسري)',
+    'quran_salawat_minshawi': 'تذكير عام (آية الصلاة على النبي - المنشاوي)',
+    'quran_tatmain': 'تذكير عام (ألا بذكر الله تطمئن القلوب)',
+    'quran_subata': 'تذكير عام (وجعلنا نومكم سباتا)',
+    'quran_bismillah': 'تذكير عام (بسم الله الرحمن الرحيم)',
+    'quran_alhamdulillah': 'تذكير عام (الحمد لله رب العالمين)',
+    'quran_ikhlas': 'تذكير عام (قل هو الله أحد)',
+    'quran_inshirah': 'تذكير عام (ألم نشرح لك صدرك)',
+  };
+  static const String fridaySalawatYaaimsaleChannelId = 'wird_friday_salawat_mohamed_v2';
+  static const String fridaySalawatDosariChannelId = 'wird_friday_salawat_dosari_v1';
+  static const String fridaySalawatMinshawiChannelId = 'wird_friday_salawat_minshawi_v1';
   static const String sunnahRemindersChannelId = 'wird_sunnah_reminders_channel_v1';
   static const String hadithTreasuresChannelId = 'wird_hadith_treasures_channel_v1';
   static const String protectionAlertChannelId = 'wird_protection_alert_channel';
@@ -109,9 +120,11 @@ class NotificationService {
       await androidPlugin?.requestNotificationsPermission();
       await androidPlugin?.requestExactAlarmsPermission();
 
-      // Delete legacy channel if existed
+      // Delete legacy channels if existed
       try {
         await androidPlugin?.deleteNotificationChannel(channelId: 'wird_azan_channel');
+        await androidPlugin?.deleteNotificationChannel(channelId: 'wird_friday_salawat_yaaimsale_v1');
+        await androidPlugin?.deleteNotificationChannel(channelId: 'wird_friday_salawat_alafasy_v1');
       } catch (_) {}
 
       // Create high-importance Android Channels
@@ -164,21 +177,31 @@ class NotificationService {
 
       const fridaySalawatYaaimsaleChannel = AndroidNotificationChannel(
         fridaySalawatYaaimsaleChannelId,
-        'تذكير يوم الجمعة (صلي على النبي)',
+        'تذكير يوم الجمعة (صلِّ على محمد)',
         description: 'تذكير دوري بالصلاة على النبي ﷺ ليلة ويوم الجمعة',
         importance: Importance.high,
         playSound: true,
-        sound: RawResourceAndroidNotificationSound('yaaimsale'),
+        sound: RawResourceAndroidNotificationSound('sle_ai_mohmed'),
         enableVibration: true,
       );
 
-      const fridaySalawatAlafasyChannel = AndroidNotificationChannel(
-        fridaySalawatAlafasyChannelId,
-        'تذكير يوم الجمعة (العفاسي)',
-        description: 'تذكير دوري بآية الصلاة على النبي ﷺ ليلة ويوم الجمعة',
+      const fridaySalawatDosariChannel = AndroidNotificationChannel(
+        fridaySalawatDosariChannelId,
+        'تذكير يوم الجمعة (ياسر الدوسري)',
+        description: 'تذكير دوري بآية الصلاة على النبي ﷺ بصوت الشيخ ياسر الدوسري',
         importance: Importance.high,
         playSound: true,
-        sound: RawResourceAndroidNotificationSound('quran_salawat'),
+        sound: RawResourceAndroidNotificationSound('quran_salawat_dosari'),
+        enableVibration: true,
+      );
+
+      const fridaySalawatMinshawiChannel = AndroidNotificationChannel(
+        fridaySalawatMinshawiChannelId,
+        'تذكير يوم الجمعة (المنشاوي)',
+        description: 'تذكير دوري بآية الصلاة على النبي ﷺ بصوت الشيخ محمد صديق المنشاوي',
+        importance: Importance.high,
+        playSound: true,
+        sound: RawResourceAndroidNotificationSound('quran_salawat_minshawi'),
         enableVibration: true,
       );
 
@@ -213,8 +236,22 @@ class NotificationService {
       await androidPlugin?.createNotificationChannel(prePrayerChannel);
       await androidPlugin?.createNotificationChannel(wirdChannel);
       await androidPlugin?.createNotificationChannel(generalDhikrChannel);
+      for (final entry in generalDhikrQuranSounds.entries) {
+        await androidPlugin?.createNotificationChannel(
+          AndroidNotificationChannel(
+            'wird_general_dhikr_${entry.key}_v1',
+            entry.value,
+            description: 'تذكيرات دورية بذكر الله مع تلاوة قرآنية',
+            importance: Importance.defaultImportance,
+            playSound: true,
+            sound: RawResourceAndroidNotificationSound(entry.key),
+            enableVibration: true,
+          ),
+        );
+      }
       await androidPlugin?.createNotificationChannel(fridaySalawatYaaimsaleChannel);
-      await androidPlugin?.createNotificationChannel(fridaySalawatAlafasyChannel);
+      await androidPlugin?.createNotificationChannel(fridaySalawatDosariChannel);
+      await androidPlugin?.createNotificationChannel(fridaySalawatMinshawiChannel);
       await androidPlugin?.createNotificationChannel(sunnahRemindersChannel);
       await androidPlugin?.createNotificationChannel(hadithTreasuresChannel);
       await androidPlugin?.createNotificationChannel(protectionAlertChannel);
@@ -610,7 +647,13 @@ class NotificationService {
           final blockSocialMedia = isSleepWird || wird.blockSocialMedia;
           final blockBeforeMinutes = wird.blockBeforeMinutes;
           final alertRingMode = wird.alertRingMode;
-          final alertSoundRaw = wird.alertSoundRaw ?? (cfg?['alertSoundRaw'] as String?) ?? 'tone_gentle';
+          final isMorningEveningAdhkar =
+              wird.title.contains('أذكار الصباح') ||
+              wird.title.contains('أذكار المساء');
+          final alertSoundRaw =
+              wird.alertSoundRaw ??
+              (cfg?['alertSoundRaw'] as String?) ??
+              (isMorningEveningAdhkar ? 'wird_dosari_sabbih' : 'tone_gentle');
           final ringOnSilent = wird.ringOnSilent;
           final boostVolume = wird.boostVolume;
           final customSoundPath = cfg?['customSoundPath'] as String?;
@@ -1077,7 +1120,7 @@ class NotificationService {
           title: title,
           body: body,
           scheduledDate: tz.TZDateTime.from(when, tz.local),
-          notificationDetails: const NotificationDetails(
+          notificationDetails: NotificationDetails(
             android: AndroidNotificationDetails(
               sunnahRemindersChannelId,
               'تنبيهات السنن والصيام والختمة',
@@ -1086,10 +1129,14 @@ class NotificationService {
               priority: Priority.high,
               playSound: true,
               enableVibration: true,
-              color: Color(0xFF083B29),
+              color: const Color(0xFF083B29),
               icon: '@mipmap/ic_launcher',
+              styleInformation: BigTextStyleInformation(
+                body,
+                contentTitle: title,
+              ),
             ),
-            iOS: DarwinNotificationDetails(
+            iOS: const DarwinNotificationDetails(
               presentAlert: true,
               presentSound: true,
             ),
@@ -1128,7 +1175,7 @@ class NotificationService {
         await scheduleOne(
           when: eveningWhen,
           title: '🌙 غداً صيام $dayName',
-          body: 'تُعرض الأعمال في الإثنين والخميس.. لا تنسَ النية والسحور',
+          body: 'فضل الصيام: تُعرض الأعمال على الله في الإثنين والخميس فأحبّ أن يُعرض عملي وأنا صائم • لا تنسَ النية والسحور',
         );
         await scheduleSuhoorForDay(tomorrow, 'صيام $dayName');
       }
@@ -1139,7 +1186,7 @@ class NotificationService {
           await scheduleOne(
             when: eveningWhen,
             title: '✨ غداً تبدأ الأيام البيض (${hijriTomorrow.monthArabicName})',
-            body: 'أيام ١٣ و١٤ و١٥ هجرياً • صيامها كصيام الدهر، هيّئ نيتك والسحور',
+            body: 'فضل الصيام: «صيام ثلاثة أيام من كل شهر صيام الدهر كله» • أيام ١٣ و١٤ و١٥ هجرياً، هيّئ نيتك والسحور',
           );
         }
         if (hijriTomorrow.isWhiteDay) {
@@ -1148,6 +1195,20 @@ class NotificationService {
             'الأيام البيض ${hijriTomorrow.day} ${hijriTomorrow.monthArabicName}',
           );
         }
+      }
+
+      // 3. Daily Nawafil (Duha & Witr) for the next 7 days
+      if (offset < 7) {
+        await scheduleOne(
+          when: DateTime(day.year, day.month, day.day, 9, 0),
+          title: '☀️ سنة صلاة الضحى (صلاة الأوابين)',
+          body: 'فضلها: ركعتا الضحى تجزئان عن صدقة ٣٦٠ مفصلاً في بدنك',
+        );
+        await scheduleOne(
+          when: DateTime(day.year, day.month, day.day, 22, 0),
+          title: '🌙 سنة الوتر وقيام الليل',
+          body: 'فضلها: «اجعلوا آخر صلاتكم بالليل وتراً» • اختم يومك بركعة أو ثلاث تناجِ بها ربك',
+        );
       }
 
       // 3. Arafah & Ashura
@@ -1244,6 +1305,13 @@ class NotificationService {
     if (config.enabled) {
       final interval = Duration(minutes: config.intervalMinutes.clamp(5, 720));
       final playSound = config.soundId != 'silent';
+      final isQuranSound = generalDhikrQuranSounds.containsKey(config.soundId);
+      final dhikrChannelId = isQuranSound
+          ? 'wird_general_dhikr_${config.soundId}_v1'
+          : generalDhikrChannelId;
+      final dhikrChannelName = isQuranSound
+          ? generalDhikrQuranSounds[config.soundId]!
+          : 'التذكير العام بالله والأذكار';
       DateTime candidate = now.add(interval);
       int scheduledCount = 0;
 
@@ -1263,12 +1331,15 @@ class NotificationService {
               scheduledDate: tzDate,
               notificationDetails: NotificationDetails(
                 android: AndroidNotificationDetails(
-                  generalDhikrChannelId,
-                  'التذكير العام بالله والأذكار',
+                  dhikrChannelId,
+                  dhikrChannelName,
                   channelDescription: 'تذكيرات دورية هادئة بذكر الله طوال اليوم',
                   importance: Importance.defaultImportance,
                   priority: Priority.defaultPriority,
                   playSound: playSound,
+                  sound: isQuranSound
+                      ? RawResourceAndroidNotificationSound(config.soundId)
+                      : null,
                   enableVibration: true,
                   color: const Color(0xFF083B29),
                   icon: '@mipmap/ic_launcher',
@@ -1276,6 +1347,7 @@ class NotificationService {
                 iOS: DarwinNotificationDetails(
                   presentAlert: true,
                   presentSound: playSound,
+                  sound: isQuranSound ? '${config.soundId}.mp3' : null,
                   presentBadge: false,
                 ),
               ),
@@ -1299,18 +1371,27 @@ class NotificationService {
       final String fridayChannelId;
       final String fridayChannelName;
       final String? fridayRawSound;
-      if (config.fridaySoundId == 'alafasy_salawat') {
-        fridayChannelId = fridaySalawatAlafasyChannelId;
-        fridayChannelName = 'تذكير يوم الجمعة (العفاسي)';
-        fridayRawSound = 'quran_salawat';
+      final String? fridayIosSound;
+      if (config.fridaySoundId == 'dosari_salawat' || config.fridaySoundId == 'alafasy_salawat') {
+        fridayChannelId = fridaySalawatDosariChannelId;
+        fridayChannelName = 'تذكير يوم الجمعة (ياسر الدوسري)';
+        fridayRawSound = 'quran_salawat_dosari';
+        fridayIosSound = 'quran_salawat_dosari.mp3';
+      } else if (config.fridaySoundId == 'minshawi_salawat') {
+        fridayChannelId = fridaySalawatMinshawiChannelId;
+        fridayChannelName = 'تذكير يوم الجمعة (المنشاوي)';
+        fridayRawSound = 'quran_salawat_minshawi';
+        fridayIosSound = 'quran_salawat_minshawi.mp3';
       } else if (config.fridaySoundId == 'silent') {
         fridayChannelId = generalDhikrChannelId;
         fridayChannelName = 'التذكير العام بالله والأذكار';
         fridayRawSound = null;
+        fridayIosSound = null;
       } else {
         fridayChannelId = fridaySalawatYaaimsaleChannelId;
-        fridayChannelName = 'تذكير يوم الجمعة (صلي على النبي)';
-        fridayRawSound = 'yaaimsale';
+        fridayChannelName = 'تذكير يوم الجمعة (صلِّ على محمد)';
+        fridayRawSound = 'sle_ai_mohmed';
+        fridayIosSound = 'sle_ai_mohmed.m4a';
       }
 
       const fridayBodies = [
@@ -1365,7 +1446,7 @@ class NotificationService {
                 iOS: DarwinNotificationDetails(
                   presentAlert: true,
                   presentSound: fridayPlaySound,
-                  sound: fridayRawSound != null ? '$fridayRawSound.mp3' : null,
+                  sound: fridayIosSound,
                   presentBadge: false,
                 ),
               ),

@@ -39,6 +39,10 @@ class WirdAlarmReceiver : BroadcastReceiver() {
         private var activeRingtone: Ringtone? = null
         private val autoStopHandler = Handler(Looper.getMainLooper())
         private val flipMonitor = FlipToSilenceDetector.FlipMonitor()
+        private val volumeMonitor = FlipToSilenceDetector.VolumeButtonMonitor()
+        @Volatile
+        var isPlaying: Boolean = false
+            private set
         private var didBoostAlarmVolume = false
         private var originalAlarmVolume = -1
         private var cachedAudioManager: AudioManager? = null
@@ -138,6 +142,8 @@ class WirdAlarmReceiver : BroadcastReceiver() {
             try {
                 autoStopHandler.removeCallbacksAndMessages(null)
                 flipMonitor.stop()
+                volumeMonitor.stop()
+                isPlaying = false
                 activeMediaPlayer?.stop()
                 activeMediaPlayer?.release()
                 activeMediaPlayer = null
@@ -249,8 +255,8 @@ class WirdAlarmReceiver : BroadcastReceiver() {
 
         val prefs = context.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
         val rawName = intent.getStringExtra("raw_name")
-            ?: prefs.getString("selected_raw_sound", "quran_bismillah")
-            ?: "quran_bismillah"
+            ?: prefs.getString("selected_raw_sound", "wird_tone_1")
+            ?: "wird_tone_1"
         val customSoundPath = intent.getStringExtra("custom_sound_path")
             ?: prefs.getString("wird_custom_sound_path", null)
         val wirdTitle = intent.getStringExtra("wird_title") ?: "الورد اليومي"
@@ -329,9 +335,11 @@ class WirdAlarmReceiver : BroadcastReceiver() {
                             start()
                         }
                         activeMediaPlayer = mp
+                        isPlaying = true
                         if (flipToSilence) {
                             flipMonitor.start(context) { stopAlarm() }
                         }
+                        volumeMonitor.start(context) { stopAlarm() }
                         autoStopHandler.postDelayed({ stopAlarm() }, 25000)
                         return
                     } catch (_: Exception) {}
@@ -355,11 +363,16 @@ class WirdAlarmReceiver : BroadcastReceiver() {
                             start()
                         }
                         activeMediaPlayer = mp
+                        isPlaying = true
 
                         if (flipToSilence) {
                             flipMonitor.start(context) {
                                 stopAlarm()
                             }
+                        }
+
+                        volumeMonitor.start(context) {
+                            stopAlarm()
                         }
 
                         // Auto-stop safety after 25 seconds max
@@ -390,11 +403,16 @@ class WirdAlarmReceiver : BroadcastReceiver() {
             }
             ringtone?.play()
             activeRingtone = ringtone
+            isPlaying = true
 
             if (flipToSilence) {
                 flipMonitor.start(context) {
                     stopAlarm()
                 }
+            }
+
+            volumeMonitor.start(context) {
+                stopAlarm()
             }
 
             autoStopHandler.postDelayed({

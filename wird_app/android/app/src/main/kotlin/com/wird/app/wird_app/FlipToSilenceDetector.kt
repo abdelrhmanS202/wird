@@ -1,6 +1,9 @@
 package com.wird.app.wird_app
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -9,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
 /**
@@ -157,6 +161,65 @@ object FlipToSilenceDetector {
             }
             listener = null
             sensorManager = null
+        }
+    }
+
+    /**
+     * Monitors system volume button presses (Up/Down) via VOLUME_CHANGED_ACTION
+     * so pressing either volume button immediately silences active Adhan/Wird alarms
+     * even when the screen is locked or the app is in the background.
+     */
+    class VolumeButtonMonitor {
+        private var appContext: Context? = null
+        private var receiver: BroadcastReceiver? = null
+        private var isRunning = false
+
+        fun start(context: Context, onVolumeButtonPressed: () -> Unit) {
+            stop()
+            val ctx = context.applicationContext ?: return
+            appContext = ctx
+            isRunning = true
+            val startedAt = SystemClock.elapsedRealtime()
+            val mainHandler = Handler(Looper.getMainLooper())
+            var triggered = false
+
+            val br = object : BroadcastReceiver() {
+                override fun onReceive(c: Context?, intent: Intent?) {
+                    if (!isRunning || triggered) return
+                    if (intent?.action != "android.media.VOLUME_CHANGED_ACTION") return
+                    // Ignore programmatic volume boost right when playback starts
+                    if (SystemClock.elapsedRealtime() - startedAt < 350L) return
+
+                    triggered = true
+                    stop()
+                    mainHandler.post { onVolumeButtonPressed() }
+                }
+            }
+
+            receiver = br
+            try {
+                ContextCompat.registerReceiver(
+                    ctx,
+                    br,
+                    IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+                    ContextCompat.RECEIVER_EXPORTED
+                )
+            } catch (_: Exception) {
+                stop()
+            }
+        }
+
+        fun stop() {
+            isRunning = false
+            val ctx = appContext
+            val br = receiver
+            if (ctx != null && br != null) {
+                try {
+                    ctx.unregisterReceiver(br)
+                } catch (_: Exception) {}
+            }
+            receiver = null
+            appContext = null
         }
     }
 }
