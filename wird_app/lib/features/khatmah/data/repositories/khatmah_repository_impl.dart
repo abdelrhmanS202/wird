@@ -22,7 +22,9 @@ class KhatmahRepositoryImpl implements KhatmahRepository {
   @override
   Future<Either<Failure, KhatmahEntity>> getCurrentKhatmah() async {
     if (offlineSyncService != null && offlineSyncService!.hasPendingSync()) {
-      offlineSyncService!.syncPendingData().catchError((_) => false);
+      try {
+        await offlineSyncService!.syncPendingData();
+      } catch (_) {}
     }
     try {
       final remoteKhatmah = await remoteDataSource.getCurrentKhatmah();
@@ -61,25 +63,28 @@ class KhatmahRepositoryImpl implements KhatmahRepository {
     required int startPage,
     String? title,
   }) async {
-    final remainingPages = (604 - startPage + 1).clamp(1, 604);
-    final dailyPages = (remainingPages / targetDays).ceil().clamp(1, 604);
+    final safeTargetDays = targetDays < 1 ? 1 : targetDays;
+    final safeStartPage = startPage.clamp(1, 604);
+    final remainingPages = (604 - safeStartPage + 1).clamp(1, 604);
+    final dailyPages = (remainingPages / safeTargetDays).ceil().clamp(1, 604);
     final localModel = KhatmahModel(
-      id: DateTime.now().millisecondsSinceEpoch,
-      title: title?.trim().isNotEmpty == true ? title!.trim() : 'ختمة الـ $targetDays يوماً',
-      targetDays: targetDays,
-      startPage: startPage,
-      currentPage: startPage,
+      id: -((DateTime.now().millisecondsSinceEpoch % 1000000000) + 1),
+      title: title?.trim().isNotEmpty == true ? title!.trim() : 'ختمة الـ $safeTargetDays يوماً',
+      targetDays: safeTargetDays,
+      startPage: safeStartPage,
+      currentPage: safeStartPage,
       dailyTargetPages: dailyPages,
       startDate: DateTime.now(),
-      expectedEndDate: DateTime.now().add(Duration(days: targetDays)),
+      expectedEndDate: DateTime.now().add(Duration(days: safeTargetDays)),
       isCompleted: false,
+      isActive: true,
       bonusPages: 0,
     );
 
     try {
       final remoteKhatmah = await remoteDataSource.createKhatmah(
-        targetDays: targetDays,
-        startPage: startPage,
+        targetDays: safeTargetDays,
+        startPage: safeStartPage,
         title: title,
       );
       await localDataSource.cacheKhatmah(remoteKhatmah);
@@ -129,30 +134,43 @@ class KhatmahRepositoryImpl implements KhatmahRepository {
     required int toPage,
     String? notes,
   }) async {
+    int? currentKhatmahId;
+    try {
+      currentKhatmahId = (await localDataSource.getLastKhatmah()).id;
+    } catch (_) {}
+    final now = DateTime.now();
+    final todayStr = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
     try {
       // Try remote first
       final remoteKhatmah = await remoteDataSource.logKhatmahProgress(
         fromPage: fromPage,
         toPage: toPage,
         notes: notes,
+        khatmahId: currentKhatmahId,
+        logDate: todayStr,
       );
       await localDataSource.cacheKhatmah(remoteKhatmah);
       return Right(remoteKhatmah);
     } catch (_) {
       // Offline mode: calculate progress and bonus locally and enqueue for sync!
-      offlineSyncService?.enqueueKhatmahProgress(
+      await offlineSyncService?.enqueueKhatmahProgress(
         fromPage: fromPage,
         toPage: toPage,
         notes: notes,
+        khatmahId: currentKhatmahId,
+        logDate: todayStr,
       );
       try {
         final current = await localDataSource.getLastKhatmah();
-        final actualPagesRead = (toPage - fromPage + 1);
+        final actualPagesRead = (toPage - fromPage + 1).clamp(0, 604);
         final bonus = actualPagesRead > current.dailyTargetPages
             ? actualPagesRead - current.dailyTargetPages
             : 0;
-        final nextStartPage = (toPage + 1).clamp(1, 604);
-        final isFinished = toPage >= 604;
+        final nextStartPage = toPage < current.currentPage
+            ? current.currentPage
+            : (toPage + 1).clamp(1, 604);
+        final isFinished = current.isCompleted || toPage >= 604;
 
         final updated = current.copyWith(
           currentPage: nextStartPage,

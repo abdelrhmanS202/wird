@@ -16,18 +16,10 @@ class WirdLocalDataSourceImpl implements WirdLocalDataSource {
   WirdLocalDataSourceImpl({required this.sharedPreferences});
 
   List<WirdModel> _deduplicate(List<WirdModel> wirds) {
-    final seen = <String>{};
+    final seenIds = <int>{};
     final result = <WirdModel>[];
     for (final w in wirds) {
-      if (w.id == 102 || w.title == 'سلسلة نافعة على يوتيوب') continue;
-      final type = w.type.toLowerCase().trim();
-      final title = w.title.toLowerCase().trim();
-      // Group core types together so duplicates can never exist
-      final key = ['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(type)
-          ? type
-          : '$type:$title';
-      if (!seen.contains(key)) {
-        seen.add(key);
+      if (seenIds.add(w.id)) {
         result.add(w);
       }
     }

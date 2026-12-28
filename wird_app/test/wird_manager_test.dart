@@ -219,12 +219,12 @@ void main() {
       expect(fromJson.mediaLink, 'https://youtube.com/watch?v=example');
     });
 
-    test('WirdLocalDataSource correctly deduplicates duplicate wirds of same core type or title', () async {
+    test('WirdLocalDataSource deduplicates strictly by id while preserving distinct wirds of same type and id 102', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final localDataSource = WirdLocalDataSourceImpl(sharedPreferences: prefs);
 
-      final duplicateList = [
+      final wirdList = [
         const WirdModel(
           id: 1,
           title: 'رياض الصالحين',
@@ -232,37 +232,37 @@ void main() {
           targetUnits: 3,
         ),
         const WirdModel(
-          id: 2,
-          title: 'رياض الصالحين',
+          id: 1, // duplicate id should be collapsed
+          title: 'رياض الصالحين (نسخة مكررة)',
           type: 'hadith',
           targetUnits: 5,
         ),
         const WirdModel(
           id: 3,
-          title: 'أذكار الصباح والمساء',
+          title: 'أذكار الصباح',
           type: 'adhkar',
           targetUnits: 1,
         ),
         const WirdModel(
-          id: 4,
-          title: 'أذكار الصباح والمساء',
+          id: 4, // distinct adhkar wird must NOT be dropped
+          title: 'أذكار المساء',
           type: 'adhkar',
           targetUnits: 1,
         ),
         const WirdModel(
-          id: 5,
+          id: 102, // legitimate server id 102 must NOT be dropped
           title: 'حفظ سورة النور (1-10)',
           type: 'hifz',
           targetUnits: 10,
         ),
       ];
 
-      await localDataSource.cacheWirds(duplicateList);
+      await localDataSource.cacheWirds(wirdList);
       final cached = await localDataSource.getCachedWirds();
 
-      // Duplicates should be automatically pruned: 1 hadith, 1 adhkar, 1 hifz = 3 items total
-      expect(cached.length, 3);
-      expect(cached.map((w) => w.type).toList(), containsAll(['hadith', 'adhkar', 'hifz']));
+      // 4 distinct IDs (1, 3, 4, 102) must be preserved
+      expect(cached.length, 4);
+      expect(cached.map((w) => w.id).toList(), containsAll([1, 3, 4, 102]));
 
       // Clear cache works
       await localDataSource.clearCachedWirds();

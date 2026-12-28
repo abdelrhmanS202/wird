@@ -10,51 +10,47 @@ use App\Http\Resources\WirdLogResource;
 use App\Http\Resources\WirdResource;
 use App\Models\Wird;
 use App\Models\WirdLog;
-use Carbon\Carbon;
+use App\Services\WirdScheduleValidator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class WirdController extends Controller
 {
+    public function __construct(
+        private readonly WirdScheduleValidator $scheduleValidator
+    ) {}
+    private const NULLABLE_COLUMNS = [
+        'fixed_time',
+        'prayer_name',
+        'alert_sound_raw',
+        'custom_sound_name',
+        'selected_days',
+        'media_link',
+    ];
+
+    private function filterUpdatableAttributes(array $validated): array
+    {
+        unset($validated['prayer_times']);
+        $filtered = [];
+        foreach ($validated as $key => $value) {
+            if ($value === null && !in_array($key, self::NULLABLE_COLUMNS, true)) {
+                continue;
+            }
+            $filtered[$key] = $value;
+        }
+        return $filtered;
+    }
+
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
         $today = $user->userDateString();
 
-        // 1. Automatic Deduplication for user's active wirds
-        $allActive = $user->wirds()
+        $wirds = $user->wirds()
             ->where('is_active', true)
             ->latest('updated_at')
             ->get();
-
-        $seenKeys = [];
-        $duplicateIds = [];
-        $uniqueWirds = collect();
-
-        foreach ($allActive as $wird) {
-            $type = strtolower(trim($wird->type));
-            $cleanTitle = mb_strtolower(trim($wird->title));
-            // Key based on core type (quran, adhkar, hadith, sleep, reading) or type + title
-            if (in_array($type, ['quran', 'adhkar', 'hadith', 'sleep', 'reading'])) {
-                $uniqueKey = $type;
-            } else {
-                $uniqueKey = $type . ':' . $cleanTitle;
-            }
-
-            if (isset($seenKeys[$uniqueKey])) {
-                $duplicateIds[] = $wird->id;
-            } else {
-                $seenKeys[$uniqueKey] = true;
-                $uniqueWirds->push($wird);
-            }
-        }
-
-        if (!empty($duplicateIds)) {
-            $user->wirds()->whereIn('id', $duplicateIds)->delete();
-        }
-
-        $wirds = $uniqueWirds;
 
         // Check if completed today using indexed compound query
         $completedWirdIds = WirdLog::where('user_id', $user->id)
@@ -77,11 +73,16 @@ class WirdController extends Controller
     public function logs(Request $request): JsonResponse
     {
         $user = $request->user();
-        $limit = min(100, max(1, (int) $request->input('limit', 20)));
+        $validated = $request->validate([
+            'limit' => 'nullable|integer|min:1|max:100',
+            'wird_id' => 'nullable|integer|min:1',
+            'khatmah_id' => 'nullable|integer|min:1',
+        ]);
+        $limit = (int) ($validated['limit'] ?? 20);
 
         $logsQuery = WirdLog::where('user_id', $user->id)
-            ->when($request->filled('wird_id'), fn($q) => $q->where('wird_id', $request->input('wird_id')))
-            ->when($request->filled('khatmah_id'), fn($q) => $q->where('khatmah_id', $request->input('khatmah_id')))
+            ->when(isset($validated['wird_id']), fn($q) => $q->where('wird_id', $validated['wird_id']))
+            ->when(isset($validated['khatmah_id']), fn($q) => $q->where('khatmah_id', $validated['khatmah_id']))
             ->orderBy('log_date', 'desc')
             ->orderBy('id', 'desc');
 
@@ -105,27 +106,24 @@ class WirdController extends Controller
         $cleanTitle = trim($validated['title']);
         $wType = strtolower(trim($validated['type']));
 
-        // Check if an active wird already exists with that title or core type
+        // Only update in-place if an active wird already exists with BOTH the same type and exact title
         $existing = $request->user()->wirds()
             ->where('is_active', true)
-            ->where(function ($q) use ($wType, $cleanTitle) {
-                $q->where('title', $cleanTitle);
-                if (in_array($wType, ['quran', 'adhkar', 'hadith', 'sleep', 'reading'])) {
-                    $q->orWhere('type', $wType);
-                }
-            })
+            ->where('type', $wType)
+            ->where('title', $cleanTitle)
             ->first();
 
         if ($existing) {
             // Validation against scheduling conflicts on update
-            if ($conflictError = $this->validateWirdSchedule($request, $existing->id)) {
+            if ($conflictError = $this->scheduleValidator->validate($request, $request->user(), $existing)) {
                 return response()->json([
                     'status' => false,
                     'message' => $conflictError,
                 ], 422);
             }
 
-            $existing->update($validated);
+            $existing->update($this->filterUpdatableAttributes($validated));
+            AnalyticsController::forgetUserCache($request->user()->id);
             return response()->json([
                 'status' => true,
                 'message' => 'تم تحديث الورد بنجاح',
@@ -134,7 +132,7 @@ class WirdController extends Controller
         }
 
         // Validation against scheduling conflicts
-        if ($conflictError = $this->validateWirdSchedule($request)) {
+        if ($conflictError = $this->scheduleValidator->validate($request, $request->user())) {
             return response()->json([
                 'status' => false,
                 'message' => $conflictError,
@@ -142,8 +140,8 @@ class WirdController extends Controller
         }
 
         $wird = $request->user()->wirds()->create([
-            'title' => $validated['title'],
-            'type' => $validated['type'],
+            'title' => $cleanTitle,
+            'type' => $wType,
             'schedule_type' => $validated['schedule_type'] ?? 'fixed_time',
             'fixed_time' => $validated['fixed_time'] ?? '08:00',
             'prayer_name' => $validated['prayer_name'] ?? null,
@@ -155,7 +153,7 @@ class WirdController extends Controller
             'block_before_minutes' => $validated['block_before_minutes'] ?? 0,
             'alert_sound_raw' => $validated['alert_sound_raw'] ?? null,
             'alert_ring_mode' => $validated['alert_ring_mode'] ?? 'app_sound',
-            'ring_on_silent' => $validated['ring_on_silent'] ?? true,
+            'ring_on_silent' => $validated['ring_on_silent'] ?? false,
             'boost_volume' => $validated['boost_volume'] ?? false,
             'custom_sound_name' => $validated['custom_sound_name'] ?? null,
             'target_units' => $validated['target_units'] ?? 1,
@@ -168,6 +166,8 @@ class WirdController extends Controller
             'pending_physical_pledge' => false,
             'is_active' => true,
         ]);
+
+        AnalyticsController::forgetUserCache($request->user()->id);
 
         return response()->json([
             'status' => true,
@@ -189,14 +189,25 @@ class WirdController extends Controller
         $validated = $request->validated();
 
         // Validation against scheduling conflicts on update
-        if ($conflictError = $this->validateWirdSchedule($request, $wird->id)) {
+        if ($conflictError = $this->scheduleValidator->validate($request, $request->user(), $wird)) {
             return response()->json([
                 'status' => false,
                 'message' => $conflictError,
             ], 422);
         }
 
-        $wird->update($validated);
+        $filtered = $this->filterUpdatableAttributes($validated);
+        if (isset($filtered['title'])) {
+            $filtered['title'] = trim($filtered['title']);
+        }
+        if (isset($filtered['type'])) {
+            $filtered['type'] = strtolower(trim($filtered['type']));
+        }
+        if (!empty($filtered)) {
+            $wird->update($filtered);
+        }
+
+        AnalyticsController::forgetUserCache($request->user()->id);
 
         return response()->json([
             'status' => true,
@@ -207,26 +218,29 @@ class WirdController extends Controller
 
     public function toggleComplete(Request $request, $id): JsonResponse
     {
-        $wird = $request->user()->wirds()->find($id);
-        if (!$wird) {
-            return response()->json([
-                'status' => false,
-                'message' => 'الورد غير موجود',
-            ], 404);
-        }
-
         $user = $request->user();
         $userId = $user->id;
         $today = $user->userDateString();
 
-        return DB::transaction(function () use ($wird, $userId, $today) {
-            $existingLog = WirdLog::where('user_id', $userId)
-                ->where('wird_id', $wird->id)
-                ->where('log_date', $today)
+        $response = DB::transaction(function () use ($id, $userId, $today) {
+            $wird = Wird::where('user_id', $userId)
+                ->where('id', $id)
+                ->lockForUpdate()
                 ->first();
 
-            if ($existingLog) {
-                $existingLog->delete();
+            if (!$wird) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'الورد غير موجود',
+                ], 404);
+            }
+
+            $deletedCount = WirdLog::where('user_id', $userId)
+                ->where('wird_id', $wird->id)
+                ->where('log_date', $today)
+                ->delete();
+
+            if ($deletedCount > 0) {
                 $completed = false;
                 $msg = 'تم إلغاء تحديد الورد لليوم';
             } else {
@@ -248,28 +262,45 @@ class WirdController extends Controller
                 'is_completed_today' => $completed,
             ]);
         });
+
+        if ($response->getStatusCode() === 200) {
+            AnalyticsController::forgetUserCache($userId);
+        }
+
+        return $response;
     }
 
     public function logProgress(LogWirdProgressRequest $request, $id): JsonResponse
     {
-        $wird = $request->user()->wirds()->find($id);
-        if (!$wird) {
-            return response()->json([
-                'status' => false,
-                'message' => 'الورد غير موجود أو غير تابع لهذا الحساب',
-            ], 404);
-        }
-
-        $maxPage = ($wird->type === 'quran') ? 604 : 10000;
-        $validated = $request->validated();
-
         $user = $request->user();
         $userId = $user->id;
         $today = $user->userDateString();
-        $pagesRead = max(1, $validated['to_page'] - $validated['from_page'] + 1);
+        $validated = $request->validated();
 
-        return DB::transaction(function () use ($wird, $userId, $today, $pagesRead, $validated, $maxPage) {
-            // Lock and calculate units read so far today across previous sessions
+        return DB::transaction(function () use ($id, $userId, $today, $validated) {
+            $wird = Wird::where('user_id', $userId)
+                ->where('id', $id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$wird) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'الورد غير موجود أو غير تابع لهذا الحساب',
+                ], 404);
+            }
+
+            $maxPage = ($wird->type === 'quran') ? 604 : 10000;
+            if ($validated['from_page'] > $maxPage || $validated['to_page'] > $maxPage) {
+                return response()->json([
+                    'status' => false,
+                    'message' => "رقم الصفحة يتجاوز الحد الأقصى المسموح به ({$maxPage}).",
+                ], 422);
+            }
+
+            $pagesRead = max(1, $validated['to_page'] - $validated['from_page'] + 1);
+
+            // Calculate units read so far today across previous sessions
             $todayReadSoFar = WirdLog::where('user_id', $userId)
                 ->where('wird_id', $wird->id)
                 ->where('log_date', $today)
@@ -280,7 +311,7 @@ class WirdController extends Controller
                 ? max(0, $newTotalToday - max($wird->target_units, $todayReadSoFar))
                 : 0;
 
-            // Record this reading session without erasing morning logs
+            // Record this reading session without erasing earlier logs
             $log = WirdLog::create([
                 'user_id' => $userId,
                 'wird_id' => $wird->id,
@@ -293,12 +324,19 @@ class WirdController extends Controller
                 'notes' => $validated['notes'] ?? null,
             ]);
 
-            // Next time starts from to_page + 1
-            $nextPage = min($maxPage, $validated['to_page'] + 1);
+            // Wrap recurring Quran wird back to page 1 after finishing page 604; never rewind mid-mushaf
+            if ($wird->type === 'quran' && $validated['to_page'] >= 604) {
+                $resolvedCurrentPage = 1;
+            } else {
+                $nextPage = min($maxPage, $validated['to_page'] + 1);
+                $resolvedCurrentPage = max((int) $wird->current_page, $nextPage);
+            }
             $wird->update([
-                'current_page' => $nextPage,
+                'current_page' => $resolvedCurrentPage,
                 'pending_physical_pledge' => false,
             ]);
+
+            AnalyticsController::forgetUserCache($userId);
 
             return response()->json([
                 'status' => true,
@@ -308,7 +346,7 @@ class WirdController extends Controller
                     'log' => new WirdLogResource($log),
                     'pages_read' => $pagesRead,
                     'bonus_units' => $bonus,
-                    'next_start_page' => $nextPage,
+                    'next_start_page' => $resolvedCurrentPage,
                 ],
                 'is_completed_today' => true,
             ]);
@@ -351,6 +389,7 @@ class WirdController extends Controller
         }
 
         $wird->delete();
+        AnalyticsController::forgetUserCache($request->user()->id);
 
         return response()->json([
             'status' => true,
@@ -361,90 +400,11 @@ class WirdController extends Controller
     public function destroyAll(Request $request): JsonResponse
     {
         $request->user()->wirds()->delete();
+        AnalyticsController::forgetUserCache($request->user()->id);
 
         return response()->json([
             'status' => true,
             'message' => 'تم حذف جميع الأوراد بنجاح',
         ]);
-    }
-
-    /**
-     * Circular difference in minutes on a 24-hour clock (0 to 1440).
-     * Correctly handles circular midnight transitions (e.g. 23:55 to 00:05 is 10 minutes).
-     */
-    private function circularMinuteDiff(int $m1, int $m2): int
-    {
-        $diff = abs($m1 - $m2);
-        return min($diff, 1440 - $diff);
-    }
-
-    private function timeToMinutes(?string $timeStr): ?int
-    {
-        if (!$timeStr) return null;
-        $parts = explode(':', $timeStr);
-        if (count($parts) < 2) return null;
-        return intval($parts[0]) * 60 + intval($parts[1]);
-    }
-
-    private function validateWirdSchedule(Request $request, ?int $currentWirdId = null): ?string
-    {
-        $scheduleType = $request->input('schedule_type', 'fixed_time');
-        $fixedTime = $request->input('fixed_time');
-        $offsetMinutes = intval($request->input('offset_minutes', 0));
-        $user = $request->user();
-
-        if ($scheduleType === 'prayer_linked') {
-            if ($offsetMinutes < 0) {
-                return "يجب أن يكون وقت الورد بعد الأذان أو محدداً بدقة 🕌";
-            }
-            return null;
-        }
-
-        if ($scheduleType === 'fixed_time' && $fixedTime) {
-            $wirdMinutes = $this->timeToMinutes($fixedTime);
-            if ($wirdMinutes === null) return null;
-
-            // Fetch other active wirds for this user only
-            $otherWirds = $user->wirds()
-                ->where('is_active', true)
-                ->when($currentWirdId, fn($q) => $q->where('id', '!=', $currentWirdId))
-                ->get();
-
-            // 1. Conflict with another fixed-time wird within 15 minutes (with proper circular midnight math)
-            foreach ($otherWirds as $other) {
-                if ($other->schedule_type === 'fixed_time' && $other->fixed_time) {
-                    $otherMin = $this->timeToMinutes($other->fixed_time);
-                    if ($otherMin !== null && $this->circularMinuteDiff($wirdMinutes, $otherMin) < 15) {
-                        return "يوجد تعارض في الموعد مع ورد «{$other->title}» المجدول في تمام الساعة {$other->fixed_time}. يرجى ترك فارق زمني ربع ساعة على الأقل بين الأوراد.";
-                    }
-                }
-            }
-
-            // 2. Conflict with prayer times if provided by client (with circular midnight math)
-            $prayerTimes = $request->input('prayer_times');
-            if ($prayerTimes && is_array($prayerTimes)) {
-                $prayerNamesArabic = [
-                    'fajr' => 'الفجر',
-                    'dhuhr' => 'الظهر',
-                    'asr' => 'العصر',
-                    'maghrib' => 'المغرب',
-                    'isha' => 'العشاء'
-                ];
-                foreach ($prayerNamesArabic as $pKey => $pArabic) {
-                    if (isset($prayerTimes[$pKey])) {
-                        $pMin = $this->timeToMinutes($prayerTimes[$pKey]);
-                        if ($pMin !== null && $this->circularMinuteDiff($wirdMinutes, $pMin) < 15) {
-                            $suggestedMin = ($pMin + 15) % 1440;
-                            $sH = intval(floor($suggestedMin / 60));
-                            $sM = $suggestedMin % 60;
-                            $suggestedStr = sprintf("%02d:%02d", $sH, $sM);
-                            return "يوجد تعارض مع موعد صلاة {$pArabic} (الساعة {$prayerTimes[$pKey]}). يجب ترك ربع ساعة على الأقل بعد الأذان لأداء الصلاة والسنن (الموعد المقترح: بعد {$suggestedStr}).";
-                        }
-                    }
-                }
-            }
-        }
-
-        return null;
     }
 }

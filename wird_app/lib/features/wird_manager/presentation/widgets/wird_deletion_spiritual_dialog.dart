@@ -37,10 +37,13 @@ class WirdDeletionSpiritualDialog extends StatefulWidget {
 
 class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialog>
     with SingleTickerProviderStateMixin {
-  int _remainingSeconds = 3;
+  static const int _totalReflectionSeconds = 30;
+  int _remainingSeconds = _totalReflectionSeconds;
   Timer? _countdownTimer;
   AudioPlayer? _audioPlayer;
+  StreamSubscription<void>? _playerCompleteSub;
   bool _isPlaying = false;
+  bool _isDisposed = false;
   late AnimationController _pulseController;
 
   static const String _ayahAudioUrl = 'https://everyayah.com/data/Alafasy_128kbps/057016.mp3';
@@ -59,7 +62,10 @@ class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialo
 
   void _startCountdown() {
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       if (_remainingSeconds > 0) {
         setState(() => _remainingSeconds--);
       } else {
@@ -70,24 +76,31 @@ class _WirdDeletionSpiritualDialogState extends State<WirdDeletionSpiritualDialo
 
   Future<void> _playSpiritualAyah() async {
     try {
-      _audioPlayer = AudioPlayer();
-      await _audioPlayer?.setSourceUrl(_ayahAudioUrl);
-      await _audioPlayer?.resume();
-      if (mounted) {
+      final player = AudioPlayer();
+      _audioPlayer = player;
+      _playerCompleteSub = player.onPlayerComplete.listen((_) {
+        if (mounted && !_isDisposed) setState(() => _isPlaying = false);
+      });
+      await player.setSourceUrl(_ayahAudioUrl);
+      if (_isDisposed || !mounted) {
+        await player.dispose();
+        return;
+      }
+      await player.resume();
+      if (mounted && !_isDisposed) {
         setState(() => _isPlaying = true);
       }
-      _audioPlayer?.onPlayerComplete.listen((_) {
-        if (mounted) setState(() => _isPlaying = false);
-      });
     } catch (_) {
       // Offline fallback
-      if (mounted) setState(() => _isPlaying = false);
+      if (mounted && !_isDisposed) setState(() => _isPlaying = false);
     }
   }
 
   @override
   void dispose() {
+    _isDisposed = true;
     _countdownTimer?.cancel();
+    _playerCompleteSub?.cancel();
     _pulseController.dispose();
     try {
       _audioPlayer?.stop();

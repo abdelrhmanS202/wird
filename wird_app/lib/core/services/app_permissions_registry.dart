@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../core/theme/app_colors.dart';
 import '../../features/protection/data/datasources/protection_native_data_source.dart';
 import 'permission_manager_service.dart';
 
@@ -71,27 +70,41 @@ class AppPermissionsRegistry {
       iconColor: const Color(0xFFE65100),
       isCritical: true,
       checkGranted: () async {
-        if (kIsWeb || !Platform.isAndroid) return true;
-        try {
-          final notif = FlutterLocalNotificationsPlugin()
-              .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-          return await notif?.areNotificationsEnabled() ?? false;
-        } catch (_) {
-          return false;
+        if (!kIsWeb && Platform.isAndroid) {
+          try {
+            final notif = FlutterLocalNotificationsPlugin()
+                .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+            final enabled = await notif?.areNotificationsEnabled() ?? false;
+            final exact = await notif?.canScheduleExactNotifications() ?? false;
+            return enabled && exact;
+          } catch (_) {
+            return false;
+          }
         }
+        if (!kIsWeb && Platform.isIOS) {
+          try {
+            final ios = FlutterLocalNotificationsPlugin()
+                .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
+            final perms = await ios?.checkPermissions();
+            return perms?.isEnabled ?? false;
+          } catch (_) {
+            return false;
+          }
+        }
+        return false;
       },
       requestPermission: () async {
         await PermissionManagerService.instance.requestNotificationPermission();
       },
     ),
 
-    // 3. Local VPN Service (Adult & Malware DNS Shield)
+    // 3. Local VPN Service (Safe Browsing & Malware DNS Shield)
     AppPermissionDescriptor(
       id: 'vpn',
-      title: 'خدمة درع الـ VPN المحلي',
-      description: 'حظر المواقع الإباحية عبر خوادم DNS العائلية والآمنة محلياً على جهازك',
+      title: 'خدمة درع التصفح الآمن (VPN محلي)',
+      description: 'حجب المواقع الضارة والمحتوى غير اللائق عبر خوادم DNS العائلية والآمنة محلياً على جهازك',
       icon: Icons.vpn_lock_rounded,
-      iconColor: AppColors.primary,
+      iconColor: const Color(0xFF10B981),
       isCritical: true,
       checkGranted: () async {
         try {
@@ -200,18 +213,38 @@ class AppPermissionsRegistry {
     ),
   ];
 
-  /// Checks if all critical permissions have been granted.
+  static const Set<String> _androidOnlyIds = {
+    'vpn',
+    'accessibility',
+    'usage_stats',
+    'overlay',
+    'battery',
+  };
+
+  /// Checks if all critical permissions for the current platform have been granted.
   static Future<bool> areCriticalPermissionsGranted() async {
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
+      return true;
+    }
     for (final p in allPermissions.where((p) => p.isCritical)) {
+      if (!Platform.isAndroid && _androidOnlyIds.contains(p.id)) {
+        continue;
+      }
       final granted = await p.checkGranted();
       if (!granted) return false;
     }
     return true;
   }
 
-  /// Checks if all permissions (critical + optional) have been granted.
+  /// Checks if all permissions (critical + optional) for the current platform have been granted.
   static Future<bool> areAllPermissionsGranted() async {
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
+      return true;
+    }
     for (final p in allPermissions) {
+      if (!Platform.isAndroid && _androidOnlyIds.contains(p.id)) {
+        continue;
+      }
       final granted = await p.checkGranted();
       if (!granted) return false;
     }

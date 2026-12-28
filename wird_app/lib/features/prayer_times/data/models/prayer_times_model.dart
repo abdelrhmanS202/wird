@@ -236,8 +236,15 @@ class PrayerTimesModel {
       }
     }
 
-    // If after Isha: next prayer is tomorrow's Fajr
-    final tomorrowFajr = getPrayerDateTime('fajr', now).add(const Duration(days: 1));
+    // If after Isha: next prayer is tomorrow's Fajr (use calendar day +1 to stay accurate across DST transitions)
+    final todayFajr = getPrayerDateTime('fajr', now);
+    final tomorrowFajr = DateTime(
+      todayFajr.year,
+      todayFajr.month,
+      todayFajr.day + 1,
+      todayFajr.hour,
+      todayFajr.minute,
+    );
     return NextPrayerInfo(
       key: 'fajr',
       arabicName: 'الفجر',

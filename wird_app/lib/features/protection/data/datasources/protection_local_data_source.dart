@@ -81,13 +81,21 @@ class ProtectionLocalDataSourceImpl implements ProtectionLocalDataSource {
   @override
   Future<ProtectionStatsModel> getStats() async {
     final raw = sharedPreferences.getString(_keyStats);
+    ProtectionStatsModel current = const ProtectionStatsModel();
     if (raw != null && raw.isNotEmpty) {
       try {
         final Map<String, dynamic> decoded = jsonDecode(raw);
-        return _updateStreakIfNeeded(ProtectionStatsModel.fromJson(decoded));
+        current = ProtectionStatsModel.fromJson(decoded);
       } catch (_) {}
     }
-    return _updateStreakIfNeeded(const ProtectionStatsModel());
+    final updated = _updateStreakIfNeeded(current);
+    if (updated.streakDays != current.streakDays ||
+        updated.lastActiveDate != current.lastActiveDate ||
+        raw == null ||
+        raw.isEmpty) {
+      await _saveStats(updated);
+    }
+    return updated;
   }
 
   @override

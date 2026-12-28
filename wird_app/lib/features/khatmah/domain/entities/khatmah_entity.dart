@@ -10,6 +10,7 @@ class KhatmahEntity extends Equatable {
   final DateTime startDate;
   final DateTime expectedEndDate;
   final bool isCompleted;
+  final bool isActive;
   final int bonusPages;
 
   const KhatmahEntity({
@@ -22,6 +23,7 @@ class KhatmahEntity extends Equatable {
     required this.startDate,
     required this.expectedEndDate,
     required this.isCompleted,
+    this.isActive = true,
     this.bonusPages = 0,
   });
 
@@ -54,6 +56,7 @@ class KhatmahEntity extends Equatable {
         startDate,
         expectedEndDate,
         isCompleted,
+        isActive,
         bonusPages,
       ];
 }

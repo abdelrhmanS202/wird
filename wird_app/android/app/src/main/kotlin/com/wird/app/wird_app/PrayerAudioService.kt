@@ -28,9 +28,9 @@ import androidx.core.app.NotificationCompat
 import java.io.File
 
 /**
- * Foreground mediaPlayback service that plays the full Prayer Adhan or Pre-Prayer Takbira/sound
- * reliably in the background, bypasses device Silent/Vibrate mode via USAGE_ALARM,
- * and silences immediately if the phone is placed or flipped face-down.
+ * Foreground mediaPlayback service that plays the full Prayer Adhan or Pre-Prayer sound
+ * reliably in the background while strictly respecting the device's volume level,
+ * Silent/Vibrate mode, and flip-to-silence gesture without ever boosting system volume.
  */
 class PrayerAudioService : Service() {
 
@@ -48,7 +48,8 @@ class PrayerAudioService : Service() {
         const val EXTRA_SOUND_MODE = "sound_mode"
         const val EXTRA_IS_TEST = "is_test"
 
-        const val CHANNEL_ID = "wird_prayer_playback_silent_v1"
+        const val CHANNEL_ID = "wird_prayer_playback_silent_v2"
+        private const val LEGACY_CHANNEL_ID = "wird_prayer_playback_silent_v1"
         const val NOTIFICATION_ID = 77001
         const val SILENCED_NOTIFICATION_ID = 77002
 
@@ -57,9 +58,9 @@ class PrayerAudioService : Service() {
             private set
 
         fun stopPlayback(context: Context) {
-            try {
+            runCatching {
                 context.stopService(Intent(context, PrayerAudioService::class.java))
-            } catch (_: Exception) {}
+            }
         }
     }
 
@@ -68,8 +69,6 @@ class PrayerAudioService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
-    private var didBoostAlarmVolume = false
-    private var originalAlarmVolume = -1
     private val mainHandler = Handler(Looper.getMainLooper())
     private val flipMonitor = FlipToSilenceDetector.FlipMonitor()
     private val volumeMonitor = FlipToSilenceDetector.VolumeButtonMonitor()
@@ -78,6 +77,31 @@ class PrayerAudioService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        createSilentNotificationChannel()
+
+        val prayerKey = intent?.getStringExtra(EXTRA_PRAYER_KEY) ?: ""
+        val prayerName = intent?.getStringExtra(EXTRA_PRAYER_NAME) ?: "الصلاة"
+        val city = intent?.getStringExtra(EXTRA_CITY) ?: ""
+        val isPreAlert = intent?.getBooleanExtra(EXTRA_IS_PRE_ALERT, false) ?: false
+        val preMinutes = intent?.getIntExtra(EXTRA_PRE_MINUTES, 15) ?: 15
+        val rawSoundPath = intent?.getStringExtra(EXTRA_SOUND_PATH)
+        val soundPath = if (MainActivity.isSafeAppAudioPath(this, rawSoundPath)) rawSoundPath else null
+        val fallbackRaw = intent?.getStringExtra(EXTRA_FALLBACK_RAW)
+            ?: if (isPreAlert) "quran_bismillah" else "azan"
+        val soundMode = intent?.getStringExtra(EXTRA_SOUND_MODE) ?: "audio"
+        val isTest = intent?.getBooleanExtra(EXTRA_IS_TEST, false) ?: false
+
+        // Always call startForeground immediately without setFullScreenIntent until playback is confirmed
+        val initialNotification = buildNotification(
+            prayerName = prayerName,
+            city = city,
+            isPreAlert = isPreAlert,
+            preMinutes = preMinutes,
+            isTest = isTest,
+            includeFullScreenIntent = false
+        )
+        startForegroundCompat(initialNotification)
+
         if (intent?.action == ACTION_STOP_PRAYER_AUDIO) {
             cleanupPlayback()
             stopForegroundCompat()
@@ -85,63 +109,44 @@ class PrayerAudioService : Service() {
             return START_NOT_STICKY
         }
 
-        val prayerKey = intent?.getStringExtra(EXTRA_PRAYER_KEY) ?: ""
-        val prayerName = intent?.getStringExtra(EXTRA_PRAYER_NAME) ?: "الصلاة"
-        val city = intent?.getStringExtra(EXTRA_CITY) ?: ""
-        val isPreAlert = intent?.getBooleanExtra(EXTRA_IS_PRE_ALERT, false) ?: false
-        val preMinutes = intent?.getIntExtra(EXTRA_PRE_MINUTES, 15) ?: 15
-        val soundPath = intent?.getStringExtra(EXTRA_SOUND_PATH)
-        val fallbackRaw = intent?.getStringExtra(EXTRA_FALLBACK_RAW)
-            ?: if (isPreAlert) "quran_bismillah" else "azan"
-        val soundMode = intent?.getStringExtra(EXTRA_SOUND_MODE) ?: "audio"
-        val isTest = intent?.getBooleanExtra(EXTRA_IS_TEST, false) ?: false
-
-        createSilentNotificationChannel()
-        val notification = buildNotification(
-            prayerName = prayerName,
-            city = city,
-            isPreAlert = isPreAlert,
-            preMinutes = preMinutes,
-            isTest = isTest
-        )
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
-
         cleanupPlayback()
         currentSessionId++
         val sessionId = currentSessionId
 
-        acquireWakeLock()
-
         val prefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
-        val ringOnSilent = prefs.getBoolean("adhan_ring_on_silent", true)
+        val ringOnSilent = prefs.getBoolean("adhan_ring_on_silent", false)
         val flipToSilence = prefs.getBoolean("adhan_flip_to_silence", true)
 
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         audioManager = am
-        val isDeviceSilent = am != null && am.ringerMode != AudioManager.RINGER_MODE_NORMAL
+        val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        val isDeviceSilent = ringerMode == AudioManager.RINGER_MODE_SILENT
+        val isDeviceVibrate = ringerMode == AudioManager.RINGER_MODE_VIBRATE
+        val notifVol = am?.getStreamVolume(AudioManager.STREAM_NOTIFICATION) ?: 1
 
-        // If user explicitly turned off "ring on silent" and phone is in silent/vibrate mode, stay silent.
-        if (!ringOnSilent && isDeviceSilent) {
+        // Strictly respect device Silent / Vibrate / muted notification volume unless user opted into ringOnSilent.
+        if (!ringOnSilent && (isDeviceSilent || isDeviceVibrate || notifVol <= 0)) {
+            if (isDeviceVibrate) {
+                triggerGentleVibration(isPreAlert)
+            }
+            val reason = when {
+                isDeviceSilent -> "الهاتف في الوضع الصامت"
+                isDeviceVibrate -> "الهاتف في وضع الاهتزاز"
+                else -> "صوت التنبيهات في الهاتف مكتوم"
+            }
             postSilentInfoNotification(
                 prayerName = prayerName,
                 isPreAlert = isPreAlert,
                 preMinutes = preMinutes,
-                reason = "الهاتف في الوضع الصامت"
+                reason = reason
             )
             cleanupPlayback()
             stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
         }
+
+        acquireWakeLock()
 
         if (flipToSilence) {
             FlipToSilenceDetector.checkIfInitiallyFaceDown(this) { isFaceDown ->
@@ -157,6 +162,7 @@ class PrayerAudioService : Service() {
                     stopForegroundCompat()
                     stopSelf()
                 } else {
+                    promoteNotificationWithFullScreenIntent(prayerName, city, isPreAlert, preMinutes, isTest)
                     startAudioAndMonitorFlip(
                         sessionId = sessionId,
                         prayerKey = prayerKey,
@@ -172,6 +178,7 @@ class PrayerAudioService : Service() {
                 }
             }
         } else {
+            promoteNotificationWithFullScreenIntent(prayerName, city, isPreAlert, preMinutes, isTest)
             startAudioAndMonitorFlip(
                 sessionId = sessionId,
                 prayerKey = prayerKey,
@@ -189,6 +196,41 @@ class PrayerAudioService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun promoteNotificationWithFullScreenIntent(
+        prayerName: String,
+        city: String,
+        isPreAlert: Boolean,
+        preMinutes: Int,
+        isTest: Boolean
+    ) {
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            nm.notify(
+                NOTIFICATION_ID,
+                buildNotification(
+                    prayerName = prayerName,
+                    city = city,
+                    isPreAlert = isPreAlert,
+                    preMinutes = preMinutes,
+                    isTest = isTest,
+                    includeFullScreenIntent = true
+                )
+            )
+        }
+    }
+
     private fun startAudioAndMonitorFlip(
         sessionId: Int,
         prayerKey: String,
@@ -203,22 +245,29 @@ class PrayerAudioService : Service() {
     ) {
         if (sessionId != currentSessionId) return
 
-        val alarmAttrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        val ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        val notifVol = audioManager?.getStreamVolume(AudioManager.STREAM_NOTIFICATION) ?: 1
+        val useAlarmStream = ringOnSilent && (ringerMode != AudioManager.RINGER_MODE_NORMAL || notifVol <= 0)
+
+        val playbackAttrs = AudioAttributes.Builder()
+            .setUsage(
+                if (useAlarmStream) AudioAttributes.USAGE_ALARM
+                else AudioAttributes.USAGE_NOTIFICATION
+            )
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        requestAlarmAudioFocus(alarmAttrs)
-        ensureAlarmStreamAudible(ringOnSilent)
+        requestPlaybackAudioFocus(playbackAttrs, useAlarmStream)
 
         val started = playResolvedAudio(
+            sessionId = sessionId,
             prayerKey = prayerKey,
             prayerName = prayerName,
             soundPath = soundPath,
             fallbackRaw = fallbackRaw,
             soundMode = soundMode,
             isPreAlert = isPreAlert,
-            alarmAttrs = alarmAttrs
+            alarmAttrs = playbackAttrs
         )
 
         if (!started) {
@@ -261,6 +310,7 @@ class PrayerAudioService : Service() {
     }
 
     private fun playResolvedAudio(
+        sessionId: Int,
         prayerKey: String,
         prayerName: String,
         soundPath: String?,
@@ -273,16 +323,14 @@ class PrayerAudioService : Service() {
 
         // 0. Per-prayer pre-alert: dedicated Fajr sound (fagr.mp3) vs Arabic spoken prayer-name alert
         if (isPreAlert && soundPath.isNullOrEmpty() && fallbackRaw == "fagr" && soundMode == "audio") {
-            if (tryPlayRawResource("fagr", alarmAttrs, maxDurationMs)) {
+            if (tryPlayRawResource(sessionId, "fagr", alarmAttrs, maxDurationMs)) {
                 return true
             }
-            val sessionId = currentSessionId
             return FajrPreAlertPlayer.speak(this, prayerKey, prayerName, alarmAttrs) {
                 if (sessionId == currentSessionId) finishPlaybackAndStop()
             }
         }
         if (isPreAlert && (soundMode == "prayer_name_voice" || fallbackRaw == "prayer_name_voice")) {
-            val sessionId = currentSessionId
             return FajrPreAlertPlayer.speak(this, prayerKey, prayerName, alarmAttrs) {
                 if (sessionId == currentSessionId) finishPlaybackAndStop()
             }
@@ -290,86 +338,114 @@ class PrayerAudioService : Service() {
 
         // 1. System default ringtone/alarm mode
         if (soundMode == "system") {
-            return playSystemSound(alarmAttrs, if (isPreAlert) 6_000L else 15_000L)
+            return playSystemSound(sessionId, alarmAttrs, if (isPreAlert) 6_000L else 15_000L)
         }
 
-        // 2. Custom or cached local file path
+        // 2. Custom or cached local file path (already validated via isSafeAppAudioPath)
         if (!soundPath.isNullOrEmpty()) {
             val file = File(soundPath)
-            if (file.exists() && file.length() > 1024) {
-                if (tryPlayFile(file.absolutePath, alarmAttrs, maxDurationMs)) {
+            if (file.exists() && file.length() > 1024L) {
+                if (tryPlayFile(sessionId, file.absolutePath, alarmAttrs, maxDurationMs)) {
                     return true
                 }
             }
         }
 
         // 3. Bundled res/raw resource fallback (guaranteed offline)
-        if (tryPlayRawResource(fallbackRaw, alarmAttrs, maxDurationMs)) {
+        if (tryPlayRawResource(sessionId, fallbackRaw, alarmAttrs, maxDurationMs)) {
             return true
         }
 
         // 4. Last-resort fallback to bundled azan.mp3 or system alarm
-        if (fallbackRaw != "azan" && tryPlayRawResource("azan", alarmAttrs, maxDurationMs)) {
+        if (fallbackRaw != "azan" && tryPlayRawResource(sessionId, "azan", alarmAttrs, maxDurationMs)) {
             return true
         }
-        return playSystemSound(alarmAttrs, 10_000L)
+        return playSystemSound(sessionId, alarmAttrs, 10_000L)
     }
 
-    private fun tryPlayFile(path: String, alarmAttrs: AudioAttributes, maxDurationMs: Long): Boolean {
+    private fun tryPlayFile(
+        sessionId: Int,
+        path: String,
+        alarmAttrs: AudioAttributes,
+        maxDurationMs: Long
+    ): Boolean {
+        var mp: MediaPlayer? = null
         return try {
-            val mp = MediaPlayer().apply {
+            mp = MediaPlayer().apply {
                 setAudioAttributes(alarmAttrs)
                 setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
                 setDataSource(path)
+                setOnPreparedListener { player ->
+                    if (sessionId == currentSessionId) {
+                        runCatching { player.start() }.onFailure { finishPlaybackAndStop() }
+                    } else {
+                        runCatching { player.release() }
+                    }
+                }
                 setOnCompletionListener {
-                    finishPlaybackAndStop()
+                    if (sessionId == currentSessionId) finishPlaybackAndStop()
                 }
                 setOnErrorListener { _, _, _ ->
-                    finishPlaybackAndStop()
+                    if (sessionId == currentSessionId) finishPlaybackAndStop()
                     true
                 }
-                prepare()
-                start()
+                prepareAsync()
             }
             mediaPlayer = mp
-            mainHandler.postDelayed({ finishPlaybackAndStop() }, maxDurationMs)
+            mainHandler.postDelayed({ if (sessionId == currentSessionId) finishPlaybackAndStop() }, maxDurationMs)
             true
         } catch (e: Exception) {
+            runCatching { mp?.release() }
             e.printStackTrace()
             false
         }
     }
 
-    private fun tryPlayRawResource(rawName: String, alarmAttrs: AudioAttributes, maxDurationMs: Long): Boolean {
+    private fun tryPlayRawResource(
+        sessionId: Int,
+        rawName: String,
+        alarmAttrs: AudioAttributes,
+        maxDurationMs: Long
+    ): Boolean {
+        val resId = resources.getIdentifier(rawName, "raw", packageName)
+        if (resId == 0) return false
+        var mp: MediaPlayer? = null
         return try {
-            val resId = resources.getIdentifier(rawName, "raw", packageName)
-            if (resId == 0) return false
-            val afd = resources.openRawResourceFd(resId) ?: return false
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(alarmAttrs)
-                setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
-                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                afd.close()
-                setOnCompletionListener {
-                    finishPlaybackAndStop()
+            val prepared = resources.openRawResourceFd(resId)?.use { afd ->
+                mp = MediaPlayer().apply {
+                    setAudioAttributes(alarmAttrs)
+                    setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    setOnPreparedListener { player ->
+                        if (sessionId == currentSessionId) {
+                            runCatching { player.start() }.onFailure { finishPlaybackAndStop() }
+                        } else {
+                            runCatching { player.release() }
+                        }
+                    }
+                    setOnCompletionListener {
+                        if (sessionId == currentSessionId) finishPlaybackAndStop()
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        if (sessionId == currentSessionId) finishPlaybackAndStop()
+                        true
+                    }
+                    prepareAsync()
                 }
-                setOnErrorListener { _, _, _ ->
-                    finishPlaybackAndStop()
-                    true
-                }
-                prepare()
-                start()
-            }
+                true
+            } ?: false
+            if (!prepared) return false
             mediaPlayer = mp
-            mainHandler.postDelayed({ finishPlaybackAndStop() }, maxDurationMs)
+            mainHandler.postDelayed({ if (sessionId == currentSessionId) finishPlaybackAndStop() }, maxDurationMs)
             true
         } catch (e: Exception) {
+            runCatching { mp?.release() }
             e.printStackTrace()
             false
         }
     }
 
-    private fun playSystemSound(alarmAttrs: AudioAttributes, durationMs: Long): Boolean {
+    private fun playSystemSound(sessionId: Int, alarmAttrs: AudioAttributes, durationMs: Long): Boolean {
         return try {
             val alertUri: Uri? = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -379,11 +455,15 @@ class PrayerAudioService : Service() {
                 r.audioAttributes = alarmAttrs
             } else {
                 @Suppress("DEPRECATION")
-                r.streamType = AudioManager.STREAM_ALARM
+                r.streamType = if (alarmAttrs.usage == AudioAttributes.USAGE_ALARM) {
+                    AudioManager.STREAM_ALARM
+                } else {
+                    AudioManager.STREAM_NOTIFICATION
+                }
             }
             r.play()
             ringtone = r
-            mainHandler.postDelayed({ finishPlaybackAndStop() }, durationMs)
+            mainHandler.postDelayed({ if (sessionId == currentSessionId) finishPlaybackAndStop() }, durationMs)
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -392,44 +472,18 @@ class PrayerAudioService : Service() {
     }
 
     private fun finishPlaybackAndStop() {
+        currentSessionId++
         cleanupPlayback()
         stopForegroundCompat()
         stopSelf()
     }
 
-    private fun ensureAlarmStreamAudible(ringOnSilent: Boolean) {
-        if (!ringOnSilent) return
+    private fun requestPlaybackAudioFocus(attrs: AudioAttributes, useAlarmStream: Boolean) {
         val am = audioManager ?: return
-        try {
-            val currentVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
-            if (currentVol <= 0) {
-                originalAlarmVolume = currentVol
-                val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-                val targetVol = (maxVol * 0.7f).toInt().coerceAtLeast(1)
-                am.setStreamVolume(AudioManager.STREAM_ALARM, targetVol, 0)
-                didBoostAlarmVolume = true
-            }
-        } catch (_: Exception) {}
-    }
-
-    private fun restoreAlarmStreamVolume() {
-        if (!didBoostAlarmVolume) return
-        val am = audioManager
-        if (am != null && originalAlarmVolume >= 0) {
-            try {
-                am.setStreamVolume(AudioManager.STREAM_ALARM, originalAlarmVolume, 0)
-            } catch (_: Exception) {}
-        }
-        didBoostAlarmVolume = false
-        originalAlarmVolume = -1
-    }
-
-    private fun requestAlarmAudioFocus(alarmAttrs: AudioAttributes) {
-        val am = audioManager ?: return
-        try {
+        runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                    .setAudioAttributes(alarmAttrs)
+                    .setAudioAttributes(attrs)
                     .setAcceptsDelayedFocusGain(false)
                     .setOnAudioFocusChangeListener { }
                     .build()
@@ -437,14 +491,15 @@ class PrayerAudioService : Service() {
                 audioFocusRequest = req
             } else {
                 @Suppress("DEPRECATION")
-                am.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                val stream = if (useAlarmStream) AudioManager.STREAM_ALARM else AudioManager.STREAM_NOTIFICATION
+                am.requestAudioFocus(null, stream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             }
-        } catch (_: Exception) {}
+        }
     }
 
     private fun abandonAlarmAudioFocus() {
         val am = audioManager ?: return
-        try {
+        runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
                 audioFocusRequest = null
@@ -452,11 +507,11 @@ class PrayerAudioService : Service() {
                 @Suppress("DEPRECATION")
                 am.abandonAudioFocus(null)
             }
-        } catch (_: Exception) {}
+        }
     }
 
     private fun triggerGentleVibration(isPreAlert: Boolean) {
-        try {
+        runCatching {
             val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
             val pattern = if (isPreAlert) {
                 longArrayOf(0, 350, 200, 350)
@@ -469,68 +524,56 @@ class PrayerAudioService : Service() {
                 @Suppress("DEPRECATION")
                 vibrator.vibrate(pattern, -1)
             }
-        } catch (_: Exception) {}
+        }
     }
 
     private fun acquireWakeLock() {
-        try {
+        runCatching {
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
             if (wakeLock?.isHeld == true) return
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wird:prayer_audio_lock").apply {
                 acquire(320_000L)
             }
-        } catch (_: Exception) {}
+        }
     }
 
     private fun releaseWakeLock() {
-        try {
+        runCatching {
             if (wakeLock?.isHeld == true) {
                 wakeLock?.release()
             }
-        } catch (_: Exception) {}
+        }
         wakeLock = null
     }
 
     private fun cleanupPlayback() {
         isPlaying = false
-        mainHandler.removeCallbacksAndMessages(null)
-        flipMonitor.stop()
-        volumeMonitor.stop()
-
-        try {
-            mediaPlayer?.stop()
-        } catch (_: Exception) {}
-        try {
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
+        runCatching { mainHandler.removeCallbacksAndMessages(null) }
+        runCatching { flipMonitor.stop() }
+        runCatching { volumeMonitor.stop() }
+        runCatching { mediaPlayer?.stop() }
+        runCatching { mediaPlayer?.release() }
         mediaPlayer = null
-
-        try {
-            ringtone?.stop()
-        } catch (_: Exception) {}
+        runCatching { ringtone?.stop() }
         ringtone = null
-
-        FajrPreAlertPlayer.stop()
-
-        try {
+        runCatching { FajrPreAlertPlayer.stop() }
+        runCatching {
             val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             vibrator?.cancel()
-        } catch (_: Exception) {}
-
-        restoreAlarmStreamVolume()
+        }
         abandonAlarmAudioFocus()
         releaseWakeLock()
     }
 
     private fun stopForegroundCompat() {
-        try {
+        runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } else {
                 @Suppress("DEPRECATION")
                 stopForeground(true)
             }
-        } catch (_: Exception) {}
+        }
     }
 
     override fun onDestroy() {
@@ -541,16 +584,16 @@ class PrayerAudioService : Service() {
     private fun createSilentNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "أذان وتنبيهات الصلاة",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "إشعار مرئي لأذان الصلاة وتنبيه الاستعداد بدون تكرار الصوت"
+                description = "إشعار مرئي لأذان الصلاة وتنبيه الاستعداد يحترم وضع الهاتف ومستوى صوته"
                 enableVibration(false)
                 setSound(null, null)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                setBypassDnd(true)
             }
             nm.createNotificationChannel(channel)
         }
@@ -561,27 +604,20 @@ class PrayerAudioService : Service() {
         city: String,
         isPreAlert: Boolean,
         preMinutes: Int,
-        isTest: Boolean
+        isTest: Boolean,
+        includeFullScreenIntent: Boolean
     ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val openPendingIntent = PendingIntent.getActivity(
-            this,
-            NOTIFICATION_ID,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-        )
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        val openPendingIntent = PendingIntent.getActivity(this, NOTIFICATION_ID, openIntent, piFlags)
 
         val stopIntent = Intent(this, PrayerAlarmReceiver::class.java).apply {
             action = PrayerAlarmReceiver.ACTION_STOP_PRAYER_AUDIO
         }
-        val stopPendingIntent = PendingIntent.getBroadcast(
-            this,
-            NOTIFICATION_ID + 1,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-        )
+        val stopPendingIntent = PendingIntent.getBroadcast(this, NOTIFICATION_ID + 1, stopIntent, piFlags)
 
         val title = when {
             isTest && isPreAlert -> "🔔 تجربة تنبيه الاستعداد للصلاة"
@@ -591,7 +627,7 @@ class PrayerAudioService : Service() {
         }
 
         val body = when {
-            isTest -> "تجربة الصوت (يرن حتى في الصامت، واقلب الهاتف لكتمه 🔕)"
+            isTest -> "تجربة الصوت (يحترم مستوى صوت الهاتف والوضع الصامت، واقلب الهاتف لكتمه 🔕)"
             isPreAlert -> "بقي $preMinutes دقيقة على أذان $prayerName.. تأهب بالوضوء والاستعداد 🤲"
             city.isNotEmpty() -> "حي على الصلاة.. حي على الفلاح • أذان $prayerName حسب توقيت $city"
             else -> "حي على الصلاة.. حي على الفلاح • أذان $prayerName"
@@ -599,7 +635,7 @@ class PrayerAudioService : Service() {
 
         val logoBitmap = BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setLargeIcon(logoBitmap)
             .setContentTitle(title)
@@ -615,13 +651,17 @@ class PrayerAudioService : Service() {
             .setColor(Color.parseColor("#083B29"))
             .setOngoing(true)
             .setContentIntent(openPendingIntent)
-            .setFullScreenIntent(openPendingIntent, true)
             .addAction(
                 android.R.drawable.ic_media_pause,
                 "✕ إيقاف الصوت",
                 stopPendingIntent
             )
-            .build()
+
+        if (includeFullScreenIntent) {
+            builder.setFullScreenIntent(openPendingIntent, true)
+        }
+
+        return builder.build()
     }
 
     private fun postSilentInfoNotification(

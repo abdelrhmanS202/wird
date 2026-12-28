@@ -5,10 +5,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_consumer.dart';
-import '../../../../core/network/dio_consumer.dart';
 import '../../../../core/services/general_dhikr_service.dart';
 import '../../../../core/services/hadith_treasures_service.dart';
 import '../../../../core/services/sunnah_reminders_service.dart';
+import '../../../quran/data/services/mushaf_bookmark_service.dart';
 import '../models/prayer_times_model.dart';
 import 'prayer_sound_cache_service.dart';
 
@@ -61,7 +61,7 @@ class PrayerTimesService {
   double? get savedLat => _prefs.getDouble(_prefLatKey) ?? 30.2994;
   double? get savedLng => _prefs.getDouble(_prefLngKey) ?? 31.7431;
   bool get useGps => _prefs.getBool(_prefUseGpsKey) ?? false;
-  String get savedAzanVoice => _prefs.getString(_prefAzanVoiceKey) ?? 'makkah';
+  String get savedAzanVoice => _prefs.getString(_prefAzanVoiceKey) ?? 'naqshbandi';
   String get savedFullAddress =>
       _prefs.getString(_prefFullAddressKey) ?? 'جمهورية مصر العربية • الشرقية • العاشر من رمضان';
   String get savedPreSound => _prefs.getString(_prefPreSoundKey) ?? 'takbeer_gentle';
@@ -73,11 +73,16 @@ class PrayerTimesService {
         for (final key in prayerKeys) key: isAzanEnabledForPrayer(key),
       };
   bool get isPreAlertEnabled => _prefs.getBool(_prefPreAlertEnabledKey) ?? true;
+  int get preAlertMinutes => (_prefs.getInt('pre_alert_minutes') ?? 15).clamp(1, 60);
+
+  Future<void> savePreAlertMinutes(int minutes) async {
+    await _prefs.setInt('pre_alert_minutes', minutes.clamp(1, 60));
+  }
   String? get customAzanPath => _prefs.getString(_prefCustomAzanPathKey);
   String? get customAzanName => _prefs.getString(_prefCustomAzanNameKey);
   String? get customPreSoundPath => _prefs.getString(_prefCustomPreSoundPathKey);
   String? get customPreSoundName => _prefs.getString(_prefCustomPreSoundNameKey);
-  bool get isRingOnSilentEnabled => _prefs.getBool(_prefRingOnSilentKey) ?? true;
+  bool get isRingOnSilentEnabled => _prefs.getBool(_prefRingOnSilentKey) ?? false;
   bool get isFlipToSilenceEnabled => _prefs.getBool(_prefFlipToSilenceKey) ?? true;
   bool get isFajrSpecialAzanEnabled => _prefs.getBool(_prefFajrSpecialAzanKey) ?? true;
   String get savedFajrAzanVoice => _prefs.getString(_prefFajrAzanVoiceKey) ?? savedAzanVoice;
@@ -230,6 +235,10 @@ class PrayerTimesService {
                 ),
               );
 
+              // Persist real GPS coordinates so QiblaCompassScreen and offline calculations stay accurate
+              await _prefs.setDouble(_prefLatKey, position.latitude);
+              await _prefs.setDouble(_prefLngKey, position.longitude);
+
               // Reverse geocoding for Arabic city name
               try {
                 final geoRes = await _dio.get(
@@ -323,15 +332,7 @@ class PrayerTimesService {
     return PrayerTimesModel.defaultCairo();
   }
 
-  bool get _hasAuthToken {
-    final consumer = _apiConsumer;
-    if (consumer == null) return false;
-    if (consumer is DioConsumer) {
-      final auth = consumer.client.options.headers['Authorization'];
-      return auth != null && auth.toString().isNotEmpty;
-    }
-    return true;
-  }
+  bool get _hasAuthToken => _apiConsumer?.hasToken ?? false;
 
   /// Fetches per-user prayer & Adhan preferences from the Laravel backend.
   Future<bool> fetchSettingsFromBackend() async {
@@ -401,6 +402,18 @@ class PrayerTimesService {
       } else if (data.containsKey('mushaf_bookmark_page') && data['mushaf_bookmark_page'] == null) {
         await saveMushafBookmarkPage(null);
       }
+      if (data['mushaf_bookmarks'] is List) {
+        final remoteUserId = (data['user_id'] as num?)?.toInt() ?? MushafBookmarkService.instance.activeUserId;
+        if (remoteUserId > 0) {
+          await MushafBookmarkService.instance.applyFromBackendList(
+            data['mushaf_bookmarks'] as List,
+            userId: remoteUserId,
+          );
+        }
+      }
+      if (data['pre_alert_minutes'] is num) {
+        await savePreAlertMinutes((data['pre_alert_minutes'] as num).toInt());
+      }
       await GeneralDhikrService.instance.applyFromBackendMap(data);
       await SunnahRemindersService.instance.applyFromBackendMap(data);
       await HadithTreasuresService.instance.applyFromBackendMap(data);
@@ -461,8 +474,10 @@ class PrayerTimesService {
           'azan_enabled': isAzanEnabled,
           'azan_enabled_prayers': enabledAzanPrayers,
           'mushaf_bookmark_page': mushafBookmarkPage,
+          if (!MushafBookmarkService.instance.isGuest && MushafBookmarkService.instance.isLoaded)
+            'mushaf_bookmarks': MushafBookmarkService.instance.exportAsJsonList(),
           'pre_alert_enabled': isPreAlertEnabled,
-          'pre_alert_minutes': 15,
+          'pre_alert_minutes': preAlertMinutes,
           'ring_on_silent': isRingOnSilentEnabled,
           'flip_to_silence': isFlipToSilenceEnabled,
           'use_fajr_special_azan': isFajrSpecialAzanEnabled,
@@ -495,9 +510,9 @@ class PrayerTimesService {
         'display_name': fileName,
         'audio': await MultipartFile.fromFile(filePath, filename: fileName),
       });
-      await _apiConsumer.post(
+      await _apiConsumer.postMultipart(
         ApiEndpoints.prayerCustomAudio,
-        body: formData,
+        formData: formData,
       );
     } catch (_) {}
   }

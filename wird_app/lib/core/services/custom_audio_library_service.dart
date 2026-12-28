@@ -4,6 +4,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../constants/api_endpoints.dart';
+import '../di/injection_container.dart' as di;
+import '../network/api_consumer.dart';
 import 'permission_manager_service.dart';
 
 class CustomAudioItem {
@@ -85,7 +88,7 @@ class CustomAudioLibraryService {
   /// saves it in the local library, and optionally uploads it to the backend.
   Future<CustomAudioItem?> pickAndSaveAudio({
     required String category,
-    Dio? dio,
+    ApiConsumer? apiConsumer,
   }) async {
     final picked = await PermissionManagerService.instance.pickCustomAudioFile(category);
     if (picked == null) return null;
@@ -94,33 +97,55 @@ class CustomAudioLibraryService {
     final name = picked['name'] ?? 'صوت مخصص';
     if (sourcePath.isEmpty) return null;
 
+    const allowedExts = {'mp3', 'm4a', 'wav', 'ogg', 'oga', 'aac'};
+    const maxAudioBytes = 15 * 1024 * 1024; // 15 MB (aligned with backend)
+
     String persistedPath = sourcePath;
     if (!kIsWeb) {
       try {
+        final srcFile = File(sourcePath);
+        if (!await srcFile.exists()) return null;
+        if (await srcFile.length() > maxAudioBytes) return null;
+
         final supportDir = await getApplicationSupportDirectory();
         final libDir = Directory('${supportDir.path}/custom_audio_library');
         if (!await libDir.exists()) {
           await libDir.create(recursive: true);
         }
-        final uniqueName = '${category}_${DateTime.now().millisecondsSinceEpoch}.audio';
-        final copied = await File(sourcePath).copy('${libDir.path}/$uniqueName');
+        String ext = 'mp3';
+        for (final candidate in [sourcePath, name]) {
+          final dot = candidate.lastIndexOf('.');
+          if (dot != -1 && dot < candidate.length - 1) {
+            final parsed = candidate.substring(dot + 1).toLowerCase().trim();
+            if (allowedExts.contains(parsed)) {
+              ext = parsed;
+              break;
+            }
+          }
+        }
+        final uniqueName = '${category}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+        final copied = await srcFile.copy('${libDir.path}/$uniqueName');
         persistedPath = copied.path;
       } catch (_) {}
     }
 
     int? backendId;
     String? remoteUrl;
-    if (dio != null) {
+    final consumer = apiConsumer ?? (di.sl.isRegistered<ApiConsumer>() ? di.sl<ApiConsumer>() : null);
+    if (consumer != null && consumer.hasToken) {
       try {
         final formData = FormData.fromMap({
           'category': category,
           'display_name': name,
           'audio': await MultipartFile.fromFile(persistedPath, filename: name),
         });
-        final resp = await dio.post('/custom-audios', data: formData);
-        final data = resp.data?['data'];
+        final resp = await consumer.postMultipart(
+          ApiEndpoints.customAudios,
+          formData: formData,
+        );
+        final data = resp is Map ? resp['data'] : null;
         if (data is Map) {
-          backendId = data['id'] as int?;
+          backendId = (data['id'] as num?)?.toInt();
           remoteUrl = data['public_url'] as String?;
         }
       } catch (_) {}
@@ -142,7 +167,7 @@ class CustomAudioLibraryService {
     return item;
   }
 
-  Future<void> deleteItem(String id, {Dio? dio}) async {
+  Future<void> deleteItem(String id, {ApiConsumer? apiConsumer}) async {
     final existing = await getAll();
     final target = existing.where((e) => e.id == id).firstOrNull;
     existing.removeWhere((e) => e.id == id);
@@ -154,9 +179,10 @@ class CustomAudioLibraryService {
         if (await f.exists()) await f.delete();
       } catch (_) {}
 
-      if (dio != null && target.backendId != null) {
+      final consumer = apiConsumer ?? (di.sl.isRegistered<ApiConsumer>() ? di.sl<ApiConsumer>() : null);
+      if (consumer != null && consumer.hasToken && target.backendId != null) {
         try {
-          await dio.delete('/custom-audios/${target.backendId}');
+          await consumer.delete('${ApiEndpoints.customAudios}/${target.backendId}');
         } catch (_) {}
       }
     }

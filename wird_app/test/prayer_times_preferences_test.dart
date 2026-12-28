@@ -40,7 +40,13 @@ class _FakeApiConsumer implements ApiConsumer {
   Future<dynamic> post(String path, {dynamic body, Map<String, dynamic>? queryParameters, Map<String, String>? headers}) async => {'status': true};
 
   @override
+  Future<dynamic> postMultipart(String path, {required dynamic formData, Map<String, dynamic>? queryParameters, Map<String, String>? headers}) async => {'status': true};
+
+  @override
   Future<dynamic> delete(String path, {dynamic body, Map<String, dynamic>? queryParameters, Map<String, String>? headers}) async => {'status': true};
+
+  @override
+  bool get hasToken => true;
 
   @override
   void setToken(String token) {}
@@ -53,14 +59,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('PrayerTimesService Preferences Persistence Tests', () {
-    test('Default values for azan, pre-alert, silent ring, and flip-to-silence are true', () async {
+    test('Default values for azan, pre-alert, and flip-to-silence are true while silent ring defaults to false', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final service = PrayerTimesService(prefs: prefs);
 
       expect(service.isAzanEnabled, isTrue);
       expect(service.isPreAlertEnabled, isTrue);
-      expect(service.isRingOnSilentEnabled, isTrue);
+      expect(service.isRingOnSilentEnabled, isFalse);
       expect(service.isFlipToSilenceEnabled, isTrue);
     });
 
@@ -128,8 +134,10 @@ void main() {
   group('AzanVoicesCatalog & PrayerSoundCacheService Tests', () {
     test('Catalog provides reliable offline raw fallbacks for all voices and pre-prayer sounds', () {
       expect(AzanVoicesCatalog.voices.length, greaterThanOrEqualTo(25));
+      expect(AzanVoicesCatalog.voices.first.id, 'naqshbandi');
+      expect(AzanVoicesCatalog.voices.first.category, 'egypt');
       for (final voice in AzanVoicesCatalog.voices) {
-        expect(voice.rawName, anyOf('azan', 'azan_12'));
+        expect(voice.rawName, anyOf('azan', 'azan_12', 'azan_naqshbandi'));
         expect(voice.assetPath, isNotEmpty);
         expect(voice.category, isNotEmpty);
       }
@@ -187,7 +195,7 @@ void main() {
           downloadIfMissing: false,
         );
         expect(fallbackRes.filePath, isEmpty);
-        expect(fallbackRes.fallbackRawName, 'azan');
+        expect(fallbackRes.fallbackRawName, 'azan_naqshbandi');
       } finally {
         if (await tempDir.exists()) {
           await tempDir.delete(recursive: true);

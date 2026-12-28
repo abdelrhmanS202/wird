@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api_endpoints.dart';
 import '../network/api_consumer.dart';
-import '../network/dio_consumer.dart';
 
 class HadithTreasuresConfig {
   final bool dailyEnabled;
@@ -92,22 +91,18 @@ class HadithTreasuresService {
     await prefs.setString(_kDailyTime, config.dailyTime);
     await prefs.setString(_kSelectedIds, jsonEncode(config.selectedIds));
 
-    if (apiConsumer != null) {
-      final hasAuth = apiConsumer is! DioConsumer ||
-          (apiConsumer.client.options.headers['Authorization']?.toString().isNotEmpty ?? false);
-      if (hasAuth) {
-        try {
-          await apiConsumer.put(
-            ApiEndpoints.prayerSettings,
-            body: {
-              'hadith_treasures_daily_enabled': config.dailyEnabled,
-              'hadith_treasures_sunrise_sunset_enabled': config.sunriseSunsetEnabled,
-              'hadith_treasures_daily_time': config.dailyTime,
-              'hadith_treasures_selected_ids': config.selectedIds,
-            },
-          );
-        } catch (_) {}
-      }
+    if (apiConsumer != null && apiConsumer.hasToken) {
+      try {
+        await apiConsumer.put(
+          ApiEndpoints.prayerSettings,
+          body: {
+            'hadith_treasures_daily_enabled': config.dailyEnabled,
+            'hadith_treasures_sunrise_sunset_enabled': config.sunriseSunsetEnabled,
+            'hadith_treasures_daily_time': config.dailyTime,
+            'hadith_treasures_selected_ids': config.selectedIds,
+          },
+        );
+      } catch (_) {}
     }
   }
 }

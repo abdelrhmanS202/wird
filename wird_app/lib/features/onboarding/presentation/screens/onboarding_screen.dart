@@ -41,10 +41,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _OnboardingItem(
       icon: Icons.shield_rounded,
       secondaryIcon: Icons.public_off_rounded,
-      title: 'درع الحماية وحظر الإباحيات',
-      highlightText: 'عفة وبصيرة وحفظ للقلب',
+      title: 'درع الحماية والتصفح الآمن',
+      highlightText: 'تصفح آمن وحفظ للعين والقلب',
       description:
-          'فلترة تلقائية صارمة لحجب المواقع الإباحية ومحركات البحث المخلة عبر خوادم DNS العائلية والـ VPN المحلي لحماية عينك ونفسك.',
+          'فلترة تلقائية ذكية لحجب المواقع الضارة والمحتوى غير اللائق عبر خوادم DNS العائلية الآمنة لحماية نفسك وأسرتك.',
       accentColor: Color(0xFF0F5A3B),
     ),
     _OnboardingItem(

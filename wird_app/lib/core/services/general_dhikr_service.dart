@@ -2,7 +2,6 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api_endpoints.dart';
 import '../network/api_consumer.dart';
-import '../network/dio_consumer.dart';
 
 class GeneralDhikrConfig {
   final bool enabled;
@@ -211,9 +210,7 @@ class GeneralDhikrService {
     };
 
     if (apiConsumer != null) {
-      final hasAuth = apiConsumer is! DioConsumer ||
-          (apiConsumer.client.options.headers['Authorization']?.toString().isNotEmpty ?? false);
-      if (hasAuth) {
+      if (apiConsumer.hasToken) {
         try {
           await apiConsumer.put(ApiEndpoints.prayerSettings, body: payload);
         } catch (_) {}

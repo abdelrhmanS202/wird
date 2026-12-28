@@ -11,6 +11,8 @@ import 'prayer_times_state.dart';
 class PrayerTimesCubit extends Cubit<PrayerTimesState> {
   final PrayerTimesService _service;
   Timer? _countdownTimer;
+  String? _loadedDateStr;
+  bool _isReloadingForNewDay = false;
 
   PrayerTimesCubit({required PrayerTimesService service})
       : _service = service,
@@ -18,21 +20,27 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
 
   PrayerTimesService get service => _service;
 
+  String _formatDate(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
   Future<void> loadPrayerTimes({bool forceRefresh = false}) async {
+    if (isClosed) return;
     emit(PrayerTimesLoading());
     try {
       final timings = await _service.getTodayTimings(forceRefresh: forceRefresh);
+      if (isClosed) return;
+      _loadedDateStr = _formatDate(DateTime.now());
       final next = timings.getNextPrayer();
 
       final azanEnabled = _service.isAzanEnabled;
       final preAlertEnabled = _service.isPreAlertEnabled;
 
-      // Schedule notifications for today's prayers and 15-minute reminders
+      // Schedule notifications for today's prayers and user's configured pre-alert minutes
       NotificationService.instance.scheduleDailyPrayers(
         timings: timings,
         enableAzan: azanEnabled,
         enablePreAlert: preAlertEnabled,
-        preAlertMinutes: 15,
+        preAlertMinutes: _service.preAlertMinutes,
         prayerService: _service,
       );
 
@@ -68,6 +76,7 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
         );
       }));
 
+      if (isClosed) return;
       emit(PrayerTimesLoaded(
         timings: timings,
         nextPrayer: next,
@@ -81,6 +90,7 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
 
       _startTimer();
     } catch (e) {
+      if (isClosed) return;
       emit(PrayerTimesError('تعذر جلب مواقيت الصلاة: ${e.toString()}'));
     }
   }
@@ -88,12 +98,27 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
   void _startTimer() {
     _countdownTimer?.cancel();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (isClosed) {
+        timer.cancel();
+        return;
+      }
       final currentState = state;
       if (currentState is PrayerTimesLoaded) {
         final now = DateTime.now();
+        final todayStr = _formatDate(now);
+        if (_loadedDateStr != null && todayStr != _loadedDateStr && !_isReloadingForNewDay) {
+          _isReloadingForNewDay = true;
+          unawaited(
+            loadPrayerTimes(forceRefresh: true).whenComplete(() {
+              _isReloadingForNewDay = false;
+            }),
+          );
+          return;
+        }
         final next = currentState.timings.getNextPrayer(now);
         final rem = next.targetDateTime.difference(now);
 
+        if (isClosed) return;
         emit(currentState.copyWith(
           nextPrayer: next,
           remaining: rem.isNegative ? Duration.zero : rem,
@@ -114,11 +139,13 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
     if (currentState is PrayerTimesLoaded) {
       final newVal = !currentState.enableAzan;
       await _service.saveAzanEnabled(newVal);
+      if (isClosed) return;
       emit(currentState.copyWith(enableAzan: newVal));
       await NotificationService.instance.scheduleDailyPrayers(
         timings: currentState.timings,
         enableAzan: newVal,
         enablePreAlert: currentState.enablePreAlert,
+        preAlertMinutes: _service.preAlertMinutes,
         prayerService: _service,
       );
       unawaited(_service.syncSettingsToBackend());
@@ -128,6 +155,7 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
   Future<void> togglePrayerAzan(String prayerKey) async {
     final newVal = !_service.isAzanEnabledForPrayer(prayerKey);
     await _service.saveAzanEnabledForPrayer(prayerKey, newVal);
+    if (isClosed) return;
 
     final currentState = state;
     if (currentState is PrayerTimesLoaded) {
@@ -136,6 +164,7 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
         timings: currentState.timings,
         enableAzan: currentState.enableAzan,
         enablePreAlert: currentState.enablePreAlert,
+        preAlertMinutes: _service.preAlertMinutes,
         prayerService: _service,
       );
       unawaited(_service.syncSettingsToBackend());
@@ -147,15 +176,33 @@ class PrayerTimesCubit extends Cubit<PrayerTimesState> {
     if (currentState is PrayerTimesLoaded) {
       final newVal = !currentState.enablePreAlert;
       await _service.savePreAlertEnabled(newVal);
+      if (isClosed) return;
       emit(currentState.copyWith(enablePreAlert: newVal));
       await NotificationService.instance.scheduleDailyPrayers(
         timings: currentState.timings,
         enableAzan: currentState.enableAzan,
         enablePreAlert: newVal,
+        preAlertMinutes: _service.preAlertMinutes,
         prayerService: _service,
       );
       unawaited(_service.syncSettingsToBackend());
     }
+  }
+
+  Future<void> updatePreAlertMinutes(int minutes) async {
+    await _service.savePreAlertMinutes(minutes);
+    if (isClosed) return;
+    final currentState = state;
+    if (currentState is PrayerTimesLoaded) {
+      await NotificationService.instance.scheduleDailyPrayers(
+        timings: currentState.timings,
+        enableAzan: currentState.enableAzan,
+        enablePreAlert: currentState.enablePreAlert,
+        preAlertMinutes: _service.preAlertMinutes,
+        prayerService: _service,
+      );
+    }
+    unawaited(_service.syncSettingsToBackend());
   }
 
   Future<void> updateCityAndCountry({

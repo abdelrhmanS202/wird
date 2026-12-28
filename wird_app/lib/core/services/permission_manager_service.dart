@@ -57,16 +57,19 @@ class PermissionManagerService {
       locationGranted = locStatus == LocationPermission.always || locStatus == LocationPermission.whileInUse;
     } catch (_) {}
 
-    // 2. Notifications & Exact Alarms
+    // 2. Notifications & Exact Alarms (read-only check; never trigger system prompts here)
     bool notifsGranted = false;
     bool exactAlarmGranted = true;
     if (_isAndroid) {
       final notifPlugin = FlutterLocalNotificationsPlugin()
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       notifsGranted = await notifPlugin?.areNotificationsEnabled() ?? false;
-      exactAlarmGranted = await notifPlugin?.requestExactAlarmsPermission() ?? true;
-    } else {
-      notifsGranted = true;
+      exactAlarmGranted = await notifPlugin?.canScheduleExactNotifications() ?? false;
+    } else if (!kIsWeb && Platform.isIOS) {
+      final iosPlugin = FlutterLocalNotificationsPlugin()
+          .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
+      final perms = await iosPlugin?.checkPermissions();
+      notifsGranted = perms?.isEnabled ?? false;
     }
 
     // 3. Android System Permissions via MethodChannel
@@ -113,12 +116,27 @@ class PermissionManagerService {
 
   // 2. Request Notifications & Alarms
   Future<bool> requestNotificationPermission() async {
-    if (!_isAndroid) return true;
-    final notifPlugin = FlutterLocalNotificationsPlugin()
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    final granted = await notifPlugin?.requestNotificationsPermission() ?? false;
-    await notifPlugin?.requestExactAlarmsPermission();
-    return granted;
+    if (_isAndroid) {
+      final notifPlugin = FlutterLocalNotificationsPlugin()
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      final granted = await notifPlugin?.requestNotificationsPermission() ?? false;
+      final canExact = await notifPlugin?.canScheduleExactNotifications() ?? false;
+      if (!canExact) {
+        await notifPlugin?.requestExactAlarmsPermission();
+      }
+      return granted;
+    }
+    if (!kIsWeb && Platform.isIOS) {
+      final iosPlugin = FlutterLocalNotificationsPlugin()
+          .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
+      return await iosPlugin?.requestPermissions(
+            alert: true,
+            badge: true,
+            sound: true,
+          ) ??
+          false;
+    }
+    return false;
   }
 
   // 3. Request Usage Stats (للسوشيال ميديا وحارس الوقت)
@@ -199,9 +217,9 @@ class PermissionManagerService {
       await _channel.invokeMethod('scheduleNativeTestAlarm', {
         'seconds': seconds,
         'rawName': sound,
-        if (wirdTitle != null) 'wirdTitle': wirdTitle,
-        if (wirdType != null) 'wirdType': wirdType,
-        if (customSoundPath != null) 'customSoundPath': customSoundPath,
+        'wirdTitle': ?wirdTitle,
+        'wirdType': ?wirdType,
+        'customSoundPath': ?customSoundPath,
       });
     } catch (_) {}
   }
@@ -394,7 +412,7 @@ class PermissionManagerService {
         'blockDuringWird': blockDuringWird,
         'blockDuringPrayer': blockDuringPrayer,
         'reminderIntervalMinutes': reminderIntervalMinutes.clamp(1, 40),
-        if (wirdWindows != null) 'wirdWindows': wirdWindows,
+        'wirdWindows': ?wirdWindows,
         if (effectivePrayers != null && effectivePrayers.isNotEmpty) 'prayerWindows': effectivePrayers,
       });
     } catch (_) {}
@@ -407,7 +425,7 @@ class PermissionManagerService {
     String? wirdTitle,
     String? wirdType,
     String? customSoundPath,
-    bool ringOnSilent = true,
+    bool ringOnSilent = false,
     bool boostVolume = false,
   }) async {
     if (!_isAndroid) return;

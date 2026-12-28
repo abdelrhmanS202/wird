@@ -7,16 +7,23 @@ import '../services/quran_audio_service.dart';
 import 'quran_live_voice_range_sheet.dart';
 import 'quran_playback_range_sheet.dart';
 
-/// Floating Control Dock (الزر الطاير فوق المصحف: زر واحد يتمدد بأنيميشن للتسميع والاستماع والعدسة)
+/// Floating Control Dock (الزر الطاير فوق المصحف: التسميع، الاستماع، العدسة، والتمرير التلقائي)
 class MushafFloatingBar extends StatefulWidget {
   final bool isDark;
   final SurahInfo currentSurah;
   final int currentPage;
   final bool isMushafMicActive;
   final bool isTarteelBlurMode;
+  final bool isAutoScrolling;
+  final bool isAutoScrollPaused;
+  final double autoScrollSpeed;
   final VoidCallback onToggleMic;
   final void Function(int surahNumber, int fromAyah, int toAyah) onStartTargetedVoice;
   final VoidCallback onToggleBlur;
+  final VoidCallback onToggleAutoScroll;
+  final VoidCallback onToggleAutoScrollPause;
+  final ValueChanged<double> onAutoScrollSpeedChanged;
+  final VoidCallback onStopAutoScroll;
 
   const MushafFloatingBar({
     super.key,
@@ -25,9 +32,16 @@ class MushafFloatingBar extends StatefulWidget {
     required this.currentPage,
     required this.isMushafMicActive,
     required this.isTarteelBlurMode,
+    this.isAutoScrolling = false,
+    this.isAutoScrollPaused = false,
+    this.autoScrollSpeed = 1.0,
     required this.onToggleMic,
     required this.onStartTargetedVoice,
     required this.onToggleBlur,
+    required this.onToggleAutoScroll,
+    required this.onToggleAutoScrollPause,
+    required this.onAutoScrollSpeedChanged,
+    required this.onStopAutoScroll,
   });
 
   @override
@@ -43,14 +57,18 @@ class _MushafFloatingBarState extends State<MushafFloatingBar> {
     final isAudioActive = audio.hasActiveAudio && audio.isPlaying;
     final hasAudio = audio.hasActiveAudio;
 
-    final bool anyModeActive = isAudioActive || hasAudio || widget.isMushafMicActive || widget.isTarteelBlurMode;
+    final bool anyModeActive =
+        isAudioActive || hasAudio || widget.isMushafMicActive || widget.isTarteelBlurMode || widget.isAutoScrolling;
+    final bool hasSecondaryRow = hasAudio || widget.isAutoScrolling;
     final IconData collapsedIcon = (isAudioActive || hasAudio)
         ? Icons.graphic_eq_rounded
-        : (widget.isMushafMicActive
-            ? Icons.mic_rounded
-            : (widget.isTarteelBlurMode
-                ? Icons.search_rounded
-                : Icons.play_arrow_rounded));
+        : (widget.isAutoScrolling
+            ? Icons.swap_vert_circle_rounded
+            : (widget.isMushafMicActive
+                ? Icons.mic_rounded
+                : (widget.isTarteelBlurMode
+                    ? Icons.search_rounded
+                    : Icons.play_arrow_rounded)));
 
     return Align(
       alignment: AlignmentDirectional.centerStart,
@@ -94,13 +112,13 @@ class _MushafFloatingBarState extends State<MushafFloatingBar> {
             : Material(
                 elevation: 10,
                 shadowColor: Colors.black.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(hasAudio ? 24.r : 32.r),
+                borderRadius: BorderRadius.circular(hasSecondaryRow ? 24.r : 32.r),
                 color: widget.isDark ? const Color(0xFF142B1F) : Colors.white,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 220),
-                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: hasAudio ? 7.h : 5.h),
+                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: hasSecondaryRow ? 7.h : 5.h),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(hasAudio ? 24.r : 32.r),
+                    borderRadius: BorderRadius.circular(hasSecondaryRow ? 24.r : 32.r),
                     border: Border.all(
                       color: AppColors.primary.withValues(alpha: 0.25),
                       width: 1.2,
@@ -208,9 +226,121 @@ class _MushafFloatingBarState extends State<MushafFloatingBar> {
                                 ),
                               ),
                             ),
+
+                            UIUtils.hSpace4,
+                            Container(width: 1, height: 22.h, color: Colors.grey.withValues(alpha: 0.25)),
+                            UIUtils.hSpace4,
+
+                            // 4. Auto Scroll Button (التمرير التلقائي الهادئ بجانب العدسة)
+                            InkWell(
+                              onTap: widget.onToggleAutoScroll,
+                              borderRadius: BorderRadius.circular(20.r),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 250),
+                                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
+                                decoration: BoxDecoration(
+                                  color: widget.isAutoScrolling
+                                      ? AppColors.primary
+                                      : AppColors.primary.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(20.r),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      widget.isAutoScrolling
+                                          ? (widget.isAutoScrollPaused
+                                              ? Icons.pause_circle_outline_rounded
+                                              : Icons.keyboard_double_arrow_down_rounded)
+                                          : Icons.unfold_more_double_rounded,
+                                      size: 17.sp,
+                                      color: widget.isAutoScrolling ? Colors.white : AppColors.primary,
+                                    ),
+                                    UIUtils.hSpace4,
+                                    Text(
+                                      'تمرير',
+                                      style: GoogleFonts.rubik(
+                                        fontSize: 11.sp,
+                                        fontWeight: FontWeight.bold,
+                                        color: widget.isAutoScrolling ? Colors.white : AppColors.primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
+              if (widget.isAutoScrolling) ...[
+                SizedBox(height: 6.h),
+                Container(
+                  height: 1,
+                  width: 220.w,
+                  color: Colors.grey.withValues(alpha: 0.18),
+                ),
+                SizedBox(height: 6.h),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Play / Pause Auto Scroll
+                      InkWell(
+                        onTap: widget.onToggleAutoScrollPause,
+                        borderRadius: BorderRadius.circular(20.r),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 2.h),
+                          child: Icon(
+                            widget.isAutoScrollPaused
+                                ? Icons.play_circle_fill_rounded
+                                : Icons.pause_circle_filled_rounded,
+                            color: AppColors.primary,
+                            size: 26.sp,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 6.w),
+                      Text(
+                        'السرعة:',
+                        style: GoogleFonts.rubik(
+                          fontSize: 10.5.sp,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey,
+                        ),
+                      ),
+                      SizedBox(width: 4.w),
+                      for (final speed in const [0.5, 1.0, 1.5, 2.0]) ...[
+                        _buildSpeedChip(
+                          speed: speed,
+                          isSelected: (widget.autoScrollSpeed - speed).abs() < 0.01,
+                          isDark: widget.isDark,
+                          onTap: () => widget.onAutoScrollSpeedChanged(speed),
+                        ),
+                        SizedBox(width: 4.w),
+                      ],
+                      SizedBox(width: 2.w),
+                      // Stop Auto Scroll
+                      InkWell(
+                        onTap: widget.onStopAutoScroll,
+                        borderRadius: BorderRadius.circular(20.r),
+                        child: Container(
+                          padding: EdgeInsets.all(5.r),
+                          decoration: BoxDecoration(
+                            color: AppColors.error.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.stop_rounded,
+                            size: 16.sp,
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (hasAudio) ...[
                 SizedBox(height: 6.h),
                 Container(

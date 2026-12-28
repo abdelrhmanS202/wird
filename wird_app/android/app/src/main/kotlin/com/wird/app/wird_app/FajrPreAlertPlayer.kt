@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -23,8 +22,19 @@ object FajrPreAlertPlayer {
 
     private var activeTts: TextToSpeech? = null
     private var previewPlayer: MediaPlayer? = null
-    private var loudnessEnhancer: LoudnessEnhancer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var initTimeoutRunnable: Runnable? = null
+
+    fun rawNameForPrayer(prayerKey: String): String {
+        return when (prayerKey.lowercase(Locale.US)) {
+            "fajr" -> "pre_prayer_fajr"
+            "dhuhr" -> "pre_prayer_dhuhr"
+            "asr" -> "pre_prayer_asr"
+            "maghrib" -> "pre_prayer_maghrib"
+            "isha" -> "pre_prayer_isha"
+            else -> "pre_prayer_dhuhr"
+        }
+    }
 
     fun spokenTextForPrayer(prayerKey: String, prayerName: String): String {
         return when (prayerKey.lowercase(Locale.US)) {
@@ -62,6 +72,11 @@ object FajrPreAlertPlayer {
         } catch (_: Exception) {}
     }
 
+    private fun cancelInitTimeout() {
+        initTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        initTimeoutRunnable = null
+    }
+
     fun speak(
         context: Context,
         prayerKey: String,
@@ -71,15 +86,28 @@ object FajrPreAlertPlayer {
     ): Boolean {
         stop()
         val appContext = context.applicationContext
+
+        // 1. Prefer high-quality bundled offline Arabic voice recording (pre_prayer_<prayer>.mp3)
+        val rawName = rawNameForPrayer(prayerKey)
+        if (playBundledRaw(appContext, rawName, alarmAttrs, onComplete)) {
+            return true
+        }
+
+        // 2. Fallback to Android TTS only if bundled resource is unavailable
         val spokenText = spokenTextForPrayer(prayerKey, prayerName)
         val outFile = File(appContext.cacheDir, "wird_pre_prayer_tts.wav")
-        val streamType = if (alarmAttrs.usage == AudioAttributes.USAGE_ALARM) {
-            AudioManager.STREAM_ALARM
-        } else {
-            AudioManager.STREAM_MUSIC
+        val streamType = when (alarmAttrs.usage) {
+            AudioAttributes.USAGE_ALARM -> AudioManager.STREAM_ALARM
+            AudioAttributes.USAGE_NOTIFICATION,
+            AudioAttributes.USAGE_NOTIFICATION_RINGTONE -> AudioManager.STREAM_NOTIFICATION
+            else -> AudioManager.STREAM_MUSIC
         }
 
         return try {
+            val timeout = Runnable { onComplete() }
+            initTimeoutRunnable = timeout
+            mainHandler.postDelayed(timeout, 12_000L)
+
             activeTts = TextToSpeech(appContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
                     val engine = activeTts ?: return@TextToSpeech
@@ -95,16 +123,31 @@ object FajrPreAlertPlayer {
                     }
 
                     engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {}
+                        override fun onStart(utteranceId: String?) {
+                            if (utteranceId == "wird_pre_prayer_tts") {
+                                mainHandler.post {
+                                    cancelInitTimeout()
+                                    val playbackSafety = Runnable { onComplete() }
+                                    initTimeoutRunnable = playbackSafety
+                                    mainHandler.postDelayed(playbackSafety, 15_000L)
+                                }
+                            }
+                        }
+
                         override fun onDone(utteranceId: String?) {
                             if (utteranceId == "wird_pre_prayer_synth") {
                                 mainHandler.post {
+                                    cancelInitTimeout()
                                     playSynthesizedFile(outFile, alarmAttrs, onComplete)
                                 }
                             } else {
-                                mainHandler.post { onComplete() }
+                                mainHandler.post {
+                                    cancelInitTimeout()
+                                    onComplete()
+                                }
                             }
                         }
+
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
                             if (utteranceId == "wird_pre_prayer_synth") {
@@ -112,7 +155,10 @@ object FajrPreAlertPlayer {
                                     engine.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, "wird_pre_prayer_tts")
                                 }
                             } else {
-                                mainHandler.post { onComplete() }
+                                mainHandler.post {
+                                    cancelInitTimeout()
+                                    onComplete()
+                                }
                             }
                         }
                     })
@@ -128,13 +174,62 @@ object FajrPreAlertPlayer {
                         engine.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, "wird_pre_prayer_tts")
                     }
                 } else {
-                    mainHandler.post { onComplete() }
+                    mainHandler.post {
+                        cancelInitTimeout()
+                        onComplete()
+                    }
                 }
             }
-            mainHandler.postDelayed({ onComplete() }, 12_000L)
             true
         } catch (e: Exception) {
+            cancelInitTimeout()
             e.printStackTrace()
+            false
+        }
+    }
+
+    private fun playBundledRaw(
+        context: Context,
+        rawName: String,
+        attrs: AudioAttributes,
+        onComplete: () -> Unit
+    ): Boolean {
+        val resId = context.resources.getIdentifier(rawName, "raw", context.packageName)
+        if (resId == 0) return false
+        var mp: MediaPlayer? = null
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val finishOnce: () -> Unit = {
+            if (completed.compareAndSet(false, true)) {
+                cancelInitTimeout()
+                onComplete()
+            }
+        }
+        return try {
+            val started = context.resources.openRawResourceFd(resId)?.use { afd ->
+                mp = MediaPlayer().apply {
+                    setAudioAttributes(attrs)
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    setOnCompletionListener { finishOnce() }
+                    setOnErrorListener { _, _, _ ->
+                        finishOnce()
+                        true
+                    }
+                    setOnPreparedListener { player ->
+                        runCatching { player.start() }.onFailure { finishOnce() }
+                    }
+                    prepareAsync()
+                }
+                true
+            } ?: false
+            if (!started) return false
+            previewPlayer = mp
+            cancelInitTimeout()
+            val timeout = Runnable { finishOnce() }
+            initTimeoutRunnable = timeout
+            mainHandler.postDelayed(timeout, 15_000L)
+            true
+        } catch (_: Exception) {
+            runCatching { mp?.release() }
             false
         }
     }
@@ -148,33 +243,29 @@ object FajrPreAlertPlayer {
             onComplete()
             return
         }
+        var mp: MediaPlayer? = null
         try {
-            previewPlayer?.stop()
-            previewPlayer?.release()
+            runCatching { previewPlayer?.stop() }
+            runCatching { previewPlayer?.release() }
             previewPlayer = null
-            loudnessEnhancer?.release()
-            loudnessEnhancer = null
 
-            val mp = MediaPlayer().apply {
+            mp = MediaPlayer().apply {
                 setAudioAttributes(alarmAttrs)
                 setDataSource(file.absolutePath)
-                setVolume(1.0f, 1.0f)
                 setOnCompletionListener { onComplete() }
                 setOnErrorListener { _, _, _ ->
                     onComplete()
                     true
                 }
-                prepare()
-            }
-            try {
-                loudnessEnhancer = LoudnessEnhancer(mp.audioSessionId).apply {
-                    setTargetGain(1200) // +12 dB loudness boost
-                    enabled = true
+                setOnPreparedListener { player ->
+                    runCatching { player.start() }.onFailure { onComplete() }
                 }
-            } catch (_: Exception) {}
-            mp.start()
+                prepareAsync()
+            }
             previewPlayer = mp
+            mainHandler.postDelayed({ onComplete() }, 15_000L)
         } catch (_: Exception) {
+            runCatching { mp?.release() }
             onComplete()
         }
     }
@@ -197,56 +288,71 @@ object FajrPreAlertPlayer {
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
 
-        if (!soundPath.isNullOrEmpty() && File(soundPath).exists()) {
+        if (!soundPath.isNullOrEmpty() && MainActivity.isSafeAppAudioPath(context, soundPath)) {
+            var mp: MediaPlayer? = null
             try {
-                previewPlayer = MediaPlayer().apply {
+                mp = MediaPlayer().apply {
                     setAudioAttributes(attrs)
                     setDataSource(soundPath)
                     setOnCompletionListener { stop() }
-                    prepare()
-                    start()
+                    setOnErrorListener { _, _, _ ->
+                        stop()
+                        true
+                    }
+                    setOnPreparedListener { player ->
+                        runCatching { player.start() }.onFailure { stop() }
+                    }
+                    prepareAsync()
                 }
+                previewPlayer = mp
                 return
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                runCatching { mp?.release() }
+            }
         }
 
         val rawToUse = if (fallbackRaw.isNotEmpty()) fallbackRaw else "fagr"
         val resId = context.resources.getIdentifier(rawToUse, "raw", context.packageName)
         if (resId != 0) {
+            var mp: MediaPlayer? = null
             try {
-                val afd = context.resources.openRawResourceFd(resId) ?: return
-                previewPlayer = MediaPlayer().apply {
-                    setAudioAttributes(attrs)
-                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                    afd.close()
-                    setOnCompletionListener { stop() }
-                    prepare()
-                    start()
+                val ok = context.resources.openRawResourceFd(resId)?.use { afd ->
+                    mp = MediaPlayer().apply {
+                        setAudioAttributes(attrs)
+                        setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                        setOnCompletionListener { stop() }
+                        setOnErrorListener { _, _, _ ->
+                            stop()
+                            true
+                        }
+                        setOnPreparedListener { player ->
+                            runCatching { player.start() }.onFailure { stop() }
+                        }
+                        prepareAsync()
+                    }
+                    true
+                } ?: false
+                if (ok) {
+                    previewPlayer = mp
+                    return
                 }
-                return
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                runCatching { mp?.release() }
+            }
         }
 
         previewSpokenAlert(context, "fajr", "الفجر")
     }
 
     fun stop() {
+        cancelInitTimeout()
         mainHandler.removeCallbacksAndMessages(null)
-        try {
-            activeTts?.stop()
-            activeTts?.shutdown()
-        } catch (_: Exception) {}
+        runCatching { activeTts?.stop() }
+        runCatching { activeTts?.shutdown() }
         activeTts = null
 
-        try {
-            loudnessEnhancer?.release()
-        } catch (_: Exception) {}
-        loudnessEnhancer = null
-
-        try {
-            previewPlayer?.stop()
-            previewPlayer?.release()
-        } catch (_: Exception) {}
+        runCatching { previewPlayer?.stop() }
+        runCatching { previewPlayer?.release() }
         previewPlayer = null
     }
 }

@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/di/injection_container.dart' as di;
 import '../../../../core/network/api_consumer.dart';
 import '../../../../core/services/offline_sync_service.dart';
 import '../../../../core/services/wird_audit_sync_helper.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../wird_manager/data/models/wird_model.dart';
 import '../../wird_manager/presentation/cubit/wird_cubit.dart';
 
 /// Daily Comprehensive Spiritual Audit (محاسبة النفس الليلية)
@@ -171,8 +173,10 @@ class _DailySpiritualAuditSheetState extends State<DailySpiritualAuditSheet> {
       }
     }
 
-    // 2. Auto-sync daily tasbeeh from Smart Sebha Android Widget
-    final tasbeeh = prefs.getInt('DAILY_TASBEEH_COUNT') ?? 0;
+    // 2. Auto-sync daily tasbeeh from Smart Sebha Android Widget (only for today's date)
+    final todayStr = WirdAuditSyncHelper.todayDateStr();
+    final savedTasbeehDate = prefs.getString('DAILY_TASBEEH_DATE') ?? '';
+    final tasbeeh = savedTasbeehDate == todayStr ? (prefs.getInt('DAILY_TASBEEH_COUNT') ?? 0) : 0;
     _tasbeehCount = tasbeeh;
     if (tasbeeh >= 33 && _answers['dhikr'] != true) {
       _answers['dhikr'] = true;
@@ -187,18 +191,19 @@ class _DailySpiritualAuditSheetState extends State<DailySpiritualAuditSheet> {
       _wirdCompletionReason = await WirdAuditSyncHelper.getQuranCompletionReasonToday(preferences: prefs);
     }
 
-    // Check cached wirds from storage
+    // Check cached wirds from storage (filtered by isActive and isDueToday)
     try {
       final cachedStr = prefs.getString(WirdAuditSyncHelper.cachedWirdsKey);
       if (cachedStr != null) {
         final List<dynamic> list = json.decode(cachedStr);
-        final today = WirdAuditSyncHelper.todayDateStr();
         int total = 0;
         int completed = 0;
         for (final item in list) {
           if (item is Map<String, dynamic>) {
+            final wird = WirdModel.fromJson(item);
+            if (!wird.isActive || !wird.isDueToday) continue;
             total++;
-            if (item['last_completed_date'] == today) {
+            if (wird.isCompletedToday) {
               completed++;
             }
           }
@@ -217,26 +222,28 @@ class _DailySpiritualAuditSheetState extends State<DailySpiritualAuditSheet> {
       setState(() => _isLoading = false);
     }
 
-    // Asynchronously synchronize with Backend
+    // Asynchronously synchronize with Backend (only when authenticated)
     try {
       if (di.sl.isRegistered<ApiConsumer>()) {
         final api = di.sl<ApiConsumer>();
-        api.get('/audit/today').then((res) async {
-          if (res != null && res is Map && res['data'] != null) {
-            final data = res['data'] as Map<String, dynamic>;
-            for (final q in _questions) {
-              final key = '${q.id}_completed';
-              if (data.containsKey(key) && data[key] != null) {
-                final val = data[key] == true;
-                if (val != _answers[q.id]) {
-                  _answers[q.id] = val;
-                  await prefs.setBool('${_todayDateKey}_${q.id}', val);
+        if (api.hasToken) {
+          api.get(ApiEndpoints.auditToday).then((res) async {
+            if (res != null && res is Map && res['data'] != null) {
+              final data = res['data'] as Map<String, dynamic>;
+              for (final q in _questions) {
+                final key = '${q.id}_completed';
+                if (data.containsKey(key) && data[key] != null) {
+                  final val = data[key] == true;
+                  if (val != _answers[q.id]) {
+                    _answers[q.id] = val;
+                    await prefs.setBool('${_todayDateKey}_${q.id}', val);
+                  }
                 }
               }
+              if (mounted) setState(() {});
             }
-            if (mounted) setState(() {});
-          }
-        }).catchError((_) {});
+          }).catchError((_) {});
+        }
       }
     } catch (_) {}
   }
@@ -310,21 +317,24 @@ class _DailySpiritualAuditSheetState extends State<DailySpiritualAuditSheet> {
     try {
       if (di.sl.isRegistered<ApiConsumer>()) {
         final api = di.sl<ApiConsumer>();
-        api.post('/audit/toggle', body: {
+        if (!api.hasToken) return;
+        api.post(ApiEndpoints.auditToggle, body: {
           'question_id': questionId,
           'status': updated,
         }).catchError((_) {
           if (di.sl.isRegistered<OfflineSyncService>()) {
-            final now = DateTime.now();
-            final todayStr =
-                '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+            final todayStr = WirdAuditSyncHelper.todayDateStr();
             di.sl<OfflineSyncService>().enqueueAudit(
                   auditDate: todayStr,
                   prayersCompleted: questionId == 'prayers' ? updated : null,
+                  sunnahCompleted: questionId == 'sunnah' ? updated : null,
                   wirdCompleted: questionId == 'wird' ? updated : null,
                   dhikrCompleted: questionId == 'dhikr' ? updated : null,
                   gazeCompleted: questionId == 'gaze' ? updated : null,
+                  charityCompleted: questionId == 'charity' ? updated : null,
+                  familyCompleted: questionId == 'family' ? updated : null,
                   witrCompleted: questionId == 'witr' ? updated : null,
+                  forgivenessCompleted: questionId == 'forgiveness' ? updated : null,
                 );
           }
         });

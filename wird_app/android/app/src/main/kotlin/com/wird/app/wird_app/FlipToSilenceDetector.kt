@@ -1,24 +1,25 @@
 package com.wird.app.wird_app
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
+import android.database.ContentObserver
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.core.content.ContextCompat
+import android.provider.Settings
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 /**
- * Detects whether the device is placed face-down ("قلب التليفون") using the accelerometer.
- * Supports both an initial snapshot check before starting audio and continuous monitoring
- * during playback so flipping the phone face-down immediately silences the Adhan/alarm.
+ * Detects whether the device is placed face-down ("قلب التليفون") using the accelerometer,
+ * and monitors hardware volume button presses without registering any exported BroadcastReceiver.
  */
 object FlipToSilenceDetector {
 
@@ -35,7 +36,7 @@ object FlipToSilenceDetector {
 
     /**
      * Samples the accelerometer briefly (up to [timeoutMs]) to determine if the phone is
-     * currently lying face-down before starting playback.
+     * currently lying face-down before starting playback. Thread-safe via AtomicBoolean.
      */
     fun checkIfInitiallyFaceDown(
         context: Context,
@@ -50,18 +51,15 @@ object FlipToSilenceDetector {
         }
 
         val mainHandler = Handler(Looper.getMainLooper())
-        var completed = false
-        var sampleCount = 0
-        var lastFaceDown = false
+        val completed = AtomicBoolean(false)
+        val sampleCount = AtomicInteger(0)
+        val lastFaceDown = AtomicBoolean(false)
 
         lateinit var listener: SensorEventListener
 
         val finish = { result: Boolean ->
-            if (!completed) {
-                completed = true
-                try {
-                    sensorManager.unregisterListener(listener)
-                } catch (_: Exception) {}
+            if (completed.compareAndSet(false, true)) {
+                runCatching { sensorManager.unregisterListener(listener) }
                 mainHandler.removeCallbacksAndMessages(null)
                 mainHandler.post { onResult(result) }
             }
@@ -69,11 +67,12 @@ object FlipToSilenceDetector {
 
         listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
-                if (event == null || completed) return
-                sampleCount++
-                lastFaceDown = isFaceDownValues(event.values)
-                if (sampleCount >= 2) {
-                    finish(lastFaceDown)
+                if (event == null || completed.get()) return
+                val count = sampleCount.incrementAndGet()
+                val faceDown = isFaceDownValues(event.values)
+                lastFaceDown.set(faceDown)
+                if (count >= 2) {
+                    finish(faceDown)
                 }
             }
 
@@ -96,13 +95,14 @@ object FlipToSilenceDetector {
         }
 
         mainHandler.postDelayed({
-            finish(if (sampleCount > 0) lastFaceDown else false)
+            finish(if (sampleCount.get() > 0) lastFaceDown.get() else false)
         }, timeoutMs)
     }
 
     class FlipMonitor {
         private var sensorManager: SensorManager? = null
         private var listener: SensorEventListener? = null
+        @Volatile
         private var isRunning = false
 
         fun start(context: Context, onFlippedFaceDown: () -> Unit) {
@@ -115,18 +115,17 @@ object FlipToSilenceDetector {
             val startedAt = SystemClock.elapsedRealtime()
             val mainHandler = Handler(Looper.getMainLooper())
             var consecutiveFaceDown = 0
-            var triggered = false
+            val triggered = AtomicBoolean(false)
 
             val sel = object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent?) {
-                    if (!isRunning || triggered || event == null) return
+                    if (!isRunning || triggered.get() || event == null) return
                     // Small grace period right when playback starts to avoid initial motion artifacts
                     if (SystemClock.elapsedRealtime() - startedAt < 300L) return
 
                     if (isFaceDownValues(event.values)) {
                         consecutiveFaceDown++
-                        if (consecutiveFaceDown >= 4) {
-                            triggered = true
+                        if (consecutiveFaceDown >= 4 && triggered.compareAndSet(false, true)) {
                             stop()
                             mainHandler.post { onFlippedFaceDown() }
                         }
@@ -155,9 +154,7 @@ object FlipToSilenceDetector {
             val sm = sensorManager
             val sel = listener
             if (sm != null && sel != null) {
-                try {
-                    sm.unregisterListener(sel)
-                } catch (_: Exception) {}
+                runCatching { sm.unregisterListener(sel) }
             }
             listener = null
             sensorManager = null
@@ -165,44 +162,73 @@ object FlipToSilenceDetector {
     }
 
     /**
-     * Monitors system volume button presses (Up/Down) via VOLUME_CHANGED_ACTION
-     * so pressing either volume button immediately silences active Adhan/Wird alarms
-     * even when the screen is locked or the app is in the background.
+     * Monitors system volume changes via ContentObserver on Settings.System.CONTENT_URI
+     * (zero exported BroadcastReceivers) so pressing Volume Up/Down immediately silences
+     * active Adhan/Wird alarms without allowing third-party apps to spoof silence broadcasts.
      */
     class VolumeButtonMonitor {
         private var appContext: Context? = null
-        private var receiver: BroadcastReceiver? = null
+        private var observer: ContentObserver? = null
+        @Volatile
         private var isRunning = false
 
         fun start(context: Context, onVolumeButtonPressed: () -> Unit) {
             stop()
             val ctx = context.applicationContext ?: return
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+
             appContext = ctx
             isRunning = true
             val startedAt = SystemClock.elapsedRealtime()
             val mainHandler = Handler(Looper.getMainLooper())
-            var triggered = false
+            val triggered = AtomicBoolean(false)
 
-            val br = object : BroadcastReceiver() {
-                override fun onReceive(c: Context?, intent: Intent?) {
-                    if (!isRunning || triggered) return
-                    if (intent?.action != "android.media.VOLUME_CHANGED_ACTION") return
-                    // Ignore programmatic volume boost right when playback starts
+            val trackedStreams = intArrayOf(
+                AudioManager.STREAM_ALARM,
+                AudioManager.STREAM_NOTIFICATION,
+                AudioManager.STREAM_RING,
+                AudioManager.STREAM_MUSIC
+            )
+            val initialVolumes = IntArray(trackedStreams.size) { idx ->
+                runCatching { am.getStreamVolume(trackedStreams[idx]) }.getOrDefault(-1)
+            }
+
+            val contentObserver = object : ContentObserver(mainHandler) {
+                override fun onChange(selfChange: Boolean) {
+                    handleChange(null)
+                }
+
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                    handleChange(uri)
+                }
+
+                private fun handleChange(uri: Uri?) {
+                    if (!isRunning || triggered.get()) return
                     if (SystemClock.elapsedRealtime() - startedAt < 350L) return
 
-                    triggered = true
-                    stop()
-                    mainHandler.post { onVolumeButtonPressed() }
+                    val uriLooksLikeVolume = uri?.toString()?.contains("volume", ignoreCase = true) == true
+                    var volumeChanged = false
+                    for (i in trackedStreams.indices) {
+                        val current = runCatching { am.getStreamVolume(trackedStreams[i]) }.getOrDefault(-1)
+                        if (current != initialVolumes[i]) {
+                            volumeChanged = true
+                            break
+                        }
+                    }
+
+                    if ((volumeChanged || uriLooksLikeVolume) && triggered.compareAndSet(false, true)) {
+                        stop()
+                        mainHandler.post { onVolumeButtonPressed() }
+                    }
                 }
             }
 
-            receiver = br
+            observer = contentObserver
             try {
-                ContextCompat.registerReceiver(
-                    ctx,
-                    br,
-                    IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
-                    ContextCompat.RECEIVER_EXPORTED
+                ctx.contentResolver.registerContentObserver(
+                    Settings.System.CONTENT_URI,
+                    true,
+                    contentObserver
                 )
             } catch (_: Exception) {
                 stop()
@@ -212,13 +238,11 @@ object FlipToSilenceDetector {
         fun stop() {
             isRunning = false
             val ctx = appContext
-            val br = receiver
-            if (ctx != null && br != null) {
-                try {
-                    ctx.unregisterReceiver(br)
-                } catch (_: Exception) {}
+            val obs = observer
+            if (ctx != null && obs != null) {
+                runCatching { ctx.contentResolver.unregisterContentObserver(obs) }
             }
-            receiver = null
+            observer = null
             appContext = null
         }
     }

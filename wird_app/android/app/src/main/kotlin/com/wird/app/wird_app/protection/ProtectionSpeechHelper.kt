@@ -1,7 +1,9 @@
 package com.wird.app.wird_app.protection
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -11,6 +13,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import androidx.core.content.ContextCompat
 import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.math.log10
@@ -34,6 +37,11 @@ class ProtectionSpeechHelper(private val context: Context) {
         const val TARGET_ISTIATHA = "اعوذ بالله من الشيطان الرجيم"
         const val TARGET_ISTIGHFAR = "استغفر الله"
 
+        private val REGEX_DIACRITICS = Regex("[\u064B-\u065F\u0670]")
+        private val REGEX_ALEF = Regex("[أإآٱ]")
+        private val REGEX_NON_WORD = Regex("[^\\p{L}\\p{Nd}\\s]")
+        private val REGEX_WHITESPACE = Regex("\\s+")
+
         /**
          * Normalizes Arabic string:
          * - Strips tashkeel (diacritics: fatha, damma, kasra, sukoon, shadda, tanween)
@@ -44,18 +52,12 @@ class ProtectionSpeechHelper(private val context: Context) {
          */
         fun normalizeArabic(input: String): String {
             var text = input.trim().lowercase(Locale.ROOT)
-            // Strip Arabic diacritics
-            text = text.replace(Regex("[\u064B-\u065F\u0670]"), "")
-            // Normalize alef
-            text = text.replace(Regex("[أإآٱ]"), "ا")
-            // Normalize yaa
+            text = REGEX_DIACRITICS.replace(text, "")
+            text = REGEX_ALEF.replace(text, "ا")
             text = text.replace("ى", "ي")
-            // Normalize taa marbuta
             text = text.replace("ة", "ه")
-            // Strip punctuation and special characters
-            text = text.replace(Regex("[^\\p{L}\\p{Nd}\\s]"), " ")
-            // Collapse whitespace
-            text = text.replace(Regex("\\s+"), " ").trim()
+            text = REGEX_NON_WORD.replace(text, " ")
+            text = REGEX_WHITESPACE.replace(text, " ").trim()
             return text
         }
 
@@ -262,6 +264,16 @@ class ProtectionSpeechHelper(private val context: Context) {
     fun startAudioEnergyListening(targetPhrase: String, callback: SpeechCallback) {
         stopListening()
 
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            callback.onError(
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+                "يرجى منح إذن الميكروفون للمتابعة."
+            )
+            return
+        }
+
         val sampleRate = 16000
         val channelConfig = AudioFormat.CHANNEL_IN_MONO
         val audioFormat = AudioFormat.ENCODING_PCM_16BIT
@@ -282,7 +294,7 @@ class ProtectionSpeechHelper(private val context: Context) {
         }
 
         if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-            try { audioRecord.release() } catch (e: Exception) {}
+            runCatching { audioRecord.release() }
             callback.onError(SpeechRecognizer.ERROR_AUDIO, "تعذر تهيئة الميكروفون على هذا الهاتف.")
             return
         }
@@ -292,7 +304,9 @@ class ProtectionSpeechHelper(private val context: Context) {
         try {
             audioRecord.startRecording()
         } catch (e: Exception) {
-            try { audioRecord.release() } catch (ex: Exception) {}
+            isRecordingEnergy = false
+            isListening = false
+            runCatching { audioRecord.release() }
             callback.onError(SpeechRecognizer.ERROR_AUDIO, "تعذر بدء التقاط الصوت.")
             return
         }
@@ -304,42 +318,44 @@ class ProtectionSpeechHelper(private val context: Context) {
             var activeVoiceFrames = 0
             val totalListenDurationMs = 2800L
             val startTime = System.currentTimeMillis()
-
-            while (isRecordingEnergy && (System.currentTimeMillis() - startTime) < totalListenDurationMs) {
-                val read = audioRecord.read(buffer, 0, buffer.size)
-                if (read > 0) {
-                    var sum = 0.0
-                    for (i in 0 until read) {
-                        sum += buffer[i] * buffer[i]
-                    }
-                    val rms = sqrt(sum / read)
-                    val db = if (rms > 1) 20 * log10(rms) else 0.0
-
-                    mainHandler.post {
-                        if (isRecordingEnergy) {
-                            callback.onRmsChanged(db.toFloat())
-                        }
-                    }
-
-                    // Human voice loudness check
-                    if (rms > 600) {
-                        activeVoiceFrames++
-                    }
-                }
-                Thread.sleep(40)
-            }
+            var interrupted = false
 
             try {
-                audioRecord.stop()
-                audioRecord.release()
-            } catch (e: Exception) {}
+                while (isRecordingEnergy && (System.currentTimeMillis() - startTime) < totalListenDurationMs) {
+                    val read = audioRecord.read(buffer, 0, buffer.size)
+                    if (read > 0) {
+                        var sum = 0.0
+                        for (i in 0 until read) {
+                            sum += buffer[i] * buffer[i]
+                        }
+                        val rms = sqrt(sum / read)
+                        val db = if (rms > 1) 20 * log10(rms) else 0.0
 
-            isRecordingEnergy = false
-            isListening = false
+                        mainHandler.post {
+                            if (isRecordingEnergy) {
+                                callback.onRmsChanged(db.toFloat())
+                            }
+                        }
 
-            // Active human speech present in at least 8 frames (~400ms - 1.5s)
+                        if (rms > 600) {
+                            activeVoiceFrames++
+                        }
+                    }
+                    Thread.sleep(40)
+                }
+            } catch (_: InterruptedException) {
+                interrupted = true
+            } catch (_: Exception) {
+            } finally {
+                runCatching { audioRecord.stop() }
+                runCatching { audioRecord.release() }
+                isRecordingEnergy = false
+                isListening = false
+            }
+
+            if (interrupted) return@thread
+
             val hasSpokenAloud = activeVoiceFrames >= 8
-
             mainHandler.post {
                 if (hasSpokenAloud) {
                     val label = if (targetPhrase == TARGET_ISTIATHA)

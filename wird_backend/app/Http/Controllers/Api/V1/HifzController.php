@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Hifz\RecordHifzSessionRequest;
 use App\Http\Requests\Hifz\StoreHifzPlanRequest;
 use App\Http\Resources\HifzResource;
+use App\Http\Resources\HifzSessionResource;
 use App\Models\HifzPlan;
 use App\Models\HifzSession;
 use App\Models\User;
@@ -22,6 +23,7 @@ class HifzController extends Controller
         $plans = HifzPlan::where('user_id', $userId)
             ->orderByDesc('is_active')
             ->orderByDesc('updated_at')
+            ->limit(100)
             ->get();
 
         if ($plans->isEmpty()) {
@@ -63,16 +65,20 @@ class HifzController extends Controller
     public function sessions(Request $request): JsonResponse
     {
         $user = $request->user();
-        $limit = min(100, max(1, (int) $request->input('limit', 20)));
+        $validated = $request->validate([
+            'limit' => 'nullable|integer|min:1|max:100',
+            'hifz_plan_id' => 'nullable|integer|min:1',
+        ]);
+        $limit = (int) ($validated['limit'] ?? 20);
 
         $sessions = HifzSession::where('user_id', $user->id)
-            ->when($request->filled('hifz_plan_id'), fn($q) => $q->where('hifz_plan_id', $request->input('hifz_plan_id')))
+            ->when(isset($validated['hifz_plan_id']), fn($q) => $q->where('hifz_plan_id', $validated['hifz_plan_id']))
             ->orderBy('id', 'desc')
             ->paginate($limit);
 
         return response()->json([
             'status' => true,
-            'data' => $sessions->items(),
+            'data' => HifzSessionResource::collection($sessions->items()),
             'pagination' => [
                 'current_page' => $sessions->currentPage(),
                 'last_page' => $sessions->lastPage(),
@@ -88,9 +94,10 @@ class HifzController extends Controller
 
         $user = $request->user();
         $userId = $user->id;
-        $now = $user->userToday();
+        $nowUtc = now('UTC');
 
-        return DB::transaction(function () use ($validated, $userId, $now) {
+        return DB::transaction(function () use ($validated, $userId, $nowUtc) {
+            User::where('id', $userId)->lockForUpdate()->first();
             // Deactivate previous active plans for this user only
             HifzPlan::where('user_id', $userId)->update(['is_active' => false]);
 
@@ -110,7 +117,7 @@ class HifzController extends Controller
                 'mastery_score' => 0,
                 'is_active' => true,
                 'last_practiced_at' => null,
-                'next_review_at' => $now->copy()->addDay(),
+                'next_review_at' => $nowUtc->copy()->addDay(),
             ]);
 
             return response()->json([
@@ -124,7 +131,17 @@ class HifzController extends Controller
     public function activate(int $id, Request $request): JsonResponse
     {
         $userId = $request->user()->id;
-        $plan = HifzPlan::where('user_id', $userId)->find($id);
+
+        $plan = DB::transaction(function () use ($userId, $id) {
+            User::where('id', $userId)->lockForUpdate()->first();
+            $plan = HifzPlan::where('user_id', $userId)->find($id);
+            if (!$plan) {
+                return null;
+            }
+            HifzPlan::where('user_id', $userId)->update(['is_active' => false]);
+            $plan->update(['is_active' => true]);
+            return $plan->fresh();
+        });
 
         if (!$plan) {
             return response()->json([
@@ -133,15 +150,10 @@ class HifzController extends Controller
             ], 404);
         }
 
-        DB::transaction(function () use ($userId, $plan) {
-            HifzPlan::where('user_id', $userId)->update(['is_active' => false]);
-            $plan->update(['is_active' => true]);
-        });
-
         return response()->json([
             'status' => true,
             'message' => 'تم تفعيل خطة الحفظ بنجاح',
-            'data' => new HifzResource($plan->fresh()),
+            'data' => new HifzResource($plan),
         ]);
     }
 
@@ -149,19 +161,23 @@ class HifzController extends Controller
     {
         $user = $request->user();
         $userId = $user->id;
-        $now = $user->userToday();
+        $nowUtc = now('UTC');
 
         $validated = $request->validated();
 
-        $plan = HifzPlan::where('user_id', $userId)->find($validated['hifz_plan_id']);
-        if (!$plan) {
-            return response()->json([
-                'status' => false,
-                'message' => 'خطة الحفظ المحددة غير موجودة أو غير تابعة لهذا الحساب',
-            ], 404);
-        }
+        return DB::transaction(function () use ($validated, $userId, $nowUtc) {
+            $plan = HifzPlan::where('user_id', $userId)
+                ->where('id', $validated['hifz_plan_id'])
+                ->lockForUpdate()
+                ->first();
 
-        return DB::transaction(function () use ($validated, $userId, $plan, $now) {
+            if (!$plan) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'خطة الحفظ المحددة غير موجودة أو غير تابعة لهذا الحساب',
+                ], 404);
+            }
+
             $session = HifzSession::create([
                 'hifz_plan_id' => $plan->id,
                 'user_id' => $userId,
@@ -171,25 +187,28 @@ class HifzController extends Controller
                 'test_score' => $validated['test_score'] ?? null,
             ]);
 
-            // Update plan progress
+            // Update plan progress atomically under row lock
             $addRepeats = $validated['repetitions_completed'] ?? 1;
             $plan->completed_repeats = min($plan->target_repeats, $plan->completed_repeats + $addRepeats);
-            $plan->last_practiced_at = $now;
+            $plan->last_practiced_at = $nowUtc;
 
             $isRepeatsDone = ($plan->completed_repeats >= $plan->target_repeats);
 
             if (isset($validated['test_score'])) {
-                $plan->mastery_score = $validated['test_score'];
-                if ($validated['test_score'] >= 85 && $isRepeatsDone) {
+                $incomingScore = (int) $validated['test_score'];
+                $plan->mastery_score = $plan->status === 'completed'
+                    ? max((int) ($plan->mastery_score ?? 0), $incomingScore)
+                    : $incomingScore;
+                if ($incomingScore >= 85 && $isRepeatsDone) {
                     $plan->status = 'completed';
-                    $plan->next_review_at = $now->copy()->addDays(3);
-                } elseif ($isRepeatsDone) {
+                    $plan->next_review_at = $nowUtc->copy()->addDays(3);
+                } elseif ($isRepeatsDone && $plan->status !== 'completed') {
                     $plan->status = 'needs_review';
-                    $plan->next_review_at = $now->copy()->addDay();
+                    $plan->next_review_at = $nowUtc->copy()->addDay();
                 }
-            } elseif ($isRepeatsDone) {
+            } elseif ($isRepeatsDone && $plan->status !== 'completed') {
                 $plan->status = 'needs_review';
-                $plan->next_review_at = $now->copy()->addDay();
+                $plan->next_review_at = $nowUtc->copy()->addDay();
             }
 
             $plan->save();
@@ -208,16 +227,13 @@ class HifzController extends Controller
     public function destroy(int $id, Request $request): JsonResponse
     {
         $userId = $request->user()->id;
-        $plan = HifzPlan::where('user_id', $userId)->find($id);
 
-        if (!$plan) {
-            return response()->json([
-                'status' => false,
-                'message' => 'تعذر العثور على خطة الحفظ',
-            ], 404);
-        }
-
-        DB::transaction(function () use ($userId, $plan) {
+        $deleted = DB::transaction(function () use ($userId, $id) {
+            User::where('id', $userId)->lockForUpdate()->first();
+            $plan = HifzPlan::where('user_id', $userId)->find($id);
+            if (!$plan) {
+                return false;
+            }
             $wasActive = $plan->is_active;
             $plan->delete();
 
@@ -229,7 +245,15 @@ class HifzController extends Controller
                     $next->update(['is_active' => true]);
                 }
             }
+            return true;
         });
+
+        if (!$deleted) {
+            return response()->json([
+                'status' => false,
+                'message' => 'تعذر العثور على خطة الحفظ',
+            ], 404);
+        }
 
         return response()->json([
             'status' => true,
@@ -239,26 +263,32 @@ class HifzController extends Controller
 
     private function createDefaultPlan(int $userId): HifzPlan
     {
-        $user = User::find($userId);
-        $now = $user ? $user->userToday() : Carbon::today();
+        return DB::transaction(function () use ($userId) {
+            User::where('id', $userId)->lockForUpdate()->first();
+            $existing = HifzPlan::where('user_id', $userId)->latest('id')->first();
+            if ($existing) {
+                return $existing;
+            }
+            $nowUtc = now('UTC');
 
-        return HifzPlan::create([
-            'user_id' => $userId,
-            'title' => 'حفظ سورة الفاتحة',
-            'surah_number' => 1,
-            'surah_name' => 'الفاتحة',
-            'start_ayah' => 1,
-            'end_ayah' => 7,
-            'target_repeats' => 5,
-            'completed_repeats' => 0,
-            'selected_sheikh_id' => 'minshawy',
-            'echo_pause_enabled' => true,
-            'echo_pause_seconds' => 3,
-            'status' => 'in_progress',
-            'mastery_score' => 0,
-            'is_active' => true,
-            'last_practiced_at' => null,
-            'next_review_at' => $now->copy()->addDay(),
-        ]);
+            return HifzPlan::create([
+                'user_id' => $userId,
+                'title' => 'حفظ سورة الفاتحة',
+                'surah_number' => 1,
+                'surah_name' => 'الفاتحة',
+                'start_ayah' => 1,
+                'end_ayah' => 7,
+                'target_repeats' => 5,
+                'completed_repeats' => 0,
+                'selected_sheikh_id' => 'minshawy',
+                'echo_pause_enabled' => true,
+                'echo_pause_seconds' => 3,
+                'status' => 'in_progress',
+                'mastery_score' => 0,
+                'is_active' => true,
+                'last_practiced_at' => null,
+                'next_review_at' => $nowUtc->copy()->addDay(),
+            ]);
+        });
     }
 }

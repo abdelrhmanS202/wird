@@ -1,6 +1,9 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/asset_constants.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/services/app_permissions_registry.dart';
 import '../../../../core/theme/app_colors.dart';
 
@@ -70,9 +73,26 @@ class _PermissionsOnboardingSheetState extends State<PermissionsOnboardingSheet>
     }
   }
 
+  static const Set<String> _androidOnlyPermissionIds = {
+    'vpn',
+    'accessibility',
+    'usage_stats',
+    'overlay',
+    'battery',
+  };
+
+  List<AppPermissionDescriptor> get _platformPermissions {
+    if (kIsWeb || !Platform.isAndroid) {
+      return AppPermissionsRegistry.allPermissions
+          .where((p) => !_androidOnlyPermissionIds.contains(p.id))
+          .toList();
+    }
+    return AppPermissionsRegistry.allPermissions;
+  }
+
   Future<void> _refreshPermissions() async {
     final map = <String, bool>{};
-    for (final perm in AppPermissionsRegistry.allPermissions) {
+    for (final perm in _platformPermissions) {
       map[perm.id] = await perm.checkGranted();
     }
     if (mounted) {
@@ -82,6 +102,52 @@ class _PermissionsOnboardingSheetState extends State<PermissionsOnboardingSheet>
         _isLoading = false;
       });
     }
+  }
+
+  Future<bool> _showAccessibilityProminentDisclosure() async {
+    final tr = AppLocalizations.of(context);
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Row(
+          children: [
+            const Icon(Icons.accessibility_new_rounded, color: AppColors.primary, size: 26),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                tr.translate('accessibility_disclosure_title'),
+                style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          tr.translate('accessibility_disclosure_body'),
+          style: GoogleFonts.rubik(fontSize: 12.5, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(tr.translate('decline'), style: GoogleFonts.rubik(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              tr.translate('agree_and_continue'),
+              style: GoogleFonts.rubik(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+    return accepted == true;
   }
 
   @override
@@ -161,7 +227,7 @@ class _PermissionsOnboardingSheetState extends State<PermissionsOnboardingSheet>
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            'تفعيل الصلاحيات لضمان حظر الإباحيات ودقة مواقيت الصلاة والمنبه',
+                            'تفعيل الصلاحيات لضمان التصفح الآمن ودقة مواقيت الصلاة والمنبه',
                             style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
                           ),
                         ],
@@ -175,10 +241,10 @@ class _PermissionsOnboardingSheetState extends State<PermissionsOnboardingSheet>
                 Expanded(
                   child: ListView.separated(
                     physics: const BouncingScrollPhysics(),
-                    itemCount: AppPermissionsRegistry.allPermissions.length,
+                    itemCount: _platformPermissions.length,
                     separatorBuilder: (context, index) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
-                      final item = AppPermissionsRegistry.allPermissions[index];
+                      final item = _platformPermissions[index];
                       final isGranted = _permissionStatus[item.id] == true;
                       return _buildPermissionCard(
                         item: item,
@@ -260,12 +326,16 @@ class _PermissionsOnboardingSheetState extends State<PermissionsOnboardingSheet>
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.1),
+                          color: (isDark ? AppColors.accent : AppColors.primary).withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           'أساسي',
-                          style: GoogleFonts.rubik(fontSize: 9.5, color: AppColors.primary, fontWeight: FontWeight.bold),
+                          style: GoogleFonts.rubik(
+                            fontSize: 9.5,
+                            color: isDark ? AppColors.accent : AppColors.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -309,6 +379,10 @@ class _PermissionsOnboardingSheetState extends State<PermissionsOnboardingSheet>
           else
             ElevatedButton(
               onPressed: () async {
+                if (item.id == 'accessibility') {
+                  final accepted = await _showAccessibilityProminentDisclosure();
+                  if (!accepted) return;
+                }
                 await item.requestPermission();
                 await _refreshPermissions();
               },

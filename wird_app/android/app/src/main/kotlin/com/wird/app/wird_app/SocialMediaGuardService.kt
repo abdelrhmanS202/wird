@@ -7,8 +7,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -19,8 +21,10 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
@@ -32,6 +36,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import java.util.Calendar
 
 class SocialMediaGuardService : Service() {
@@ -42,31 +47,14 @@ class SocialMediaGuardService : Service() {
         const val SERVICE_NOTIFICATION_ID = 8801
         const val ALERT_NOTIFICATION_ID = 8802
 
+        @Volatile
         var isRunning = false
             private set
 
-        private val SOCIAL_PACKAGES = setOf(
-            "com.instagram.android",
-            "com.instagram.lite",
-            "com.facebook.katana",
-            "com.facebook.orca",
-            "com.facebook.lite",
-            "com.facebook.mlite",
-            "com.zhiliaoapp.musically",
-            "com.ss.android.ugc.trill",
-            "com.zhiliao.musically",
-            "com.google.android.youtube",
-            "com.google.android.apps.youtube.music",
-            "com.twitter.android",
-            "com.twitter.android.lite",
-            "com.snapchat.android",
-            "com.reddit.frontpage",
-            "com.pinterest",
-            "com.instagram.barcelona", // Threads
-            "com.netflix.mediaclient",
-            "tv.twitch.android.app",
-            "com.kwai.video"
-        )
+        private var activeAlertMediaPlayer: android.media.MediaPlayer? = null
+        private var activeAlertRingtone: android.media.Ringtone? = null
+
+        private val SOCIAL_PACKAGES = com.wird.app.wird_app.protection.SocialPackagesCatalog.SOCIAL_PACKAGES
 
         const val MODE_DHIKR = "dhikr"
         const val MODE_SLEEP = "sleep"
@@ -208,6 +196,10 @@ class SocialMediaGuardService : Service() {
         }
 
         fun startService(context: Context) {
+            context.applicationContext.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("social_guard_enabled", true)
+                .apply()
             val intent = Intent(context, SocialMediaGuardService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -217,8 +209,21 @@ class SocialMediaGuardService : Service() {
         }
 
         fun stopService(context: Context) {
+            context.applicationContext.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("social_guard_enabled", false)
+                .apply()
+            stopAlertAudio()
             val intent = Intent(context, SocialMediaGuardService::class.java)
             context.stopService(intent)
+        }
+
+        private fun stopAlertAudio() {
+            runCatching { activeAlertMediaPlayer?.stop() }
+            runCatching { activeAlertMediaPlayer?.release() }
+            activeAlertMediaPlayer = null
+            runCatching { activeAlertRingtone?.stop() }
+            activeAlertRingtone = null
         }
 
         fun triggerTestAlert(context: Context) {
@@ -286,38 +291,83 @@ class SocialMediaGuardService : Service() {
 
             createChannels(context)
 
-            // 1. Play sound: contextual recitation (sle_ai_mohmed for Friday, quran_subata for night, etc.)
-            try {
-                val rawName = preferredSound ?: com.wird.app.wird_app.protection.SoundCatalog.getSoundForContext(context, mode)
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            val ringerMode = am?.ringerMode ?: android.media.AudioManager.RINGER_MODE_NORMAL
+            val notifVol = am?.getStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION) ?: 1
 
-                if (rawName != "system") {
-                    val resId = context.resources.getIdentifier(rawName, "raw", context.packageName)
-                    if (resId != 0) {
-                        val mp = android.media.MediaPlayer.create(context, resId)
-                        mp?.setOnCompletionListener { it.release() }
-                        mp?.start()
+            // 1. Play sound only when device is in normal mode with audible notification volume
+            if (ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL && notifVol > 0) {
+                stopAlertAudio()
+                try {
+                    val rawName = preferredSound ?: com.wird.app.wird_app.protection.SoundCatalog.getSoundForContext(context, mode)
+                    val notifAttrs = android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+
+                    if (rawName != "system") {
+                        val resId = context.resources.getIdentifier(rawName, "raw", context.packageName)
+                        if (resId != 0) {
+                            var mp: android.media.MediaPlayer? = null
+                            try {
+                                context.resources.openRawResourceFd(resId)?.use { afd ->
+                                    mp = android.media.MediaPlayer().apply {
+                                        setAudioAttributes(notifAttrs)
+                                        setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                                        setOnCompletionListener { player ->
+                                            runCatching { player.release() }
+                                            if (activeAlertMediaPlayer === player) activeAlertMediaPlayer = null
+                                        }
+                                        setOnErrorListener { player, _, _ ->
+                                            runCatching { player.release() }
+                                            if (activeAlertMediaPlayer === player) activeAlertMediaPlayer = null
+                                            true
+                                        }
+                                        setOnPreparedListener { player ->
+                                            runCatching { player.start() }.onFailure {
+                                                runCatching { player.release() }
+                                                if (activeAlertMediaPlayer === player) activeAlertMediaPlayer = null
+                                            }
+                                        }
+                                        isLooping = false
+                                        prepareAsync()
+                                    }
+                                    activeAlertMediaPlayer = mp
+                                }
+                            } catch (e: Exception) {
+                                runCatching { mp?.release() }
+                                if (activeAlertMediaPlayer === mp) activeAlertMediaPlayer = null
+                                e.printStackTrace()
+                            }
+                        }
+                    } else {
+                        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        val ringtone = RingtoneManager.getRingtone(context, soundUri)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                            ringtone?.audioAttributes = notifAttrs
+                        }
+                        activeAlertRingtone = ringtone
+                        ringtone?.play()
                     }
-                } else {
-                    val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    val ringtone = RingtoneManager.getRingtone(context, soundUri)
-                    ringtone?.play()
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
 
-            // 2. Trigger vibration
-            try {
-                val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                val pattern = longArrayOf(0, 300, 150, 300)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator?.vibrate(VibrationEffect.createWaveform(pattern, -1))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator?.vibrate(pattern, -1)
+            // 2. Trigger vibration only when not in Silent mode
+            if (ringerMode != android.media.AudioManager.RINGER_MODE_SILENT) {
+                try {
+                    val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                    val pattern = longArrayOf(0, 300, 150, 300)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        vibrator?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        vibrator?.vibrate(pattern, -1)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
 
             // 3. Open Intent
@@ -402,7 +452,6 @@ class SocialMediaGuardService : Service() {
                         .setSummaryText("حارس الوقت والورد 🛡️")
                 )
                 .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setColor(accentColor)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
@@ -455,16 +504,17 @@ class SocialMediaGuardService : Service() {
         }
 
         fun showMindfulOverlay(context: Context, reminder: ContextualReminder) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+            val appCtx = context.applicationContext
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appCtx)) {
                 return
             }
 
             overlayHandler.post {
                 try {
-                    dismissOverlay(context)
+                    dismissOverlayImmediate(appCtx)
 
-                    val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
-                    val density = context.resources.displayMetrics.density
+                    val windowManager = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@post
+                    val density = appCtx.resources.displayMetrics.density
                     fun dp(v: Float): Int = (v * density).toInt()
 
                     val theme = when (reminder.mode) {
@@ -526,7 +576,7 @@ class SocialMediaGuardService : Service() {
                         )
                     }
 
-                    val root = LinearLayout(context).apply {
+                    val root = LinearLayout(appCtx).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(14f), dp(11f), dp(14f), dp(12f))
                         layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -542,7 +592,7 @@ class SocialMediaGuardService : Service() {
                     }
 
                     // 1. Compact Header row: Title + minimal Close Button (no icon clutter, no outline)
-                    val headerRow = LinearLayout(context).apply {
+                    val headerRow = LinearLayout(appCtx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                         layoutParams = LinearLayout.LayoutParams(
@@ -551,7 +601,7 @@ class SocialMediaGuardService : Service() {
                         )
                     }
 
-                    val titleView = TextView(context).apply {
+                    val titleView = TextView(appCtx).apply {
                         text = reminder.headerTitle
                         setTextColor(Color.parseColor("#CBD5E1"))
                         textSize = 11.5f
@@ -559,7 +609,7 @@ class SocialMediaGuardService : Service() {
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     }
 
-                    val closeBtn = TextView(context).apply {
+                    val closeBtn = TextView(appCtx).apply {
                         text = "✕"
                         setTextColor(Color.parseColor("#94A3B8"))
                         textSize = 12f
@@ -571,7 +621,7 @@ class SocialMediaGuardService : Service() {
                             shape = GradientDrawable.OVAL
                             setColor(Color.parseColor("#1AFFFFFF"))
                         }
-                        setOnClickListener { dismissOverlay(context) }
+                        setOnClickListener { dismissOverlay(appCtx) }
                     }
 
                     headerRow.addView(titleView)
@@ -579,7 +629,7 @@ class SocialMediaGuardService : Service() {
                     root.addView(headerRow)
 
                     // 2. Concise Title
-                    val quoteTitle = TextView(context).apply {
+                    val quoteTitle = TextView(appCtx).apply {
                         text = reminder.title
                         setTextColor(theme.titleTextColor)
                         textSize = 14f
@@ -590,7 +640,7 @@ class SocialMediaGuardService : Service() {
                     root.addView(quoteTitle)
 
                     // 3. Concise Body
-                    val bodyView = TextView(context).apply {
+                    val bodyView = TextView(appCtx).apply {
                         text = reminder.message
                         setTextColor(Color.parseColor("#E2E8F0"))
                         textSize = 11.5f
@@ -601,7 +651,7 @@ class SocialMediaGuardService : Service() {
                     root.addView(bodyView)
 
                     // 4. Compact Action Buttons Row (No outlines!)
-                    val buttonRow = LinearLayout(context).apply {
+                    val buttonRow = LinearLayout(appCtx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER
                         layoutParams = LinearLayout.LayoutParams(
@@ -610,7 +660,7 @@ class SocialMediaGuardService : Service() {
                         )
                     }
 
-                    val primaryBtn = TextView(context).apply {
+                    val primaryBtn = TextView(appCtx).apply {
                         text = reminder.primaryActionText
                         gravity = Gravity.CENTER
                         textSize = 11.5f
@@ -631,54 +681,54 @@ class SocialMediaGuardService : Service() {
                         layoutParams = params
 
                         setOnClickListener {
-                            dismissOverlay(context)
-                            WirdAlarmReceiver.stopAlarm()
+                            dismissOverlay(appCtx)
+                            WirdAlarmReceiver.stopAlarm(appCtx)
                             if (reminder.primaryActionText.contains("إغلاق الهاتف")) {
                                 val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                                context.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                                appCtx.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
                                     .edit().putString("sleep_block_confirmed_date", todayStr).apply()
-                                SleepWirdAlarmReceiver.cancelSleepReminder(context)
+                                SleepWirdAlarmReceiver.cancelSleepReminder(appCtx)
                                 try {
                                     val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                                         addCategory(Intent.CATEGORY_HOME)
                                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
                                     }
-                                    context.startActivity(homeIntent)
+                                    appCtx.startActivity(homeIntent)
                                 } catch (_: Exception) {}
                             } else if (reminder.primaryActionText.contains("أذكار النوم")) {
-                                SleepWirdAlarmReceiver.cancelSleepReminder(context)
-                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                SleepWirdAlarmReceiver.cancelSleepReminder(appCtx)
+                                val openIntent = Intent(appCtx, MainActivity::class.java).apply {
                                     action = Intent.ACTION_VIEW
                                     data = android.net.Uri.parse("wird://open_sleep_adhkar")
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                                 }
-                                context.startActivity(openIntent)
+                                appCtx.startActivity(openIntent)
                             } else if (reminder.mode == MODE_MORNING_ADHKAR || reminder.primaryActionText.contains("أذكار الصباح")) {
-                                WirdAlarmReceiver.markAdhkarCompleted(context, "sabah")
-                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                WirdAlarmReceiver.markAdhkarCompleted(appCtx, "sabah")
+                                val openIntent = Intent(appCtx, MainActivity::class.java).apply {
                                     action = Intent.ACTION_VIEW
                                     data = android.net.Uri.parse("wird://open_sabah_adhkar?mark_done=1")
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                                 }
-                                context.startActivity(openIntent)
+                                appCtx.startActivity(openIntent)
                             } else if (reminder.mode == MODE_EVENING_ADHKAR || reminder.primaryActionText.contains("أذكار المساء")) {
-                                WirdAlarmReceiver.markAdhkarCompleted(context, "masaa")
-                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                WirdAlarmReceiver.markAdhkarCompleted(appCtx, "masaa")
+                                val openIntent = Intent(appCtx, MainActivity::class.java).apply {
                                     action = Intent.ACTION_VIEW
                                     data = android.net.Uri.parse("wird://open_masaa_adhkar?mark_done=1")
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                                 }
-                                context.startActivity(openIntent)
+                                appCtx.startActivity(openIntent)
                             } else if (reminder.primaryActionText.contains("فتح") || reminder.mode == MODE_QURAN) {
-                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                val openIntent = Intent(appCtx, MainActivity::class.java).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                                 }
-                                context.startActivity(openIntent)
+                                appCtx.startActivity(openIntent)
                             }
                         }
                     }
 
-                    val secondaryBtn = TextView(context).apply {
+                    val secondaryBtn = TextView(appCtx).apply {
                         text = reminder.secondaryActionText
                         gravity = Gravity.CENTER
                         textSize = 11.5f
@@ -690,37 +740,37 @@ class SocialMediaGuardService : Service() {
                         setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
 
                         setOnClickListener {
-                            dismissOverlay(context)
-                            WirdAlarmReceiver.stopAlarm()
+                            dismissOverlay(appCtx)
+                            WirdAlarmReceiver.stopAlarm(appCtx)
                             if (reminder.mode == MODE_MORNING_ADHKAR && reminder.secondaryActionText.contains("قرأت")) {
-                                WirdAlarmReceiver.markAdhkarCompleted(context, "sabah")
+                                WirdAlarmReceiver.markAdhkarCompleted(appCtx, "sabah")
                             } else if (reminder.mode == MODE_EVENING_ADHKAR && reminder.secondaryActionText.contains("قرأت")) {
-                                WirdAlarmReceiver.markAdhkarCompleted(context, "masaa")
+                                WirdAlarmReceiver.markAdhkarCompleted(appCtx, "masaa")
                             } else if (reminder.secondaryActionText.contains("إغلاق الهاتف")) {
                                 val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                                context.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                                appCtx.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
                                     .edit().putString("sleep_block_confirmed_date", todayStr).apply()
-                                SleepWirdAlarmReceiver.cancelSleepReminder(context)
+                                SleepWirdAlarmReceiver.cancelSleepReminder(appCtx)
                                 try {
                                     val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                                         addCategory(Intent.CATEGORY_HOME)
                                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
                                     }
-                                    context.startActivity(homeIntent)
+                                    appCtx.startActivity(homeIntent)
                                 } catch (_: Exception) {}
                             } else if (reminder.secondaryActionText.contains("أذكار النوم")) {
-                                SleepWirdAlarmReceiver.cancelSleepReminder(context)
-                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                SleepWirdAlarmReceiver.cancelSleepReminder(appCtx)
+                                val openIntent = Intent(appCtx, MainActivity::class.java).apply {
                                     action = Intent.ACTION_VIEW
                                     data = android.net.Uri.parse("wird://open_sleep_adhkar")
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                                 }
-                                context.startActivity(openIntent)
+                                appCtx.startActivity(openIntent)
                             } else if (reminder.secondaryActionText.contains("فتح") || reminder.secondaryActionText.contains("الكهف")) {
-                                val openIntent = Intent(context, MainActivity::class.java).apply {
+                                val openIntent = Intent(appCtx, MainActivity::class.java).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                                 }
-                                context.startActivity(openIntent)
+                                appCtx.startActivity(openIntent)
                             }
                         }
                     }
@@ -729,7 +779,7 @@ class SocialMediaGuardService : Service() {
                     buttonRow.addView(secondaryBtn)
                     root.addView(buttonRow)
 
-                    val screenWidth = context.resources.displayMetrics.widthPixels
+                    val screenWidth = appCtx.resources.displayMetrics.widthPixels
                     val overlayWidth = (screenWidth * 0.90).toInt()
 
                     val layoutParams = WindowManager.LayoutParams(
@@ -756,7 +806,7 @@ class SocialMediaGuardService : Service() {
                     // Auto dismiss after 10 seconds
                     overlayHandler.removeCallbacksAndMessages(null)
                     overlayHandler.postDelayed({
-                        dismissOverlay(context)
+                        dismissOverlayImmediate(appCtx)
                     }, 10000)
 
                 } catch (e: Exception) {
@@ -765,15 +815,24 @@ class SocialMediaGuardService : Service() {
             }
         }
 
-        fun dismissOverlay(context: Context) {
+        private fun dismissOverlayImmediate(appCtx: Context) {
             try {
                 if (currentOverlayView != null) {
-                    val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                    val windowManager = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
                     windowManager?.removeViewImmediate(currentOverlayView)
                     currentOverlayView = null
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 currentOverlayView = null
+            }
+        }
+
+        fun dismissOverlay(context: Context) {
+            val appCtx = context.applicationContext
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                dismissOverlayImmediate(appCtx)
+            } else {
+                overlayHandler.post { dismissOverlayImmediate(appCtx) }
             }
         }
 
@@ -810,7 +869,11 @@ class SocialMediaGuardService : Service() {
         }
     }
 
-    private val monitorHandler = Handler(Looper.getMainLooper())
+    private var monitorThread: HandlerThread? = null
+    private var monitorHandler: Handler? = null
+    @Volatile
+    private var isScreenInteractive: Boolean = true
+    private var screenStateReceiver: BroadcastReceiver? = null
     private var lastAlertedPackage: String? = null
     private var lastAlertTime: Long = 0
     private var lastPeriodicSocialAlertTime: Long = 0
@@ -818,9 +881,61 @@ class SocialMediaGuardService : Service() {
     private var lastFridayHourlyReminderTime: Long = 0
     private var usageStatsManager: UsageStatsManager? = null
 
+    // Cached parsed JSON arrays to avoid re-parsing every 1.5s on unchanged prefs
+    private var cachedPrayerWindowsRaw: String? = null
+    private var cachedPrayerWindowsJson: org.json.JSONArray? = null
+    private var cachedWirdWindowsRaw: String? = null
+    private var cachedWirdWindowsJson: org.json.JSONArray? = null
+
+    private fun getCachedPrayerWindows(prefs: android.content.SharedPreferences): org.json.JSONArray? {
+        var jsonString = prefs.getString("prayer_windows_json", null)
+        if (jsonString.isNullOrEmpty() || jsonString == "[]") {
+            try {
+                val flutterPrefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                jsonString = flutterPrefs.getString("flutter.cached_prayer_windows_json", null)
+            } catch (_: Exception) {}
+        }
+        if (jsonString.isNullOrEmpty() || jsonString == "[]") {
+            cachedPrayerWindowsRaw = null
+            cachedPrayerWindowsJson = null
+            return null
+        }
+        if (jsonString == cachedPrayerWindowsRaw && cachedPrayerWindowsJson != null) {
+            return cachedPrayerWindowsJson
+        }
+        return try {
+            val parsed = org.json.JSONArray(jsonString)
+            cachedPrayerWindowsRaw = jsonString
+            cachedPrayerWindowsJson = parsed
+            parsed
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun getCachedWirdWindows(prefs: android.content.SharedPreferences): org.json.JSONArray? {
+        val jsonString = prefs.getString("wird_windows_json", null)
+        if (jsonString.isNullOrEmpty() || jsonString == "[]") {
+            cachedWirdWindowsRaw = null
+            cachedWirdWindowsJson = null
+            return null
+        }
+        if (jsonString == cachedWirdWindowsRaw && cachedWirdWindowsJson != null) {
+            return cachedWirdWindowsJson
+        }
+        return try {
+            val parsed = org.json.JSONArray(jsonString)
+            cachedWirdWindowsRaw = jsonString
+            cachedWirdWindowsJson = parsed
+            parsed
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private val checkRunnable = object : Runnable {
         override fun run() {
-            if (!isRunning) return
+            if (!isRunning || !isScreenInteractive) return
             try {
                 checkFridayHourlySalawat()
                 checkMorningEveningAdhkar()
@@ -829,7 +944,9 @@ class SocialMediaGuardService : Service() {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
-            monitorHandler.postDelayed(this, 1500)
+            if (isRunning && isScreenInteractive) {
+                monitorHandler?.postDelayed(this, 1500)
+            }
         }
     }
 
@@ -846,16 +963,9 @@ class SocialMediaGuardService : Service() {
 
         var fajrMin = 5 * 60
         var asrMin = 15 * 60 + 30
-        var jsonString = prefs.getString("prayer_windows_json", null)
-        if (jsonString.isNullOrEmpty() || jsonString == "[]") {
+        val array = getCachedPrayerWindows(prefs)
+        if (array != null) {
             try {
-                val flutterPrefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                jsonString = flutterPrefs.getString("flutter.cached_prayer_windows_json", null)
-            } catch (_: Exception) {}
-        }
-        if (!jsonString.isNullOrEmpty() && jsonString != "[]") {
-            try {
-                val array = org.json.JSONArray(jsonString)
                 for (i in 0 until array.length()) {
                     val obj = array.getJSONObject(i)
                     val name = obj.optString("name", "")
@@ -910,9 +1020,8 @@ class SocialMediaGuardService : Service() {
     }
 
     private fun hasActiveSleepWird(prefs: android.content.SharedPreferences): Boolean {
-        val jsonString = prefs.getString("wird_windows_json", null) ?: return false
+        val array = getCachedWirdWindows(prefs) ?: return false
         try {
-            val array = org.json.JSONArray(jsonString)
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
                 val type = obj.optString("type", "")
@@ -1003,6 +1112,38 @@ class SocialMediaGuardService : Service() {
         super.onCreate()
         createChannels(this)
         usageStatsManager = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isScreenInteractive = pm?.isInteractive ?: true
+
+        val thread = HandlerThread("WirdGuardMonitor").apply { start() }
+        monitorThread = thread
+        monitorHandler = Handler(thread.looper)
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        isScreenInteractive = false
+                        monitorHandler?.removeCallbacks(checkRunnable)
+                    }
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                        isScreenInteractive = true
+                        if (isRunning) {
+                            monitorHandler?.removeCallbacks(checkRunnable)
+                            monitorHandler?.post(checkRunnable)
+                        }
+                    }
+                }
+            }
+        }
+        screenStateReceiver = receiver
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -1019,15 +1160,30 @@ class SocialMediaGuardService : Service() {
             startForeground(SERVICE_NOTIFICATION_ID, notification)
         }
 
-        monitorHandler.removeCallbacks(checkRunnable)
-        monitorHandler.post(checkRunnable)
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isScreenInteractive = pm?.isInteractive ?: true
+
+        monitorHandler?.removeCallbacks(checkRunnable)
+        if (isScreenInteractive) {
+            monitorHandler?.post(checkRunnable)
+        }
 
         return START_STICKY
     }
 
     override fun onDestroy() {
         isRunning = false
-        monitorHandler.removeCallbacks(checkRunnable)
+        stopAlertAudio()
+        monitorHandler?.removeCallbacks(checkRunnable)
+        monitorThread?.quitSafely()
+        monitorThread = null
+        monitorHandler = null
+        screenStateReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Exception) {}
+        }
+        screenStateReceiver = null
         dismissOverlay(this)
         super.onDestroy()
     }
@@ -1062,6 +1218,8 @@ class SocialMediaGuardService : Service() {
 
         var currentPkg: String? = null
         var latestEventTime: Long = 0
+        var latestPausedPkg: String? = null
+        var latestPausedTime: Long = 0
 
         // Look at events in the last 6 seconds
         val events = manager.queryEvents(now - 6000, now)
@@ -1070,17 +1228,34 @@ class SocialMediaGuardService : Service() {
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+            ) {
                 if (event.timeStamp > latestEventTime) {
                     latestEventTime = event.timeStamp
                     currentPkg = event.packageName
+                }
+            } else if (event.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+                event.eventType == UsageEvents.Event.ACTIVITY_STOPPED ||
+                event.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND
+            ) {
+                if (event.timeStamp > latestPausedTime) {
+                    latestPausedTime = event.timeStamp
+                    latestPausedPkg = event.packageName
                 }
             }
         }
 
         if (currentPkg != null) {
-            lastKnownForegroundPkg = currentPkg
+            if (latestPausedTime > latestEventTime && latestPausedPkg == currentPkg) {
+                lastKnownForegroundPkg = null
+                currentPkg = null
+            } else {
+                lastKnownForegroundPkg = currentPkg
+            }
         } else {
+            if (latestPausedPkg != null && latestPausedPkg == lastKnownForegroundPkg) {
+                lastKnownForegroundPkg = null
+            }
             currentPkg = lastKnownForegroundPkg
         }
 
@@ -1116,7 +1291,7 @@ class SocialMediaGuardService : Service() {
                 try {
                     com.wird.app.wird_app.protection.SpiritualInterruptionActivity.launch(
                         this,
-                        "تطبيق مصنف كباب فتنة ومحتوى مخل 🛡️ ($currentPkg)",
+                        "تطبيق ضمن قائمة الحماية والتصفح الآمن 🛡️ ($currentPkg)",
                         com.wird.app.wird_app.protection.SpiritualInterruptionActivity.MODE_TEMPTATION
                     )
                 } catch (e: Exception) {
@@ -1312,20 +1487,12 @@ class SocialMediaGuardService : Service() {
     }
 
     private fun checkIsCurrentlyPrayerTime(prefs: android.content.SharedPreferences): Pair<Boolean, String?> {
-        var jsonString = prefs.getString("prayer_windows_json", null)
-        if (jsonString.isNullOrEmpty() || jsonString == "[]") {
-            try {
-                val flutterPrefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                jsonString = flutterPrefs.getString("flutter.cached_prayer_windows_json", null)
-            } catch (_: Exception) {}
-        }
-        if (jsonString.isNullOrEmpty() || jsonString == "[]") return Pair(false, null)
+        val array = getCachedPrayerWindows(prefs) ?: return Pair(false, null)
 
         val calendar = java.util.Calendar.getInstance()
         val nowMinuteOfDay = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
 
         try {
-            val array = org.json.JSONArray(jsonString)
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
                 val hour = obj.optInt("hour", -1)
@@ -1358,13 +1525,12 @@ class SocialMediaGuardService : Service() {
     }
 
     private fun checkIsCurrentlyWirdTime(prefs: android.content.SharedPreferences): Triple<Boolean, String?, String?> {
-        val jsonString = prefs.getString("wird_windows_json", null) ?: return Triple(false, null, null)
+        val array = getCachedWirdWindows(prefs) ?: return Triple(false, null, null)
         val calendar = java.util.Calendar.getInstance()
         val nowMinuteOfDay = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
         val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
         try {
-            val array = org.json.JSONArray(jsonString)
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
                 val isCompleted = obj.optBoolean("isCompletedToday", false)
@@ -1391,15 +1557,17 @@ class SocialMediaGuardService : Service() {
                     val startMinute = hour * 60 + minute
                     val endMinute = startMinute + duration
 
-                    if (endMinute >= 1440) {
+                    val isMatch = if (endMinute >= 1440) {
                         val wrapEnd = endMinute % 1440
-                        if (nowMinuteOfDay >= (startMinute - 5) || nowMinuteOfDay <= wrapEnd) {
-                            return Triple(true, title, type)
-                        }
+                        nowMinuteOfDay >= (startMinute - 5) || nowMinuteOfDay <= wrapEnd
+                    } else if (startMinute - 5 < 0) {
+                        nowMinuteOfDay >= (1440 + startMinute - 5) || nowMinuteOfDay <= endMinute
                     } else {
-                        if (nowMinuteOfDay in (startMinute - 5)..endMinute) {
-                            return Triple(true, title, type)
-                        }
+                        nowMinuteOfDay in (startMinute - 5)..endMinute
+                    }
+
+                    if (isMatch) {
+                        return Triple(true, title, type)
                     }
                 }
             }

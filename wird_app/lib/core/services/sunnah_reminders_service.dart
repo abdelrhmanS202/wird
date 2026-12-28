@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api_endpoints.dart';
 import '../network/api_consumer.dart';
-import '../network/dio_consumer.dart';
 import '../utils/hijri_date_helper.dart';
 
 class SunnahRemindersConfig {
@@ -159,28 +158,24 @@ class SunnahRemindersService {
     await prefs.setBool(_kKhatmahDaily, config.khatmahDailyReminderEnabled);
     await prefs.setBool(_kWirdOverdue, config.wirdOverdueReminderEnabled);
 
-    if (apiConsumer != null) {
-      final hasAuth = apiConsumer is! DioConsumer ||
-          (apiConsumer.client.options.headers['Authorization']?.toString().isNotEmpty ?? false);
-      if (hasAuth) {
-        try {
-          await apiConsumer.put(
-            ApiEndpoints.prayerSettings,
-            body: {
-              'sunnah_monday_thursday_enabled': config.mondayThursdayEnabled,
-              'sunnah_white_days_enabled': config.whiteDaysEnabled,
-              'sunnah_friday_eve_enabled': config.fridayEveEnabled,
-              'sunnah_suhoor_enabled': config.suhoorEnabled,
-              'sunnah_suhoor_minutes_before_fajr': config.suhoorMinutesBeforeFajr,
-              'sunnah_evening_reminder_time': config.eveningReminderTime,
-              'sunnah_kahf_friday_enabled': config.kahfFridayEnabled,
-              'sunnah_arafah_ashura_enabled': config.arafahAshuraEnabled,
-              'khatmah_daily_reminder_enabled': config.khatmahDailyReminderEnabled,
-              'wird_overdue_reminder_enabled': config.wirdOverdueReminderEnabled,
-            },
-          );
-        } catch (_) {}
-      }
+    if (apiConsumer != null && apiConsumer.hasToken) {
+      try {
+        await apiConsumer.put(
+          ApiEndpoints.prayerSettings,
+          body: {
+            'sunnah_monday_thursday_enabled': config.mondayThursdayEnabled,
+            'sunnah_white_days_enabled': config.whiteDaysEnabled,
+            'sunnah_friday_eve_enabled': config.fridayEveEnabled,
+            'sunnah_suhoor_enabled': config.suhoorEnabled,
+            'sunnah_suhoor_minutes_before_fajr': config.suhoorMinutesBeforeFajr,
+            'sunnah_evening_reminder_time': config.eveningReminderTime,
+            'sunnah_kahf_friday_enabled': config.kahfFridayEnabled,
+            'sunnah_arafah_ashura_enabled': config.arafahAshuraEnabled,
+            'khatmah_daily_reminder_enabled': config.khatmahDailyReminderEnabled,
+            'wird_overdue_reminder_enabled': config.wirdOverdueReminderEnabled,
+          },
+        );
+      } catch (_) {}
     }
   }
 

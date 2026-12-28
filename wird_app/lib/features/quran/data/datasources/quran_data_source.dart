@@ -127,44 +127,53 @@ class QuranDataSource {
   static final Map<int, List<AyahItem>> _pagesCache = {};
   static final Map<int, Map<int, AyahItem>> _surahAyahIndex = {};
   static bool _isLoaded = false;
-  static bool _isLoading = false;
+  static Future<void>? _loadFuture;
 
   static bool get isLoaded => _isLoaded;
 
-  /// Loads the entire authentic Quran dataset for all 604 pages into memory
-  static Future<void> loadQuranData() async {
-    if (_isLoaded || _isLoading) return;
-    _isLoading = true;
-    try {
-      String? jsonStr;
+  /// Loads the entire authentic Quran dataset for all 604 pages into memory.
+  /// Concurrent callers await the same in-flight future so caches/indices are never poisoned.
+  static Future<void> loadQuranData() {
+    if (_isLoaded) return Future.value();
+    if (_loadFuture != null) return _loadFuture!;
+
+    final future = () async {
       try {
-        jsonStr = await rootBundle.loadString('assets/data/quran_pages.json');
-      } catch (_) {
-        final file = File('assets/data/quran_pages.json');
-        if (file.existsSync()) {
-          jsonStr = await file.readAsString();
-        }
-      }
-
-      if (jsonStr != null && jsonStr.isNotEmpty) {
-        final parsedPages = await compute(_parseQuranJsonInIsolate, jsonStr);
-        _pagesCache.addAll(parsedPages);
-
-        for (final entry in parsedPages.entries) {
-          final pageNum = entry.key;
-          final list = entry.value;
-          for (final ayah in list) {
-            final sNum = ayah.surahNumber ?? getSurahForPage(pageNum).number;
-            _surahAyahIndex.putIfAbsent(sNum, () => {})[ayah.numberInSurah] = ayah;
+        String? jsonStr;
+        try {
+          jsonStr = await rootBundle.loadString('assets/data/quran_pages.json');
+        } catch (_) {
+          final file = File('assets/data/quran_pages.json');
+          if (file.existsSync()) {
+            jsonStr = await file.readAsString();
           }
         }
-        _isLoaded = true;
-        _searchIndex = null;
+
+        if (jsonStr != null && jsonStr.isNotEmpty) {
+          final parsedPages = await compute(_parseQuranJsonInIsolate, jsonStr);
+          _pagesCache.addAll(parsedPages);
+
+          for (final entry in parsedPages.entries) {
+            final pageNum = entry.key;
+            final list = entry.value;
+            for (final ayah in list) {
+              final sNum = ayah.surahNumber ?? getSurahForPage(pageNum).number;
+              _surahAyahIndex.putIfAbsent(sNum, () => {})[ayah.numberInSurah] = ayah;
+            }
+          }
+          _isLoaded = true;
+          _searchIndex = null;
+        }
+      } catch (_) {}
+    }();
+
+    _loadFuture = future;
+    future.whenComplete(() {
+      if (identical(_loadFuture, future)) {
+        _loadFuture = null;
       }
-    } catch (_) {
-    } finally {
-      _isLoading = false;
-    }
+    });
+    return future;
   }
 
   static SurahInfo getSurahForPage(int page) {
@@ -263,15 +272,11 @@ class QuranDataSource {
     if (_pagesCache.containsKey(page)) {
       return _pagesCache[page]!;
     }
-    if (!_isLoaded && !_isLoading) {
+    if (!_isLoaded && _loadFuture == null) {
       loadQuranData();
     }
-    final fallback = _getFallbackAyahs(page);
-    for (final a in fallback) {
-      final sNum = a.surahNumber ?? getSurahForPage(page).number;
-      _surahAyahIndex.putIfAbsent(sNum, () => {})[a.numberInSurah] = a;
-    }
-    return fallback;
+    // Never cache placeholder fallback ayahs into _surahAyahIndex
+    return _getFallbackAyahs(page);
   }
 
   static List<AyahItem> _getFallbackAyahs(int page) {
@@ -423,6 +428,36 @@ class QuranDataSource {
   // Fast Full-Quran Voice Search Index (Tarteel Style)
   // -------------------------------------------------------------
   static List<NormalizedAyahEntry>? _searchIndex;
+  static Future<List<NormalizedAyahEntry>>? _searchIndexFuture;
+
+  /// Builds the full-Quran search index in a background isolate via compute()
+  /// so the UI thread never freezes.
+  static Future<List<NormalizedAyahEntry>> ensureSearchIndexLoaded() {
+    if (_searchIndex != null && _searchIndex!.isNotEmpty) {
+      return Future.value(_searchIndex!);
+    }
+    if (_searchIndexFuture != null) {
+      return _searchIndexFuture!;
+    }
+    final future = () async {
+      await loadQuranData();
+      if (!_isLoaded) return <NormalizedAyahEntry>[];
+      final allAyahs = <AyahItem>[];
+      for (int p = 1; p <= 604; p++) {
+        allAyahs.addAll(getAyahsForPage(p));
+      }
+      final built = await compute(_buildSearchIndexInIsolate, allAyahs);
+      _searchIndex = built;
+      return built;
+    }();
+    _searchIndexFuture = future;
+    future.whenComplete(() {
+      if (identical(_searchIndexFuture, future)) {
+        _searchIndexFuture = null;
+      }
+    });
+    return future;
+  }
 
   static List<NormalizedAyahEntry> get searchIndex {
     if (_searchIndex != null && _searchIndex!.isNotEmpty) return _searchIndex!;
@@ -605,6 +640,21 @@ class NormalizedAyahEntry {
     required this.normalizedText,
     required this.words,
   });
+}
+
+/// Top-level worker to build normalized Quran search index in a background isolate.
+List<NormalizedAyahEntry> _buildSearchIndexInIsolate(List<AyahItem> allAyahs) {
+  final List<NormalizedAyahEntry> index = [];
+  for (final ayah in allAyahs) {
+    final norm = QuranSpeechService.normalizeArabic(ayah.text);
+    final words = norm.split(' ').where((w) => w.isNotEmpty).toList();
+    index.add(NormalizedAyahEntry(
+      ayah: ayah,
+      normalizedText: norm,
+      words: words,
+    ));
+  }
+  return index;
 }
 
 /// Top-level parser for compute isolate decoding of 604 Quran pages

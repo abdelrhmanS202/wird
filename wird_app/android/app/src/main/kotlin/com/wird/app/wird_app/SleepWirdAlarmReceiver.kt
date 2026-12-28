@@ -25,6 +25,9 @@ class SleepWirdAlarmReceiver : BroadcastReceiver() {
         const val CHANNEL_ID = "wird_sleep_reminder_channel_v2"
         const val NOTIFICATION_ID = 98765
 
+        private const val PREFS_NAME = "wird_native_prefs"
+        private const val KEY_SLEEP_TRIGGER_MILLIS = "sleep_trigger_at_millis"
+
         fun scheduleSleepReminder(
             context: Context,
             triggerAtMillis: Long,
@@ -32,8 +35,9 @@ class SleepWirdAlarmReceiver : BroadcastReceiver() {
             title: String
         ) {
             val clampedSnooze = snoozeMinutes.coerceIn(5, 30)
-            val prefs = context.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit()
+                .putLong(KEY_SLEEP_TRIGGER_MILLIS, triggerAtMillis)
                 .putInt("sleep_snooze_minutes", clampedSnooze)
                 .putString("sleep_wird_title", title)
                 .apply()
@@ -48,68 +52,90 @@ class SleepWirdAlarmReceiver : BroadcastReceiver() {
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
             val pending = PendingIntent.getBroadcast(context, NOTIFICATION_ID, intent, flags)
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
-            } else {
-                alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (alarmManager.canScheduleExactAlarms()) {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+                    } else {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+                } else {
+                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+                }
+            } catch (_: SecurityException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+                } else {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+                }
             }
         }
 
+        fun reschedulePersistedReminder(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val triggerAt = prefs.getLong(KEY_SLEEP_TRIGGER_MILLIS, 0L)
+            if (triggerAt <= 0L) return
+            if (!hasActiveSleepWirdStatic(prefs)) {
+                cancelSleepReminder(context)
+                return
+            }
+            val now = System.currentTimeMillis()
+            var nextTrigger = triggerAt
+            while (nextTrigger <= now + 1000L) {
+                nextTrigger += 86_400_000L
+            }
+            val snooze = prefs.getInt("sleep_snooze_minutes", 10).coerceIn(5, 30)
+            val title = prefs.getString("sleep_wird_title", "موعد النوم والسكينة 🌙") ?: "موعد النوم والسكينة 🌙"
+            scheduleSleepReminder(context, nextTrigger, snooze, title)
+        }
+
         fun cancelSleepReminder(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().remove(KEY_SLEEP_TRIGGER_MILLIS).apply()
+
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
             val intent = Intent(context, SleepWirdAlarmReceiver::class.java).apply {
                 action = ACTION_SLEEP_NOTIFY
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            val flags = PendingIntent.FLAG_NO_CREATE or
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
             val pending = PendingIntent.getBroadcast(context, NOTIFICATION_ID, intent, flags)
-            alarmManager?.cancel(pending)
+            if (pending != null) {
+                alarmManager?.cancel(pending)
+                pending.cancel()
+            }
 
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(NOTIFICATION_ID)
         }
+
+        private fun hasActiveSleepWirdStatic(prefs: android.content.SharedPreferences): Boolean {
+            val raw = prefs.getString("wird_windows_json", null) ?: return false
+            return try {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    if (obj.optString("type") == "sleep" && !obj.optBoolean("isCompletedToday", false)) {
+                        return true
+                    }
+                }
+                false
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        val prefs = context.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
         when (intent.action) {
-            ACTION_OPEN_SLEEP_ADHKAR -> {
-                nm?.cancel(NOTIFICATION_ID)
-                WirdAlarmReceiver.stopAlarm()
-                cancelSleepReminder(context)
-
-                val openIntent = Intent(context, MainActivity::class.java).apply {
-                    action = Intent.ACTION_VIEW
-                    data = Uri.parse("wird://open_sleep_adhkar")
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                }
-                context.startActivity(openIntent)
-            }
-
-            ACTION_CLOSE_PHONE_SLEEP -> {
-                nm?.cancel(NOTIFICATION_ID)
-                WirdAlarmReceiver.stopAlarm()
-                cancelSleepReminder(context)
-
-                prefs.edit()
-                    .putString("sleep_block_confirmed_date", todayStr)
-                    .apply()
-
-                try {
-                    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-                        addCategory(Intent.CATEGORY_HOME)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
-                    context.startActivity(homeIntent)
-                } catch (_: Exception) {}
-            }
-
             ACTION_SLEEP_IGNORED -> {
                 // User swiped away / ignored notification without opening adhkar or closing phone
-                if (!hasActiveSleepWird(prefs) || prefs.getString("sleep_block_confirmed_date", "") == todayStr) {
+                if (!hasActiveSleepWirdStatic(prefs) || prefs.getString("sleep_block_confirmed_date", "") == todayStr) {
                     return
                 }
                 val snooze = prefs.getInt("sleep_snooze_minutes", 10).coerceIn(5, 30)
@@ -119,7 +145,7 @@ class SleepWirdAlarmReceiver : BroadcastReceiver() {
             }
 
             ACTION_SLEEP_NOTIFY -> {
-                if (!hasActiveSleepWird(prefs)) {
+                if (!hasActiveSleepWirdStatic(prefs)) {
                     cancelSleepReminder(context)
                     return
                 }
@@ -132,22 +158,6 @@ class SleepWirdAlarmReceiver : BroadcastReceiver() {
                     ?: "موعد النوم والسكينة 🌙"
                 showSleepNotification(context, title, snooze)
             }
-        }
-    }
-
-    private fun hasActiveSleepWird(prefs: android.content.SharedPreferences): Boolean {
-        val raw = prefs.getString("wird_windows_json", null) ?: return false
-        return try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                if (obj.optString("type") == "sleep" && !obj.optBoolean("isCompletedToday", false)) {
-                    return true
-                }
-            }
-            false
-        } catch (_: Exception) {
-            false
         }
     }
 
@@ -168,15 +178,20 @@ class SleepWirdAlarmReceiver : BroadcastReceiver() {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
 
-        val openAdhkarIntent = Intent(context, SleepWirdAlarmReceiver::class.java).apply {
+        // Android 12+ compliant direct Activity PendingIntents (no BroadcastReceiver notification trampolines)
+        val openAdhkarIntent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_OPEN_SLEEP_ADHKAR
+            data = Uri.parse("wird://open_sleep_adhkar")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        val openAdhkarPending = PendingIntent.getBroadcast(context, 98766, openAdhkarIntent, flags)
+        val openAdhkarPending = PendingIntent.getActivity(context, 98766, openAdhkarIntent, flags)
 
-        val closePhoneIntent = Intent(context, SleepWirdAlarmReceiver::class.java).apply {
+        val closePhoneIntent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_CLOSE_PHONE_SLEEP
+            data = Uri.parse("wird://close_phone_sleep")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        val closePhonePending = PendingIntent.getBroadcast(context, 98767, closePhoneIntent, flags)
+        val closePhonePending = PendingIntent.getActivity(context, 98767, closePhoneIntent, flags)
 
         val ignoredIntent = Intent(context, SleepWirdAlarmReceiver::class.java).apply {
             action = ACTION_SLEEP_IGNORED

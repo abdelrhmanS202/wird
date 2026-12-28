@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../data/datasources/quran_data_source.dart';
 import '../../data/models/quran_models.dart';
+import '../../data/services/mutashabihat_service.dart';
 import '../services/quran_audio_service.dart';
 import '../utils/tajweed_engine.dart';
 import 'ayah_detail_sheet.dart';
@@ -17,7 +18,9 @@ class TarteelMushafPageView extends StatefulWidget {
   final double fontSize;
   final double lineSpacing;
   final bool isTajweed;
+  final bool showMutashabihat;
   final bool isTarteelBlurMode;
+  final ValueChanged<int>? onNavigateToPage;
   final Set<int> revealedAyahsOnPage;
   final Map<int, int> revealedWordsCountPerAyah;
   final int? voiceActiveAyahNumber;
@@ -41,7 +44,9 @@ class TarteelMushafPageView extends StatefulWidget {
     required this.fontSize,
     required this.lineSpacing,
     required this.isTajweed,
+    this.showMutashabihat = false,
     required this.isTarteelBlurMode,
+    this.onNavigateToPage,
     required this.revealedAyahsOnPage,
     required this.revealedWordsCountPerAyah,
     required this.voiceActiveAyahNumber,
@@ -369,8 +374,12 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
         audio.currentSurahNumber == (ayah.surahNumber ?? currentSurah.number) &&
         audio.currentAyahNumber == ayah.numberInSurah;
 
-    // Synchronized Live Voice Recitation Highlight
-    final isVoiceHighlighted = widget.voiceActiveAyahNumber == ayah.number;
+    // Synchronized Live Voice Recitation Highlight (only when voice mode is actually active)
+    final isVoiceHighlighted = widget.isVoiceActive && widget.voiceActiveAyahNumber == ayah.number;
+
+    // Golden Mutashabihat Highlight (المتشابهات في السور)
+    final isMutashabihHighlighted = widget.showMutashabihat &&
+        MutashabihatService.instance.hasMutashabihat(ayah.number);
 
     final rawTajweedWords = TajweedEngine.parseAyahWords(
       text: ayah.text,
@@ -382,23 +391,6 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
 
     final bool isEntireAyahRevealed = !widget.isTarteelBlurMode || widget.revealedAyahsOnPage.contains(ayah.number);
     final int revealedWords = widget.revealedWordsCountPerAyah[ayah.number] ?? 0;
-
-    // Ayah tap recognizer: if voice is active, tap to select this Ayah for voice recitation;
-    // when distraction-free tap callback is provided, let outer GestureDetector handle page taps
-    // while IslamicAyahMarker still opens AyahDetailSheet.
-    final ayahTapRecognizer = (widget.onMushafTap != null && !widget.isVoiceActive)
-        ? null
-        : _createRecognizer(() {
-            if (widget.isVoiceActive && widget.onSelectAyahForVoice != null) {
-              widget.onSelectAyahForVoice!(ayah);
-            } else {
-              AyahDetailSheet.show(
-                context,
-                ayah,
-                isTajweedEnabled: widget.isTajweed,
-              );
-            }
-          });
 
     final revealRecognizer = _createRecognizer(() {
       widget.onRevealAyah(ayah.number, rawTajweedWords.length);
@@ -417,19 +409,43 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
         : const Color(0xFF0F6B43);
 
     int wordLogicIdx = 0;
+    int quranWordPos = 0;
 
-    // Attach tap recognizer and progressive word-by-word reveal (واحدة بواحدة)
+    // Attach direct tap recognizer to EVERY word so tapping anywhere on an Ayah
+    // opens AyahDetailSheet immediately with that specific word pre-selected!
     for (int wIdx = 0; wIdx < rawTajweedWords.length; wIdx++) {
       final wordSpans = rawTajweedWords[wIdx];
       final plainWord = wordSpans.map((s) => s.text ?? '').join().trim();
       final isDecorativeSymbol = plainWord == '۞' || plainWord == '\u06DE' || plainWord.isEmpty;
+      final isSpokenWord = !QuranAudioService.isDecorativeOrWaqfToken(plainWord);
 
       final int effectiveIdx = wordLogicIdx;
       if (!isDecorativeSymbol) {
         wordLogicIdx++;
       }
+      if (isSpokenWord) {
+        quranWordPos++;
+      }
+      final int capturedWordPos = isSpokenWord ? quranWordPos : (quranWordPos > 0 ? quranWordPos : 1);
+      final String capturedWordText = plainWord;
 
       final isWordBlurred = !isEntireAyahRevealed && !isDecorativeSymbol && effectiveIdx >= revealedWords;
+
+      final TapGestureRecognizer wordTapRecognizer = _createRecognizer(() {
+        if (widget.isVoiceActive && widget.onSelectAyahForVoice != null) {
+          widget.onSelectAyahForVoice!(ayah);
+        } else {
+          AyahDetailSheet.show(
+            context,
+            ayah,
+            isTajweedEnabled: widget.isTajweed,
+            onNavigateToPage: widget.onNavigateToPage,
+            openMutashabihatFirst: isMutashabihHighlighted,
+            initialSelectedWordPosition: isSpokenWord ? capturedWordPos : null,
+            initialSelectedWordText: isSpokenWord ? capturedWordText : null,
+          );
+        }
+      });
 
       Color? overrideColor;
       TextDecoration? wordDecoration;
@@ -457,6 +473,17 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
         }
       } else if (isPlayingThisAyah && !isDecorativeSymbol) {
         overrideColor = playingAyahTextColor;
+      } else if (isMutashabihHighlighted && !isDecorativeSymbol) {
+        if (!widget.isTajweed) {
+          overrideColor = widget.isDark
+              ? const Color(0xFFFFD54F)
+              : const Color(0xFF946600);
+        }
+        wordDecoration = TextDecoration.underline;
+        wordDecorationColor = widget.isDark
+            ? const Color(0xFFFFD54F).withValues(alpha: 0.72)
+            : const Color(0xFFD4AF37).withValues(alpha: 0.85);
+        wordDecorationThickness = 1.6;
       }
 
       for (final span in wordSpans) {
@@ -475,7 +502,7 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
                     ..color = (span.style?.color ?? defaultColor).withValues(alpha: 0.35))
                   : null,
             ),
-            recognizer: isWordBlurred ? revealRecognizer : ayahTapRecognizer,
+            recognizer: isWordBlurred ? revealRecognizer : wordTapRecognizer,
           ),
         );
       }
@@ -500,17 +527,19 @@ class _TarteelMushafPageViewState extends State<TarteelMushafPageView> {
           number: ayah.numberInSurah,
           isDark: widget.isDark,
           isSelected: isPlayingThisAyah || isVoiceHighlighted,
+          isMutashabih: isMutashabihHighlighted,
           onTap: () {
             if (widget.isVoiceActive && widget.onSelectAyahForVoice != null) {
               widget.onSelectAyahForVoice!(ayah);
             } else if (!isEntireAyahRevealed) {
               widget.onRevealAyah(ayah.number, rawTajweedWords.length);
             } else {
-              widget.onSelectAyahForVoice?.call(ayah);
               AyahDetailSheet.show(
                 context,
                 ayah,
                 isTajweedEnabled: widget.isTajweed,
+                onNavigateToPage: widget.onNavigateToPage,
+                openMutashabihatFirst: isMutashabihHighlighted,
               );
             }
           },

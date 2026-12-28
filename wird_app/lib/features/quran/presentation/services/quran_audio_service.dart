@@ -144,6 +144,31 @@ class QuranAudioService {
     return 'https://everyayah.com/data/$subfolder/$s$a.mp3';
   }
 
+  /// Word-by-word Quranic pronunciation MP3 URL (1-based wordPosition).
+  static String getWordAudioUrl({
+    required int surahNumber,
+    required int ayahNumber,
+    required int wordPosition,
+  }) {
+    final s = surahNumber.toString().padLeft(3, '0');
+    final a = ayahNumber.toString().padLeft(3, '0');
+    final w = wordPosition.toString().padLeft(3, '0');
+    return 'https://audio.qurancdn.com/wbw/${s}_${a}_$w.mp3';
+  }
+
+  /// Checks whether a split Uthmani token is a standalone decorative/waqf symbol
+  /// (excluded from Quran.com 1-based word indexing).
+  static bool isDecorativeOrWaqfToken(String token) {
+    final cleaned = token.trim();
+    if (cleaned.isEmpty) return true;
+    // Strip standard Quranic pause/ornament signs; if nothing remains it is not a spoken word.
+    final stripped = cleaned.replaceAll(
+      RegExp(r'[\u06D6-\u06ED\u06DE\u06E9۞۩\s\d٠-٩]+'),
+      '',
+    );
+    return stripped.isEmpty;
+  }
+
   // Backwards compatibility
   final AudioPlayer _player = AudioPlayer();
   AudioPlayer get player => _player;
@@ -202,16 +227,44 @@ class QuranAudioCacheManager {
   );
   static Directory? _cacheDir;
   static final Map<String, Future<String?>> _inFlightDownloads = {};
+  static const int _maxCacheBytes = 150 * 1024 * 1024; // ~150 MB LRU cap
+  static int _downloadsSinceEviction = 0;
 
   static Future<Directory> getCacheDir() async {
     if (_cacheDir != null) return _cacheDir!;
-    final supportDir = await getApplicationSupportDirectory();
-    final dir = Directory('${supportDir.path}/quran_audio_cache');
+    final tempDir = await getTemporaryDirectory();
+    final dir = Directory('${tempDir.path}/quran_audio_cache');
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
     _cacheDir = dir;
     return dir;
+  }
+
+  static Future<void> _enforceCacheSizeCap() async {
+    try {
+      final dir = await getCacheDir();
+      final files = <({File file, int size, DateTime modified})>[];
+      int totalBytes = 0;
+      await for (final entity in dir.list()) {
+        if (entity is File && entity.path.endsWith('.mp3')) {
+          try {
+            final stat = await entity.stat();
+            totalBytes += stat.size;
+            files.add((file: entity, size: stat.size, modified: stat.modified));
+          } catch (_) {}
+        }
+      }
+      if (totalBytes <= _maxCacheBytes) return;
+      files.sort((a, b) => a.modified.compareTo(b.modified));
+      for (final item in files) {
+        if (totalBytes <= (_maxCacheBytes * 0.85).toInt()) break;
+        try {
+          await item.file.delete();
+          totalBytes -= item.size;
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   static Future<File> getFile({
@@ -287,6 +340,11 @@ class QuranAudioCacheManager {
           }
           await tempFile.rename(file.path);
           debugPrint('[QuranAudio][Cache] Downloaded OK: ${file.path} (${await file.length()} bytes)');
+          _downloadsSinceEviction++;
+          if (_downloadsSinceEviction >= 20) {
+            _downloadsSinceEviction = 0;
+            unawaited(_enforceCacheSizeCap());
+          }
           return file.path;
         }
         if (await tempFile.exists()) {
@@ -497,21 +555,24 @@ class QuranAudioController extends ChangeNotifier {
       );
       if (gen != _sessionGen) return;
 
-      final ja.AudioSource src = cachedPath != null
-          ? ja.AudioSource.file(cachedPath)
-          : ja.AudioSource.uri(
-              Uri.parse(
-                QuranAudioService.getAyahAudioUrl(
-                  subfolder: subfolder,
-                  surahNumber: surahNumber,
-                  ayahNumber: a,
-                ),
+      final uri = cachedPath == null
+          ? Uri.parse(
+              QuranAudioService.getAyahAudioUrl(
+                subfolder: subfolder,
+                surahNumber: surahNumber,
+                ayahNumber: a,
               ),
-            );
+            )
+          : null;
 
       for (int r = 1; r <= _repeatCountPerAyah; r++) {
         metaList.add((ayahNumber: a, repeatIndex: r));
-        sources.add(src);
+        // Always create a fresh AudioSource instance per playlist slot
+        sources.add(
+          cachedPath != null
+              ? ja.AudioSource.file(cachedPath)
+              : ja.AudioSource.uri(uri!),
+        );
       }
     }
 
@@ -577,6 +638,9 @@ class QuranAudioController extends ChangeNotifier {
         _isPlaybackActive = true;
         _isPlaying = true;
         notifyListeners();
+        if (_player.processingState == ja.ProcessingState.completed) {
+          await _player.seek(Duration.zero, index: 0);
+        }
         await _player.play();
       }
     }

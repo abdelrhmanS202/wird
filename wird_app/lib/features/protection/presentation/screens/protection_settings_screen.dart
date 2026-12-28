@@ -16,6 +16,8 @@ class ProtectionSettingsScreen extends StatefulWidget {
 }
 
 class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> with WidgetsBindingObserver {
+  double? _draggingReminderInterval;
+
   @override
   void initState() {
     super.initState();
@@ -109,7 +111,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  'كل ${settings.socialReminderIntervalMinutes} دقيقة',
+                                  'كل ${(_draggingReminderInterval?.round() ?? settings.socialReminderIntervalMinutes)} دقيقة',
                                   style: GoogleFonts.rubik(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 12,
@@ -126,15 +128,20 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                           ),
                           const SizedBox(height: 10),
                           Slider(
-                            value: settings.socialReminderIntervalMinutes.toDouble(),
+                            value: (_draggingReminderInterval ?? settings.socialReminderIntervalMinutes.toDouble()).clamp(1.0, 40.0),
                             min: 1,
                             max: 40,
                             divisions: 39,
                             activeColor: AppColors.accent,
                             inactiveColor: Colors.grey.withValues(alpha: 0.3),
-                            label: '${settings.socialReminderIntervalMinutes} دقيقة',
+                            label: '${(_draggingReminderInterval?.round() ?? settings.socialReminderIntervalMinutes)} دقيقة',
                             onChanged: (val) {
-                              context.read<ProtectionCubit>().setSocialReminderInterval(val.round());
+                              setState(() => _draggingReminderInterval = val);
+                            },
+                            onChangeEnd: (val) {
+                              final rounded = val.round();
+                              setState(() => _draggingReminderInterval = null);
+                              context.read<ProtectionCubit>().setSocialReminderInterval(rounded);
                             },
                           ),
                           SingleChildScrollView(
@@ -165,11 +172,11 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
               const SizedBox(height: 22),
 
               // -------------------------------------------------------------
-              // 2. TEMPTATION APPS (تطبيقات الفتن والمحتوى المثير)
+              // 2. DISTRACTING & RESTRICTED APPS (تطبيقات الحماية والتركيز)
               // -------------------------------------------------------------
               _buildSectionTitle(
-                'تطبيقات الفتن والمحتوى المثير',
-                subtitle: 'حظر التطبيق المثير تماماً وحظر البحث عنه أو فتح موقعه على كروم تلقائياً',
+                'تطبيقات الحماية والتركيز',
+                subtitle: 'حجب التطبيقات المختارة ومنع فتح مواقعها في المتصفح تلقائياً',
               ),
               const SizedBox(height: 8),
               Container(
@@ -194,7 +201,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                             color: const Color(0xFFE53935).withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.no_adult_content_rounded, color: Color(0xFFE53935), size: 20),
+                          child: const Icon(Icons.gpp_good_rounded, color: Color(0xFFE53935), size: 20),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -202,13 +209,13 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'تطبيقات الفتن الشخصية (${settings.temptationApps.length})',
+                                'التطبيقات المقيدة (${settings.temptationApps.length})',
                                 style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
-                                'إغلاق الباب أمام التطبيقات التي تستثيرك',
+                                'حجب التطبيقات التي تشتت تركيزك أو تضر بوقتك',
                                 style: GoogleFonts.rubik(fontSize: 10.5, color: Colors.grey),
                               ),
                             ],
@@ -251,7 +258,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                         ),
                         child: Center(
                           child: Text(
-                            'لم تتم إضافة تطبيقات فتن بعد • اضغط "إضافة تطبيق" لإغلاق الأبواب التي قد تثيرك',
+                            'لم تتم إضافة تطبيقات بعد • اضغط "إضافة تطبيق" لحجب التطبيقات التي تشتت وقتك',
                             style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey),
                             textAlign: TextAlign.center,
                           ),
@@ -630,8 +637,8 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                   children: [
                     SwitchListTile(
                       secondary: const Icon(Icons.language_rounded, color: AppColors.primary),
-                      title: Text('حظر المواقع الإباحية (DNS Shield)', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('فلترة النطاقات الإباحية ومنع فتحها في المتصفحات', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      title: Text('حجب المواقع الضارة (التصفح الآمن DNS)', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('فلترة النطاقات غير اللائقة ومنع فتحها في المتصفحات', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
                       value: settings.isWebProtectionEnabled,
                       activeThumbColor: AppColors.accent,
                       onChanged: (val) async {
@@ -640,7 +647,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                         } else {
                           final confirmed = await SpiritualDeactivationChallengeDialog.verify(
                             context,
-                            featureTitle: 'حظر المواقع الإباحية (DNS Shield)',
+                            featureTitle: 'حجب المواقع الضارة (التصفح الآمن DNS)',
                           );
                           if (confirmed && context.mounted) {
                             context.read<ProtectionCubit>().toggleWebProtection(false);
@@ -672,8 +679,8 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                     const Divider(height: 1),
                     SwitchListTile(
                       secondary: const Icon(Icons.find_in_page_rounded, color: AppColors.primary),
-                      title: Text('فلترة الكلمات والبحث الإباحي', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('رصد مصطلحات البحث الجنسية والمحتوى المخل في المتصفحات', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      title: Text('فلترة كلمات البحث الآمن', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('رصد مصطلحات البحث غير المناسبة والمحتوى غير اللائق في المتصفحات', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
                       value: settings.isKeywordFilteringEnabled,
                       activeThumbColor: AppColors.accent,
                       onChanged: (val) async {
@@ -682,7 +689,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                         } else {
                           final confirmed = await SpiritualDeactivationChallengeDialog.verify(
                             context,
-                            featureTitle: 'فلترة الكلمات والبحث الإباحي',
+                            featureTitle: 'فلترة كلمات البحث الآمن',
                           );
                           if (confirmed && context.mounted) {
                             context.read<ProtectionCubit>().toggleKeywordFiltering(false);
@@ -750,21 +757,21 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                     children: [
                       RadioListTile<String>(
                         title: Text('Cloudflare Family (1.1.1.3)', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5)),
-                        subtitle: Text('حظر فوري للمواقع الإباحية والبرمجيات الخبيثة (سريع ومجاني عالمياً)', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
+                        subtitle: Text('حجب فوري للمواقع غير اللائقة والبرمجيات الخبيثة (سريع ومجاني عالمياً)', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
                         value: 'cloudflare_family',
                         activeColor: AppColors.accent,
                       ),
                       const Divider(height: 1),
                       RadioListTile<String>(
                         title: Text('CleanBrowsing Family Filter', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5)),
-                        subtitle: Text('تصفية صارمة جداً للمحتوى الصريح ومحركات البحث الآمنة', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
+                        subtitle: Text('تصفية عائلية صارمة للمحتوى غير المناسب وتفعيل البحث الآمن', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
                         value: 'cleanbrowsing_family',
                         activeColor: AppColors.accent,
                       ),
                       const Divider(height: 1),
                       RadioListTile<String>(
                         title: Text('AdGuard Family Protection', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5)),
-                        subtitle: Text('حجب المواقع الإباحية والإعلانات المخلة وتفعيل البحث الآمن', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
+                        subtitle: Text('حجب المواقع غير اللائقة والإعلانات الضارة وتفعيل البحث الآمن', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
                         value: 'adguard_family',
                         activeColor: AppColors.accent,
                       ),
@@ -811,7 +818,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
                     ListTile(
                       leading: const Icon(Icons.vpn_lock_rounded, color: AppColors.primary),
                       title: Text('إذن خدمة الـ VPN المحلي', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('اضغط للتفعيل: لفلترة الـ DNS للمواقع الإباحية على الهاتف', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      subtitle: Text('اضغط للتفعيل: لتفعيل التصفح الآمن وحجب المواقع الضارة عبر DNS', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -890,7 +897,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
           ),
           const SizedBox(height: 8),
           Text(
-            'حماية شاملة لوجه الله: حظر السوشيال ميديا أوقات الصلوات والأوراد، وإغلاق كافة أبواب الفتن ومواقع وتطبيقات الإثارة ومصطلحات البحث غير المباشرة.',
+            'حماية شاملة لوجه الله: حظر السوشيال ميديا أوقات الصلوات والأوراد، وحجب المواقع والتطبيقات غير اللائقة ومصطلحات البحث غير المناسبة.',
             style: GoogleFonts.rubik(
               color: Colors.white.withValues(alpha: 0.9),
               fontSize: 12,
@@ -1110,6 +1117,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
       ),
       onSelected: (val) {
         if (val) {
+          setState(() => _draggingReminderInterval = null);
           context.read<ProtectionCubit>().setSocialReminderInterval(minutes);
         }
       },
@@ -1129,6 +1137,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
 
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: Row(
@@ -1137,31 +1146,33 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'تفعيل إمكانية الوصول',
-                style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 16),
+                'إفصاح هام: خدمة إمكانية الوصول (AccessibilityService)',
+                style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 15),
               ),
             ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'تُستخدم هذه الصلاحية لحظر تشغيل التطبيقات المشتتة وتطبيقات الفتن فوراً، ورصد كلمات البحث الإباحية في المتصفحات لإغلاقها:',
-              style: GoogleFonts.rubik(fontSize: 12.5, height: 1.4),
-            ),
-            const SizedBox(height: 14),
-            _buildStepRow('1', 'اضغط على الزر بالأسفل للانتقال لإعدادات الهاتف.'),
-            _buildStepRow('2', 'اختر "التطبيقات المثبتة" (Installed apps).'),
-            _buildStepRow('3', 'ابحث عن "وِرد (Werd)" وقم بتفعيل الخيار.'),
-            _buildStepRow('4', 'ارجع للتطبيق وستجد الحالة أصبحت "مفعّل".'),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'يستخدم تطبيق «وِرد» واجهة إمكانية الوصول (AccessibilityService API) محلياً على جهازك فقط لقراءة اسم التطبيق المفتوح حالياً ونص البحث في المتصفح بهدف حظر التطبيقات المشتتة والمواقع غير اللائقة التي تختارها بنفسك أثناء أوقات الصلاة والورد.\n\n• لا يتم جمع أو تخزين أو إرسال أي بيانات شخصية أو نصوص إلى أي خادم خارجي.\n• يمكنك إيقاف هذه الصلاحية في أي وقت من إعدادات الهاتف.',
+                style: GoogleFonts.rubik(fontSize: 12.5, height: 1.45),
+              ),
+              const SizedBox(height: 14),
+              _buildStepRow('1', 'اضغط «أوافق وأتابع للإعدادات» للانتقال لإعدادات الهاتف.'),
+              _buildStepRow('2', 'اختر "التطبيقات المثبتة" (Installed apps).'),
+              _buildStepRow('3', 'ابحث عن "وِرد (Werd)" وقم بتفعيل الخيار.'),
+              _buildStepRow('4', 'ارجع للتطبيق وستجد الحالة أصبحت "مفعّل".'),
+            ],
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('إلغاء', style: GoogleFonts.rubik(color: Colors.grey)),
+            child: Text('رفض', style: GoogleFonts.rubik(color: Colors.grey)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -1173,7 +1184,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
               context.read<ProtectionCubit>().openAccessibilitySettings();
             },
             child: Text(
-              'الانتقال للإعدادات الآن',
+              'أوافق وأتابع للإعدادات',
               style: GoogleFonts.rubik(color: Colors.white, fontWeight: FontWeight.bold),
             ),
           ),
@@ -1217,7 +1228,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
     if (isGranted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('خدمة الـ VPN المحلي مفعّلة وجاهزة لفلترة الـ DNS للمواقع الإباحية'),
+          content: Text('خدمة التصفح الآمن (VPN المحلي) مفعّلة وجاهزة لفلترة DNS العائلية'),
           backgroundColor: AppColors.accent,
         ),
       );
@@ -1236,7 +1247,7 @@ class _ProtectionSettingsScreenState extends State<ProtectionSettingsScreen> wit
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('يرجى الضغط على "موافق" (OK) في نافذة النظام للموافقة على إعداد الـ VPN لحجب المواقع الإباحية.'),
+          content: Text('يرجى الضغط على "موافق" (OK) في نافذة النظام للموافقة على إعداد التصفح الآمن عبر الـ VPN المحلي.'),
           backgroundColor: AppColors.primary,
         ),
       );

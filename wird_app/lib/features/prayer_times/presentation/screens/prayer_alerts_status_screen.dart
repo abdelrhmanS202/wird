@@ -85,6 +85,15 @@ class _PrayerAlertsStatusScreenState extends State<PrayerAlertsStatusScreen> {
         centerTitle: true,
       ),
       body: BlocBuilder<PrayerTimesCubit, PrayerTimesState>(
+        buildWhen: (prev, curr) {
+          if (prev is PrayerTimesLoaded && curr is PrayerTimesLoaded) {
+            return prev.enableAzan != curr.enableAzan ||
+                prev.enablePreAlert != curr.enablePreAlert ||
+                prev.enabledAzanPrayers != curr.enabledAzanPrayers ||
+                prev.timings != curr.timings;
+          }
+          return true;
+        },
         builder: (context, prayerState) {
           final cubit = context.read<PrayerTimesCubit>();
           return ListView(
@@ -161,7 +170,7 @@ class _PrayerAlertsStatusScreenState extends State<PrayerAlertsStatusScreen> {
                           label: '$m د',
                           selected: _preAlertMinutes == m,
                           onTap: () async {
-                            await _saveBlockPref('pre_alert_minutes', m);
+                            await cubit.updatePreAlertMinutes(m);
                             if (mounted) setState(() => _preAlertMinutes = m);
                           },
                         );
@@ -173,7 +182,7 @@ class _PrayerAlertsStatusScreenState extends State<PrayerAlertsStatusScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text('الرنين في الوضع الصامت', style: GoogleFonts.rubik(fontSize: 14, fontWeight: FontWeight.w600)),
-                    subtitle: Text('تشغيل الأذان حتى لو كان الهاتف صامتاً', style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey)),
+                    subtitle: Text('الافتراضي احترام صامت ومستوى صوت الهاتف (فعّله فقط إذا أردت الرنين في الصامت)', style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey)),
                     value: cubit.service.isRingOnSilentEnabled,
                     activeThumbColor: Colors.white,
                     activeTrackColor: AppColors.primary,

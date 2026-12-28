@@ -138,12 +138,11 @@ class AuthAndWirdsApiTest extends TestCase
             ->assertJsonPath('status', false);
     }
 
-    public function test_wirds_are_automatically_deduplicated(): void
+    public function test_get_wirds_is_non_destructive_and_preserves_distinct_wirds_of_same_type(): void
     {
         $user = User::factory()->create();
         Sanctum::actingAs($user);
 
-        // Intentionally create duplicate wirds in DB
         Wird::create([
             'user_id' => $user->id,
             'title' => 'رياض الصالحين',
@@ -154,37 +153,18 @@ class AuthAndWirdsApiTest extends TestCase
         ]);
         Wird::create([
             'user_id' => $user->id,
-            'title' => 'رياض الصالحين',
+            'title' => 'صحيح البخاري',
             'type' => 'hadith',
             'schedule_type' => 'fixed_time',
             'fixed_time' => '22:00',
             'is_active' => true,
         ]);
-        Wird::create([
-            'user_id' => $user->id,
-            'title' => 'أذكار الصباح والمساء',
-            'type' => 'adhkar',
-            'schedule_type' => 'prayer_linked',
-            'prayer_name' => 'الفجر',
-            'is_active' => true,
-        ]);
-        Wird::create([
-            'user_id' => $user->id,
-            'title' => 'أذكار الصباح والمساء',
-            'type' => 'adhkar',
-            'schedule_type' => 'prayer_linked',
-            'prayer_name' => 'الظهر',
-            'is_active' => true,
-        ]);
 
-        $this->assertEquals(4, $user->wirds()->where('is_active', true)->count());
-
-        // Calling index should automatically prune duplicates and return only 2 unique wirds
+        // GET /wirds must NEVER delete user records or collapse distinct wirds of the same type
         $response = $this->getJson('/api/v1/wirds');
         $response->assertStatus(200)
             ->assertJsonCount(2, 'data');
 
-        // Check that DB now only has 2 active wirds
         $this->assertEquals(2, $user->wirds()->where('is_active', true)->count());
     }
 

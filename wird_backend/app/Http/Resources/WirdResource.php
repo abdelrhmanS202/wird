@@ -28,7 +28,7 @@ class WirdResource extends JsonResource
             'block_before_minutes' => (int) ($this->block_before_minutes ?? 0),
             'alert_sound_raw' => $this->alert_sound_raw,
             'alert_ring_mode' => $this->alert_ring_mode ?? 'app_sound',
-            'ring_on_silent' => (bool) ($this->ring_on_silent ?? true),
+            'ring_on_silent' => (bool) ($this->ring_on_silent ?? false),
             'boost_volume' => (bool) ($this->boost_volume ?? false),
             'custom_sound_name' => $this->custom_sound_name,
             'target_units' => (int) ($this->target_units ?? 1),

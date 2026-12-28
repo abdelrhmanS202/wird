@@ -37,9 +37,11 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final carouselHeight = screenWidth < 370 ? 276.0 : 268.0;
 
     return SizedBox(
-      height: 256,
+      height: carouselHeight,
       child: Stack(
         alignment: Alignment.bottomCenter,
         children: [
@@ -425,13 +427,86 @@ class _HomeHeroCarouselState extends State<HomeHeroCarousel> {
           );
         }
 
+        if (state is KhatmahLoading || state is KhatmahInitial) {
+          return Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF132B20) : const Color(0xFF083B29),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: const Center(child: CircularProgressIndicator(color: AppColors.accent)),
+          );
+        }
+
+        final errorMsg = state is KhatmahError
+            ? state.message
+            : 'لم يتم تحميل بيانات الختمة الحالية بعد';
+
         return Container(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF132B20) : const Color(0xFF083B29),
+            gradient: LinearGradient(
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
+              colors: isDark
+                  ? [const Color(0xFF132B20), const Color(0xFF0D1E16)]
+                  : [const Color(0xFF083B29), const Color(0xFF0E543B)],
+            ),
             borderRadius: BorderRadius.circular(24),
           ),
-          child: const Center(child: CircularProgressIndicator(color: AppColors.accent)),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.accent.withValues(alpha: 0.2),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.menu_book_rounded,
+                  color: AppColors.accent,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'وردك القرآني والختمة',
+                style: GoogleFonts.rubik(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                errorMsg,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.rubik(
+                  fontSize: 12,
+                  color: Colors.white70,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () => context.read<KhatmahCubit>().loadCurrentKhatmah(),
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(
+                  'إعادة المحاولة',
+                  style: GoogleFonts.rubik(fontSize: 12.5, fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: AppColors.primary,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );

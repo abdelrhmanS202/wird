@@ -10,7 +10,13 @@ class WirdScheduleValidator {
 
   static int strToMinutes(String timeStr) {
     final parts = timeStr.split(':');
+    if (parts.length < 2) return 0;
     return (int.tryParse(parts[0]) ?? 0) * 60 + (int.tryParse(parts[1]) ?? 0);
+  }
+
+  static bool _daysOverlap(List<int>? daysA, List<int> daysB) {
+    if (daysA == null || daysA.isEmpty || daysB.isEmpty) return true;
+    return daysA.any(daysB.contains);
   }
 
   /// Validates the scheduling of a new or updated Wird against prayer times,
@@ -26,13 +32,18 @@ class WirdScheduleValidator {
     required List<WirdEntity> otherWirds,
     Map<String, String>? prayerTimesMap,
     int preAlarm = 10,
+    List<int>? selectedDays,
   }) {
     final trimmedTitle = title.trim();
     final isSleep = (type == 'sleep' || trimmedTitle.contains('نوم') || trimmedTitle.contains('النوم'));
 
-    // Find if user already has an active sleep wird
+    final activeOverlappingWirds = otherWirds
+        .where((w) => w.isActive && _daysOverlap(selectedDays, w.selectedDays))
+        .toList();
+
+    // Find if user already has an active overlapping sleep wird
     WirdEntity? sleepWird;
-    for (final w in otherWirds) {
+    for (final w in activeOverlappingWirds) {
       if (w.type == 'sleep' || w.title.contains('نوم') || w.title.contains('النوم')) {
         sleepWird = w;
         break;
@@ -41,6 +52,14 @@ class WirdScheduleValidator {
 
     if (scheduleType == 'fixed_time') {
       final selectedMinutes = toMinutes(selectedHour, selectedMinute);
+      final fajrMin = (prayerTimesMap != null && prayerTimesMap['fajr'] != null)
+          ? strToMinutes(prayerTimesMap['fajr']!)
+          : 240; // Default 04:00
+      final ishaMin = (prayerTimesMap != null && prayerTimesMap['isha'] != null)
+          ? strToMinutes(prayerTimesMap['isha']!)
+          : 1140; // Default 19:00
+
+      int dayOffset(int minutes) => (minutes - fajrMin + 1440) % 1440;
 
       // 1. أذكار الصباح والمساء
       if ((trimmedTitle.contains('صباح') || trimmedTitle.contains('الصباح')) && selectedHour >= 12) {
@@ -74,38 +93,38 @@ class WirdScheduleValidator {
         }
       }
 
-      // 3. قواعد ورد النوم
+      // 3. قواعد ورد النوم (يدعم الأوقات بعد منتصف الليل حتى قبل الفجر)
       if (isSleep) {
-        if (prayerTimesMap != null && prayerTimesMap['isha'] != null) {
-          final ishaMin = strToMinutes(prayerTimesMap['isha']!);
-          if (selectedMinutes < ishaMin) {
-            return 'لا يمكن جعل ورد النوم قبل صلاة العشاء! صلِّ العشاء أولاً ثم نم بارك الله فيك 🤲';
-          }
-        } else if (selectedHour < 19 && selectedHour >= 4) {
-          return 'لا يمكن جعل ورد النوم في أوقات النهار قبل صلاة العشاء! صلِّ العشاء أولاً ثم نم بارك الله فيك 🤲';
+        final isValidNightSleep = selectedMinutes >= ishaMin || selectedMinutes < fajrMin;
+        if (!isValidNightSleep) {
+          return 'لا يمكن جعل ورد النوم قبل صلاة العشاء! صلِّ العشاء أولاً ثم نم بارك الله فيك 🤲';
         }
 
-        // ورد النوم هو الحد الأقصى لليوم: لا يجوز وجود أوراد بعده
-        for (final other in otherWirds) {
+        // ورد النوم هو الحد الأقصى لليوم: لا يجوز وجود أوراد بعده (حتى الفجر)
+        final sleepOffset = dayOffset(selectedMinutes);
+        for (final other in activeOverlappingWirds) {
           if (other.scheduleType == 'fixed_time' && other.fixedTime != null) {
             final otherMin = strToMinutes(other.fixedTime!);
-            if (otherMin > selectedMinutes && otherMin < 1440) {
+            final otherOffset = dayOffset(otherMin);
+            if (otherOffset > sleepOffset) {
               return 'يوجد ورد آخر مجدول بعد موعد نومك المحدد («${other.title}» الساعة ${other.fixedTime}) 🌙\nورد النوم هو الحد الأقصى لليوم؛ يرجى تعديل مواعيد أورادك لتكون قبل موعد النوم.';
             }
           }
         }
       } else {
-        // إذا كان هناك ورد نوم موجود، لا يجوز إنشاء ورد بعده
+        // إذا كان هناك ورد نوم موجود، لا يجوز إنشاء ورد بعده (بين النوم والفجر)
         if (sleepWird != null && sleepWird.fixedTime != null) {
           final sleepMin = strToMinutes(sleepWird.fixedTime!);
-          if (selectedMinutes >= sleepMin) {
+          final sleepOffset = dayOffset(sleepMin);
+          final selectedOffset = dayOffset(selectedMinutes);
+          if (selectedOffset >= sleepOffset) {
             return 'لا يمكن إنشاء أو تعديل الورد ليكون بعد موعد ورد النوم المحدد («${sleepWird.title}» الساعة ${sleepWird.fixedTime}) 🛌\nورد النوم هو الحد الأقصى لليوم لتستيقظ لصلاة الفجر بنشاط وبركة.';
           }
         }
       }
 
       // 4. تعارض المواعيد مع الأوراد الأخرى في نفس الوقت
-      for (final other in otherWirds) {
+      for (final other in activeOverlappingWirds) {
         if (other.scheduleType == 'fixed_time' && other.fixedTime != null) {
           final otherMin = strToMinutes(other.fixedTime!);
           if (circularMinuteDiff(selectedMinutes, otherMin) < 15) {

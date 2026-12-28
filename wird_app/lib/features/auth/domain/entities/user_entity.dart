@@ -6,6 +6,7 @@ class UserEntity extends Equatable {
   final String email;
   final bool isSuperAdmin;
   final String locale;
+  final String timezone;
   final String themeMode;
   final bool notificationsEnabled;
   final bool soundEnabled;
@@ -17,7 +18,8 @@ class UserEntity extends Equatable {
     required this.email,
     this.isSuperAdmin = false,
     this.locale = 'ar',
-    this.themeMode = 'system',
+    this.timezone = 'Africa/Cairo',
+    this.themeMode = 'light',
     this.notificationsEnabled = true,
     this.soundEnabled = true,
     this.token,
@@ -30,6 +32,7 @@ class UserEntity extends Equatable {
         email,
         isSuperAdmin,
         locale,
+        timezone,
         themeMode,
         notificationsEnabled,
         soundEnabled,

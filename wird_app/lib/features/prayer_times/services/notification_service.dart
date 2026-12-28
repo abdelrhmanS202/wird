@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -56,9 +57,42 @@ class NotificationService {
   static const String hadithTreasuresChannelId = 'wird_hadith_treasures_channel_v1';
   static const String protectionAlertChannelId = 'wird_protection_alert_channel';
   static const String adhkarAudioChannelId = 'wird_adhkar_media_channel';
-  static const int adhkarAudioNotificationId = 8888;
+  /// Adds exactly 1 local calendar day (safe across DST transitions unlike Duration(days: 1)).
+  static DateTime _addCalendarDay(DateTime dt) =>
+      DateTime(dt.year, dt.month, dt.day + 1, dt.hour, dt.minute, dt.second, dt.millisecond);
 
-  Future<void> init() async {
+  static const int adhkarAudioNotificationId = 8888;
+  Future<void>? _initFuture;
+
+  /// Returns the device's IANA timezone name (e.g. 'Africa/Cairo') on Android & iOS.
+  Future<String?> getDeviceTimezoneName() async {
+    if (kIsWeb) return null;
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        const channel = MethodChannel('com.wird.app/system_permissions');
+        final deviceTz = await channel.invokeMethod<String>('getDeviceTimezone');
+        if (deviceTz != null && deviceTz.isNotEmpty) {
+          return deviceTz;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  Future<void> init() {
+    if (_isInitialized) return Future.value();
+    if (_initFuture != null) return _initFuture!;
+    late final Future<void> future;
+    future = _performInit().whenComplete(() {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    });
+    _initFuture = future;
+    return future;
+  }
+
+  Future<void> _performInit() async {
     if (_isInitialized) return;
     if (kIsWeb) {
       _isInitialized = true;
@@ -68,25 +102,36 @@ class NotificationService {
     tz.initializeTimeZones();
     try {
       final prefs = await SharedPreferences.getInstance();
-      final userTz = prefs.getString('USER_TIMEZONE') ?? 'Africa/Cairo';
-      if (tz.timeZoneDatabase.locations.containsKey(userTz)) {
-        tz.setLocalLocation(tz.getLocation(userTz));
+      String? resolvedTz = await getDeviceTimezoneName();
+      if (resolvedTz != null && resolvedTz.isNotEmpty) {
+        await prefs.setString('USER_TIMEZONE', resolvedTz);
+      }
+      resolvedTz ??= prefs.getString('USER_TIMEZONE');
+
+      if (resolvedTz != null && tz.timeZoneDatabase.locations.containsKey(resolvedTz)) {
+        tz.setLocalLocation(tz.getLocation(resolvedTz));
       } else {
         final now = DateTime.now();
+        bool matched = false;
         for (final loc in tz.timeZoneDatabase.locations.values) {
           if (loc.currentTimeZone.offset == now.timeZoneOffset) {
             tz.setLocalLocation(loc);
+            matched = true;
             break;
           }
+        }
+        if (!matched && tz.timeZoneDatabase.locations.containsKey('Africa/Cairo')) {
+          tz.setLocalLocation(tz.getLocation('Africa/Cairo'));
         }
       }
     } catch (_) {}
 
     const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    // Request permissions explicitly during onboarding/user action rather than on cold app start
     const darwinSettings = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
     );
 
     const initSettings = InitializationSettings(
@@ -117,8 +162,6 @@ class NotificationService {
     if (!kIsWeb && Platform.isAndroid) {
       final androidPlugin = _notifications.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
-      await androidPlugin?.requestNotificationsPermission();
-      await androidPlugin?.requestExactAlarmsPermission();
 
       // Delete legacy channels if existed
       try {
@@ -301,15 +344,15 @@ class NotificationService {
         final prayerName = p['name'] as String;
         var prayerTime = p['time'] as DateTime;
 
-        // Roll forward to tomorrow if today's prayer time has already passed
+        // Roll forward to tomorrow if today's prayer time has already passed (DST-safe)
         if (!prayerTime.isAfter(now)) {
-          prayerTime = prayerTime.add(const Duration(days: 1));
+          prayerTime = _addCalendarDay(prayerTime);
         }
 
         if (enablePreAlert) {
           var preAlertTime = prayerTime.subtract(Duration(minutes: preAlertMinutes));
           if (!preAlertTime.isAfter(now)) {
-            preAlertTime = preAlertTime.add(const Duration(days: 1));
+            preAlertTime = _addCalendarDay(preAlertTime);
           }
           nativeAlarms.add({
             'id': prayerId + 1000,
@@ -386,7 +429,7 @@ class NotificationService {
         final prayerName = p['name'] as String;
         var prayerTime = p['time'] as DateTime;
         if (!prayerTime.isAfter(now)) {
-          prayerTime = prayerTime.add(const Duration(days: 1));
+          prayerTime = _addCalendarDay(prayerTime);
         }
 
         // 1. Pre-Prayer Reminder (15 minutes before)
@@ -697,23 +740,28 @@ class NotificationService {
             'isCompletedToday': wird.isCompletedToday,
           });
 
-          // If completed today, cancel alarms for today
+          // Cancel stale secondary slots (1..7) before rescheduling
+          for (int slot = 1; slot <= 7; slot++) {
+            await cancel(safeWirdNotificationId(wird.id, slot));
+          }
+
+          DateTime target = DateTime(now.year, now.month, now.day, hour, minute);
           if (wird.isCompletedToday) {
+            // Cancel today's alarms and schedule tomorrow's occurrence so daily/sleep alarms stay alive
             await cancelWirdAlarms(wird.id);
             if (isSleepWird) {
               await PermissionManagerService.instance.cancelSleepReminder();
             }
-            continue;
-          }
-
-          DateTime target = DateTime(now.year, now.month, now.day, hour, minute);
-          if (target.isBefore(now)) {
-            // Already passed today, schedule for next occurrence tomorrow
-            target = target.add(const Duration(days: 1));
+            target = _addCalendarDay(target);
+          } else if (target.isBefore(now)) {
+            // Already passed today, schedule for next occurrence tomorrow (DST-safe)
+            target = _addCalendarDay(target);
           }
 
           // 1. Exact Alarm at Wird Time
           if (isSleepWird && wird.sleepGuardMode == 'notify_then_block') {
+            // Cancel standard slots 0 & 9 so switching from auto_block leaves no duplicate alarm
+            await cancelWirdAlarms(wird.id);
             await PermissionManagerService.instance.scheduleSleepReminder(
               triggerTime: target,
               snoozeMinutes: wird.sleepSnoozeMinutes,
@@ -994,13 +1042,18 @@ class NotificationService {
     if (selectedItems.isEmpty) return;
 
     int nextId = 7000;
+    final bool isIos = !kIsWeb && Platform.isIOS;
+    int iosBudget = isIos ? await _iosAvailableNotificationSlots(maxForCategory: 8) : 100;
+
     Future<void> scheduleOne({
       required DateTime when,
       required String title,
       required String body,
     }) async {
       if (!when.isAfter(now) || nextId > 7099) return;
+      if (isIos && iosBudget <= 0) return;
       final id = nextId++;
+      if (isIos) iosBudget--;
       try {
         await _notifications.zonedSchedule(
           id: id,
@@ -1106,6 +1159,8 @@ class NotificationService {
 
     int nextId = 6000;
     final Set<String> scheduledSuhoorDates = {};
+    final bool isIos = !kIsWeb && Platform.isIOS;
+    int iosBudget = isIos ? await _iosAvailableNotificationSlots(maxForCategory: 12) : 100;
 
     Future<void> scheduleOne({
       required DateTime when,
@@ -1113,7 +1168,9 @@ class NotificationService {
       required String body,
     }) async {
       if (!when.isAfter(now) || nextId > 6099) return;
+      if (isIos && iosBudget <= 0) return;
       final id = nextId++;
+      if (isIos) iosBudget--;
       try {
         await _notifications.zonedSchedule(
           id: id,
@@ -1272,6 +1329,19 @@ class NotificationService {
     }
   }
 
+  static const int _iosMaxPendingNotifications = 50;
+
+  Future<int> _iosAvailableNotificationSlots({required int maxForCategory}) async {
+    if (kIsWeb || !Platform.isIOS) return maxForCategory;
+    try {
+      final pending = await _notifications.pendingNotificationRequests();
+      final remaining = (_iosMaxPendingNotifications - pending.length).clamp(0, _iosMaxPendingNotifications);
+      return remaining < maxForCategory ? remaining : maxForCategory;
+    } catch (_) {
+      return maxForCategory;
+    }
+  }
+
   bool _isInQuietHours(int minOfDay, int quietStartMin, int quietEndMin) {
     return quietStartMin > quietEndMin
         ? (minOfDay >= quietStartMin || minOfDay < quietEndMin)
@@ -1283,7 +1353,9 @@ class NotificationService {
     final candMin = candidate.hour * 60 + candidate.minute;
     return upcomingPrayerTimes.any((pt) {
       final ptMin = pt.hour * 60 + pt.minute;
-      return (candMin - ptMin).abs() < 10;
+      final diff = (candMin - ptMin).abs();
+      final circularDiff = diff < (1440 - diff) ? diff : (1440 - diff);
+      return circularDiff < 10;
     });
   }
 
@@ -1300,9 +1372,13 @@ class NotificationService {
     final now = DateTime.now();
     final quietStartMin = _parseHhMm(config.quietStart, fallback: 22 * 60);
     final quietEndMin = _parseHhMm(config.quietEnd, fallback: 5 * 60);
+    final bool isIos = !kIsWeb && Platform.isIOS;
+    final int maxDhikrCount = isIos
+        ? await _iosAvailableNotificationSlots(maxForCategory: 6)
+        : 24;
 
     // 1. Optional periodic General Dhikr reminders (IDs 5000-5023)
-    if (config.enabled) {
+    if (config.enabled && maxDhikrCount > 0) {
       final interval = Duration(minutes: config.intervalMinutes.clamp(5, 720));
       final playSound = config.soundId != 'silent';
       final isQuranSound = generalDhikrQuranSounds.containsKey(config.soundId);
@@ -1315,7 +1391,7 @@ class NotificationService {
       DateTime candidate = now.add(interval);
       int scheduledCount = 0;
 
-      for (int step = 0; step < 60 && scheduledCount < 24; step++) {
+      for (int step = 0; step < 60 && scheduledCount < maxDhikrCount; step++) {
         final minOfDay = candidate.hour * 60 + candidate.minute;
         final inQuietHours = _isInQuietHours(minOfDay, quietStartMin, quietEndMin);
         final nearPrayer = _isNearPrayerTime(candidate, upcomingPrayerTimes);
@@ -1400,11 +1476,14 @@ class NotificationService {
         'جمعة مباركة • اللهم صلِّ وسلم وبارك على سيدنا محمد وعلى آله وصحبه أجمعين 🤍',
       ];
 
+      final int maxFridayCount = isIos
+          ? await _iosAvailableNotificationSlots(maxForCategory: 6)
+          : 48;
       final limitDate = now.add(const Duration(days: 7));
       DateTime candidate = now.add(fridayInterval);
       int scheduledFridayCount = 0;
 
-      while (candidate.isBefore(limitDate) && scheduledFridayCount < 48) {
+      while (candidate.isBefore(limitDate) && scheduledFridayCount < maxFridayCount) {
         final weekday = candidate.weekday;
         final isTargetDay = weekday == DateTime.friday ||
             (config.fridayIncludeThursdayNight && weekday == DateTime.thursday);
@@ -1480,9 +1559,9 @@ class NotificationService {
     return 10000 + normalized;
   }
 
-  /// Cancels all scheduled reminder alarms for a specific wird safely
+  /// Cancels all scheduled reminder alarms for a specific wird safely (slots 0..9, including Slot 7 Suhoor)
   Future<void> cancelWirdAlarms(int rawId) async {
-    for (int slot = 0; slot <= 6; slot++) {
+    for (int slot = 0; slot <= 9; slot++) {
       await cancel(safeWirdNotificationId(rawId, slot));
     }
     if (!kIsWeb && Platform.isAndroid) {

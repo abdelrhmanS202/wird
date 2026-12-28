@@ -16,7 +16,7 @@ class WirdModel extends WirdEntity {
     super.blockBeforeMinutes = 0,
     super.alertSoundRaw,
     super.alertRingMode = 'app_sound',
-    super.ringOnSilent = true,
+    super.ringOnSilent = false,
     super.boostVolume = false,
     super.customSoundName,
     super.targetUnits = 1,
@@ -65,7 +65,7 @@ class WirdModel extends WirdEntity {
       blockBeforeMinutes: json['block_before_minutes'] as int? ?? 0,
       alertSoundRaw: json['alert_sound_raw'] as String?,
       alertRingMode: json['alert_ring_mode'] as String? ?? 'app_sound',
-      ringOnSilent: json['ring_on_silent'] as bool? ?? true,
+      ringOnSilent: json['ring_on_silent'] as bool? ?? false,
       boostVolume: json['boost_volume'] as bool? ?? false,
       customSoundName: json['custom_sound_name'] as String?,
       targetUnits: json['target_units'] as int? ?? 1,
@@ -145,6 +145,7 @@ class WirdModel extends WirdEntity {
     int? currentPage,
     int? todayCompletedFromPage,
     int? todayCompletedToPage,
+    bool clearTodayCompletedPages = false,
     String? lastCompletedDate,
     bool? pendingPhysicalPledge,
     bool? isActive,
@@ -185,8 +186,12 @@ class WirdModel extends WirdEntity {
       durationPlan: durationPlan ?? this.durationPlan,
       mediaLink: mediaLink ?? this.mediaLink,
       currentPage: currentPage ?? this.currentPage,
-      todayCompletedFromPage: todayCompletedFromPage ?? this.todayCompletedFromPage,
-      todayCompletedToPage: todayCompletedToPage ?? this.todayCompletedToPage,
+      todayCompletedFromPage: clearTodayCompletedPages
+          ? null
+          : (todayCompletedFromPage ?? this.todayCompletedFromPage),
+      todayCompletedToPage: clearTodayCompletedPages
+          ? null
+          : (todayCompletedToPage ?? this.todayCompletedToPage),
       lastCompletedDate: resolvedLastDate,
       pendingPhysicalPledge: pendingPhysicalPledge ?? this.pendingPhysicalPledge,
       isActive: isActive ?? this.isActive,

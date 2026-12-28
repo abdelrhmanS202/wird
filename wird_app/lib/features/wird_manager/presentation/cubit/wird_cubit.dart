@@ -31,19 +31,18 @@ class WirdCubit extends Cubit<WirdState> {
   }) : super(WirdInitial());
 
   List<WirdEntity> _deduplicateEntities(List<WirdEntity> list) {
-    final seen = <String>{};
+    final seenIds = <int>{};
+    final seenKeys = <String>{};
     final result = <WirdEntity>[];
     for (final w in list) {
-      if (w.id == 102 || w.title == 'سلسلة نافعة على يوتيوب') continue;
       final type = w.type.toLowerCase().trim();
       final title = w.title.toLowerCase().trim();
-      final key = ['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(type)
-          ? type
-          : '$type:$title';
-      if (!seen.contains(key)) {
-        seen.add(key);
-        result.add(w);
-      }
+      final key = '$type:$title';
+      if (w.id > 0 && seenIds.contains(w.id)) continue;
+      if (seenKeys.contains(key)) continue;
+      if (w.id > 0) seenIds.add(w.id);
+      seenKeys.add(key);
+      result.add(w);
     }
     return result;
   }
@@ -61,8 +60,8 @@ class WirdCubit extends Cubit<WirdState> {
             'block_before_minutes': cfg['blockBeforeMinutes'] ?? 0,
             'alert_sound_raw': cfg['alertSoundRaw'],
             'alert_ring_mode': cfg['alertRingMode'] ?? 'app_sound',
-            'ring_on_silent': cfg['ringOnSilent'] ?? true,
-            'boost_volume': cfg['boostVolume'] ?? false,
+            'ring_on_silent': cfg['ringOnSilent'] ?? false,
+            'boost_volume': false,
             'custom_sound_name': cfg['customSoundName'],
           };
         }
@@ -72,14 +71,16 @@ class WirdCubit extends Cubit<WirdState> {
       'block_social_media': type == 'sleep',
       'block_before_minutes': 0,
       'alert_ring_mode': 'app_sound',
-      'ring_on_silent': true,
+      'ring_on_silent': false,
       'boost_volume': false,
     };
   }
 
   Future<void> loadWirds() async {
+    if (isClosed) return;
     emit(WirdLoading());
     final result = await getWirdsUseCase(NoParams());
+    if (isClosed) return;
     result.fold(
       (failure) => emit(WirdError(failure.message)),
       (wirds) {
@@ -131,6 +132,7 @@ class WirdCubit extends Cubit<WirdState> {
     };
 
     final result = await createWirdUseCase(body);
+    if (isClosed) return;
     result.fold(
       (failure) {
         if (state is! WirdLoaded) {
@@ -142,7 +144,6 @@ class WirdCubit extends Cubit<WirdState> {
         final currentList = currentState is WirdLoaded ? currentState.wirds : <WirdEntity>[];
         final cleanType = createdWird.type.toLowerCase().trim();
         final cleanTitle = createdWird.title.toLowerCase().trim();
-        final isCore = ['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(cleanType);
 
         final updatedList = [
           createdWird,
@@ -150,13 +151,12 @@ class WirdCubit extends Cubit<WirdState> {
             if (w.id == createdWird.id) return false;
             final wType = w.type.toLowerCase().trim();
             final wTitle = w.title.toLowerCase().trim();
-            if (isCore && wType == cleanType) return false;
-            if (wTitle == cleanTitle) return false;
+            if (wType == cleanType && wTitle == cleanTitle) return false;
             return true;
           }),
         ];
         emit(WirdLoaded(updatedList));
-      WirdWidgetService.updateWidgetData(wirds: updatedList);
+        WirdWidgetService.updateWidgetData(wirds: updatedList);
         NotificationService.instance.scheduleWirds(updatedList);
       },
     );
@@ -203,21 +203,22 @@ class WirdCubit extends Cubit<WirdState> {
     };
 
     final result = await updateWirdUseCase(wirdId, body);
+    if (isClosed) return;
     result.fold(
       (failure) {
         // Keep existing loaded list visible and re-sync from server/cache
         if (state is WirdLoaded) {
           loadWirds();
         } else {
-          emit(WirdError(failure.message));
+          if (!isClosed) emit(WirdError(failure.message));
         }
       },
       (updatedWird) {
         final currentState = state;
         if (currentState is WirdLoaded) {
           final updatedList = currentState.wirds.map((w) => w.id == wirdId ? updatedWird : w).toList();
-          emit(WirdLoaded(updatedList));
-      WirdWidgetService.updateWidgetData(wirds: updatedList);
+          if (!isClosed) emit(WirdLoaded(updatedList));
+          WirdWidgetService.updateWidgetData(wirds: updatedList);
           NotificationService.instance.scheduleWirds(updatedList);
         } else {
           loadWirds();
@@ -226,7 +227,18 @@ class WirdCubit extends Cubit<WirdState> {
     );
   }
 
+  /// Idempotently marks a wird as completed today (no-op if already completed).
+  Future<void> markCompletedToday(int wirdId) async {
+    final currentState = state;
+    if (currentState is WirdLoaded) {
+      final matching = currentState.wirds.where((w) => w.id == wirdId);
+      if (matching.isEmpty || matching.first.isCompletedToday) return;
+      await toggleComplete(wirdId);
+    }
+  }
+
   Future<void> toggleComplete(int wirdId) async {
+    if (isClosed) return;
     final currentState = state;
     if (currentState is WirdLoaded) {
       final now = DateTime.now();
@@ -292,9 +304,10 @@ class WirdCubit extends Cubit<WirdState> {
 
       // Trigger background sync with rollback on failure
       final toggleResult = await toggleWirdCompleteUseCase(wirdId);
+      if (isClosed) return;
       toggleResult.fold(
         (failure) {
-          emit(WirdError(failure.message));
+          if (!isClosed) emit(WirdError(failure.message));
           loadWirds();
         },
         (_) {},
@@ -316,10 +329,11 @@ class WirdCubit extends Cubit<WirdState> {
       readingMode: readingMode,
       notes: notes,
     );
+    if (isClosed) return null;
 
     return result.fold(
       (failure) {
-        emit(WirdError(failure.message));
+        if (!isClosed) emit(WirdError(failure.message));
         return null;
       },
       (updatedWird) {
@@ -328,11 +342,11 @@ class WirdCubit extends Cubit<WirdState> {
           final updatedList = currentState.wirds.map((w) {
             return w.id == wirdId ? updatedWird : w;
           }).toList();
-          emit(WirdLoaded(updatedList));
-      WirdWidgetService.updateWidgetData(wirds: updatedList);
+          if (!isClosed) emit(WirdLoaded(updatedList));
+          WirdWidgetService.updateWidgetData(wirds: updatedList);
 
           NotificationService.instance.cancelWirdAlarms(wirdId);
-      NotificationService.instance.scheduleWirds(updatedList);
+          NotificationService.instance.scheduleWirds(updatedList);
         } else {
           loadWirds();
         }
@@ -355,6 +369,7 @@ class WirdCubit extends Cubit<WirdState> {
     required bool pending,
   }) async {
     await setPendingPledgeUseCase(wirdId: wirdId, pending: pending);
+    if (isClosed) return;
     final currentState = state;
     if (currentState is WirdLoaded) {
       final updatedList = currentState.wirds.map((w) {
@@ -401,10 +416,11 @@ class WirdCubit extends Cubit<WirdState> {
   Future<void> removeWird(int wirdId) async {
     NotificationService.instance.cancelWirdAlarms(wirdId);
     await deleteWirdUseCase(wirdId);
+    if (isClosed) return;
     final currentState = state;
     if (currentState is WirdLoaded) {
       final updatedList = currentState.wirds.where((w) => w.id != wirdId).toList();
-      emit(WirdLoaded(updatedList));
+      if (!isClosed) emit(WirdLoaded(updatedList));
       WirdWidgetService.updateWidgetData(wirds: updatedList);
       NotificationService.instance.scheduleWirds(updatedList);
     } else {
@@ -426,6 +442,7 @@ class WirdCubit extends Cubit<WirdState> {
         await deleteWirdUseCase(wird.id);
       }
     }
+    if (isClosed) return;
     emit(const WirdLoaded([]));
     WirdWidgetService.updateWidgetData(wirds: const []);
     NotificationService.instance.scheduleWirds([]);

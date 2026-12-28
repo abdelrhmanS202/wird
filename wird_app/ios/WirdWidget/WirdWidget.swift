@@ -54,17 +54,30 @@ struct WirdTimelineProvider: TimelineProvider {
         let wirdSummary = prefs?.string(forKey: "wird_summary") ?? "أوراد اليوم"
 
         var wirdsList: [(id: Int, title: String, isDone: Bool)] = []
-        for i in 0..<3 {
-            if prefs?.bool(forKey: "wird_\(i)_exists") == true {
-                let id = prefs?.integer(forKey: "wird_\(i)_id") ?? 0
-                let title = prefs?.string(forKey: "wird_\(i)_title") ?? "ورد"
-                let isDone = prefs?.bool(forKey: "wird_\(i)_done") ?? false
+        if let jsonStr = prefs?.string(forKey: "wirds_json"),
+           let data = jsonStr.data(using: .utf8),
+           let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            for item in arr.prefix(3) {
+                let id = (item["id"] as? Int) ?? Int("\(item["id"] ?? 0)") ?? 0
+                let title = (item["title"] as? String) ?? "ورد"
+                let isDone = (item["is_completed_today"] as? Bool) ?? (item["done"] as? Bool) ?? false
                 wirdsList.append((id: id, title: title, isDone: isDone))
+            }
+        }
+        if wirdsList.isEmpty {
+            for i in 0..<3 {
+                if prefs?.bool(forKey: "wird_\(i)_exists") == true {
+                    let id = prefs?.integer(forKey: "wird_\(i)_id") ?? 0
+                    let title = prefs?.string(forKey: "wird_\(i)_title") ?? "ورد"
+                    let isDone = prefs?.bool(forKey: "wird_\(i)_done") ?? false
+                    wirdsList.append((id: id, title: title, isDone: isDone))
+                }
             }
         }
 
         let bookmarkText = prefs?.string(forKey: "quran_bookmark") ?? "متابعة القراءة: سورة الفاتحة - ص 1"
-        let bookmarkPage = prefs?.integer(forKey: "quran_page") ?? 1
+        let rawPage = prefs?.integer(forKey: "quran_page") ?? 1
+        let bookmarkPage = max(1, min(604, rawPage))
 
         return WirdWidgetEntry(
             date: Date(),
@@ -98,7 +111,24 @@ struct ToggleWirdIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         let prefs = UserDefaults(suiteName: "group.com.wird.app.wirdApp")
-        // Toggle in shared suite
+        if let jsonStr = prefs?.string(forKey: "wirds_json"),
+           let data = jsonStr.data(using: .utf8),
+           var arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            for idx in arr.indices {
+                let itemId = (arr[idx]["id"] as? Int) ?? Int("\(arr[idx]["id"] ?? 0)") ?? 0
+                if itemId == wirdId {
+                    let current = (arr[idx]["is_completed_today"] as? Bool) ?? (arr[idx]["done"] as? Bool) ?? false
+                    arr[idx]["is_completed_today"] = !current
+                    arr[idx]["done"] = !current
+                    break
+                }
+            }
+            if let updatedData = try? JSONSerialization.data(withJSONObject: arr),
+               let updatedStr = String(data: updatedData, encoding: .utf8) {
+                prefs?.set(updatedStr, forKey: "wirds_json")
+            }
+        }
+        // Keep legacy keys synchronized as well
         for i in 0..<3 {
             if prefs?.integer(forKey: "wird_\(i)_id") == wirdId {
                 let current = prefs?.bool(forKey: "wird_\(i)_done") ?? false
@@ -106,6 +136,7 @@ struct ToggleWirdIntent: AppIntent {
                 break
             }
         }
+        WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }
 }
@@ -202,7 +233,18 @@ struct WirdWidgetEntryView: View {
             }
         }
         .padding(12)
-        .background(Color(hex: "1A2421"))
+        .environment(\.layoutDirection, .rightToLeft)
+        .modifier(WirdWidgetBackgroundModifier())
+    }
+}
+
+private struct WirdWidgetBackgroundModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.containerBackground(Color(hex: "1A2421"), for: .widget)
+        } else {
+            content.background(Color(hex: "1A2421"))
+        }
     }
 }
 

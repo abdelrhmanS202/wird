@@ -1,12 +1,17 @@
 package com.wird.app.wird_app
 
 import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import android.os.PowerManager
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -86,19 +91,34 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
 
         fun cancelAll(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-            for (id in ALL_ALARM_IDS) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+            val idsToCancel = mutableSetOf<Int>()
+            idsToCancel.addAll(ALL_ALARM_IDS)
+
+            val raw = prefs.getString(KEY_ALARMS_JSON, null)
+            if (!raw.isNullOrEmpty()) {
+                runCatching {
+                    val arr = JSONArray(raw)
+                    for (i in 0 until arr.length()) {
+                        val id = arr.optJSONObject(i)?.optInt("id", -1) ?: -1
+                        if (id >= 0) idsToCancel.add(id)
+                    }
+                }
+            }
+
+            val flags = PendingIntent.FLAG_NO_CREATE or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            for (id in idsToCancel) {
                 val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
                     action = ACTION_PRAYER_ALARM
                 }
-                val flags = PendingIntent.FLAG_NO_CREATE or
-                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
                 val existing = PendingIntent.getBroadcast(context, id, intent, flags)
                 if (existing != null) {
                     alarmManager?.cancel(existing)
                     existing.cancel()
                 }
             }
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().remove(KEY_ALARMS_JSON).apply()
         }
 
@@ -186,7 +206,6 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
 
             try {
                 if (!isPreAlert && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && canExact) {
-                    // Use setAlarmClock for exact Adhan so Android Doze / OEM battery managers NEVER defer it!
                     val showIntent = Intent(context, MainActivity::class.java)
                     val showPending = PendingIntent.getActivity(context, id, showIntent, piFlags)
                     alarmManager.setAlarmClock(
@@ -202,8 +221,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                 } else {
                     alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
                 }
-            } catch (e: SecurityException) {
-                // Fallback if exact alarm permission was revoked at runtime
+            } catch (_: SecurityException) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
                 } else {
@@ -221,88 +239,135 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        if (action == Intent.ACTION_BOOT_COMPLETED ||
-            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
-            action == Intent.ACTION_TIME_CHANGED ||
-            action == Intent.ACTION_TIMEZONE_CHANGED ||
-            action == "android.intent.action.QUICKBOOT_POWERON" ||
-            action == "com.htc.intent.action.QUICKBOOT_POWERON"
-        ) {
-            reschedulePersistedAlarms(context)
-            return
-        }
-
         if (action != ACTION_PRAYER_ALARM) return
 
-        // Acquire brief WakeLock to guarantee ForegroundService starts before CPU sleeps
+        // Acquire brief PARTIAL_WAKE_LOCK (without invalid ACQUIRE_CAUSES_WAKEUP) and always release in finally
+        var wakeLock: PowerManager.WakeLock? = null
         try {
             val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            @Suppress("DEPRECATION")
-            val wl = pm?.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                "wird:prayer_receiver_wake"
-            )
-            wl?.acquire(15_000L)
-        } catch (_: Exception) {}
+            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wird:prayer_receiver_wake")
+            wakeLock?.acquire(15_000L)
 
-        val alarmId = intent.getIntExtra("alarm_id", -1)
-        val prayerKey = intent.getStringExtra(PrayerAudioService.EXTRA_PRAYER_KEY) ?: ""
-        val prayerName = intent.getStringExtra(PrayerAudioService.EXTRA_PRAYER_NAME) ?: "الصلاة"
-        val city = intent.getStringExtra(PrayerAudioService.EXTRA_CITY) ?: ""
-        val isPreAlert = intent.getBooleanExtra(PrayerAudioService.EXTRA_IS_PRE_ALERT, false)
-        val preMinutes = intent.getIntExtra(PrayerAudioService.EXTRA_PRE_MINUTES, 15)
+            val alarmId = intent.getIntExtra("alarm_id", -1)
+            val prayerKey = intent.getStringExtra(PrayerAudioService.EXTRA_PRAYER_KEY) ?: ""
+            val prayerName = intent.getStringExtra(PrayerAudioService.EXTRA_PRAYER_NAME) ?: "الصلاة"
+            val city = intent.getStringExtra(PrayerAudioService.EXTRA_CITY) ?: ""
+            val isPreAlert = intent.getBooleanExtra(PrayerAudioService.EXTRA_IS_PRE_ALERT, false)
+            val preMinutes = intent.getIntExtra(PrayerAudioService.EXTRA_PRE_MINUTES, 15)
 
-        // Roll this alarm forward +24h automatically so it continues working even if user doesn't open app
-        if (alarmId > 0) {
-            rollForwardSingleAlarm(context, alarmId)
-        }
+            // Roll this alarm forward +24h automatically so it continues working even if user doesn't open app
+            if (alarmId > 0) {
+                rollForwardSingleAlarm(context, alarmId)
+            }
 
-        // Read latest sound preferences so any user customization is respected immediately
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val isFajr = prayerKey.equals("fajr", ignoreCase = true)
-        val fajrPath = prefs.getString("prayer_fajr_azan_sound_path", "")
-        val regularAzanPath = prefs.getString("prayer_azan_sound_path", "")
-        val soundPath = if (isPreAlert && isFajr) {
-            prefs.getString("prayer_fajr_pre_sound_path", "")
-        } else if (isPreAlert) {
-            prefs.getString("prayer_pre_sound_path", "")
-        } else if (isFajr) {
-            fajrPath
-        } else {
-            regularAzanPath
-        }
-        val fallbackRaw = if (isPreAlert && isFajr) {
-            prefs.getString("prayer_fajr_pre_fallback_raw", "fagr") ?: "fagr"
-        } else if (isPreAlert) {
-            prefs.getString("prayer_pre_fallback_raw", "quran_bismillah") ?: "quran_bismillah"
-        } else if (isFajr) {
-            prefs.getString("prayer_fajr_azan_fallback_raw", "azan") ?: "azan"
-        } else {
-            prefs.getString("prayer_azan_fallback_raw", "azan") ?: "azan"
-        }
-        val soundMode = if (isPreAlert && isFajr) {
-            prefs.getString("prayer_fajr_pre_sound_mode", "audio") ?: "audio"
-        } else if (isPreAlert) {
-            prefs.getString("prayer_pre_sound_mode", "audio") ?: "audio"
-        } else if (isFajr) {
-            prefs.getString("prayer_fajr_azan_sound_mode", "audio") ?: "audio"
-        } else {
-            prefs.getString("prayer_azan_sound_mode", "audio") ?: "audio"
-        }
+            // Read latest sound preferences so any user customization is respected immediately
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val isFajr = prayerKey.equals("fajr", ignoreCase = true)
+            val fajrPath = prefs.getString("prayer_fajr_azan_sound_path", "")
+            val regularAzanPath = prefs.getString("prayer_azan_sound_path", "")
+            val soundPath = if (isPreAlert && isFajr) {
+                prefs.getString("prayer_fajr_pre_sound_path", "")
+            } else if (isPreAlert) {
+                prefs.getString("prayer_pre_sound_path", "")
+            } else if (isFajr) {
+                fajrPath
+            } else {
+                regularAzanPath
+            }
+            val fallbackRaw = if (isPreAlert && isFajr) {
+                prefs.getString("prayer_fajr_pre_fallback_raw", "fagr") ?: "fagr"
+            } else if (isPreAlert) {
+                prefs.getString("prayer_pre_fallback_raw", "quran_bismillah") ?: "quran_bismillah"
+            } else if (isFajr) {
+                prefs.getString("prayer_fajr_azan_fallback_raw", "azan") ?: "azan"
+            } else {
+                prefs.getString("prayer_azan_fallback_raw", "azan") ?: "azan"
+            }
+            val soundMode = if (isPreAlert && isFajr) {
+                prefs.getString("prayer_fajr_pre_sound_mode", "audio") ?: "audio"
+            } else if (isPreAlert) {
+                prefs.getString("prayer_pre_sound_mode", "audio") ?: "audio"
+            } else if (isFajr) {
+                prefs.getString("prayer_fajr_azan_sound_mode", "audio") ?: "audio"
+            } else {
+                prefs.getString("prayer_azan_sound_mode", "audio") ?: "audio"
+            }
 
-        val serviceIntent = Intent(context, PrayerAudioService::class.java).apply {
-            this.action = PrayerAudioService.ACTION_PLAY_PRAYER_AUDIO
-            putExtra(PrayerAudioService.EXTRA_PRAYER_KEY, prayerKey)
-            putExtra(PrayerAudioService.EXTRA_PRAYER_NAME, prayerName)
-            putExtra(PrayerAudioService.EXTRA_CITY, city)
-            putExtra(PrayerAudioService.EXTRA_IS_PRE_ALERT, isPreAlert)
-            putExtra(PrayerAudioService.EXTRA_PRE_MINUTES, preMinutes)
-            putExtra(PrayerAudioService.EXTRA_SOUND_PATH, soundPath)
-            putExtra(PrayerAudioService.EXTRA_FALLBACK_RAW, fallbackRaw)
-            putExtra(PrayerAudioService.EXTRA_SOUND_MODE, soundMode)
-        }
+            val serviceIntent = Intent(context, PrayerAudioService::class.java).apply {
+                this.action = PrayerAudioService.ACTION_PLAY_PRAYER_AUDIO
+                putExtra(PrayerAudioService.EXTRA_PRAYER_KEY, prayerKey)
+                putExtra(PrayerAudioService.EXTRA_PRAYER_NAME, prayerName)
+                putExtra(PrayerAudioService.EXTRA_CITY, city)
+                putExtra(PrayerAudioService.EXTRA_IS_PRE_ALERT, isPreAlert)
+                putExtra(PrayerAudioService.EXTRA_PRE_MINUTES, preMinutes)
+                putExtra(PrayerAudioService.EXTRA_SOUND_PATH, soundPath)
+                putExtra(PrayerAudioService.EXTRA_FALLBACK_RAW, fallbackRaw)
+                putExtra(PrayerAudioService.EXTRA_SOUND_MODE, soundMode)
+            }
 
-        ContextCompat.startForegroundService(context, serviceIntent)
+            try {
+                ContextCompat.startForegroundService(context, serviceIntent)
+            } catch (_: Exception) {
+                postFallbackPrayerNotification(context, prayerName, city, isPreAlert, preMinutes)
+            }
+        } finally {
+            runCatching {
+                if (wakeLock?.isHeld == true) {
+                    wakeLock.release()
+                }
+            }
+        }
+    }
+
+    private fun postFallbackPrayerNotification(
+        context: Context,
+        prayerName: String,
+        city: String,
+        isPreAlert: Boolean,
+        preMinutes: Int
+    ) {
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    PrayerAudioService.CHANNEL_ID,
+                    "أذان وتنبيهات الصلاة",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "إشعار مرئي لأذان الصلاة وتنبيه الاستعداد يحترم وضع الهاتف ومستوى صوته"
+                    enableVibration(true)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                }
+                nm.createNotificationChannel(channel)
+            }
+
+            val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPending = PendingIntent.getActivity(context, PrayerAudioService.SILENCED_NOTIFICATION_ID, openIntent, piFlags)
+
+            val title = if (isPreAlert) "⏳ اقتربت صلاة $prayerName" else "🕌 حان الآن أذان صلاة $prayerName"
+            val body = when {
+                isPreAlert -> "بقي $preMinutes دقيقة على أذان $prayerName.. تأهب بالوضوء والاستعداد 🤲"
+                city.isNotEmpty() -> "حي على الصلاة.. حي على الفلاح • أذان $prayerName حسب توقيت $city"
+                else -> "حي على الصلاة.. حي على الفلاح • أذان $prayerName"
+            }
+
+            val notification = NotificationCompat.Builder(context, PrayerAudioService.CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setColor(Color.parseColor("#083B29"))
+                .setAutoCancel(true)
+                .setContentIntent(openPending)
+                .build()
+
+            nm.notify(PrayerAudioService.SILENCED_NOTIFICATION_ID, notification)
+        }
     }
 
     private fun rollForwardSingleAlarm(context: Context, alarmId: Int) {

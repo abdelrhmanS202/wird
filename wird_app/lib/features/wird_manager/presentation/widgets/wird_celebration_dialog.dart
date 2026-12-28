@@ -53,9 +53,10 @@ class WirdCelebrationDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final pagesRead = (toPage - fromPage + 1).clamp(1, 604);
-    final remainingPages = (604 - nextStartPage + 1).clamp(0, 604);
-    final progressPercent = ((nextStartPage - 1) / 604).clamp(0.0, 1.0);
+    final pagesRead = (toPage - fromPage + 1).clamp(1, totalQuranPages);
+    final completedPages = toPage.clamp(0, totalQuranPages);
+    final remainingPages = (totalQuranPages - completedPages).clamp(0, totalQuranPages);
+    final progressPercent = (completedPages / totalQuranPages).clamp(0.0, 1.0);
     final daysToFinish = targetPages > 0 ? (remainingPages / targetPages).ceil() : 0;
 
     return AlertDialog(

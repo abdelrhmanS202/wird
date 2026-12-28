@@ -10,6 +10,9 @@ class QuranSpeechService {
   bool _isListening = false;
   bool _userWantsListening = false;
   bool _isStartingOrStopping = false;
+  bool _isDisposed = false;
+  int _consecutiveFatalErrors = 0;
+  static const int _maxFatalRetries = 4;
   Timer? _restartDebounceTimer;
   Function(String recognizedWords)? _activeResultCallback;
   String _currentLocaleId = 'ar_SA';
@@ -37,11 +40,22 @@ class QuranSpeechService {
       );
 
       if (!_isInitialized) {
-        // Fallback: check microphone permission and request if needed
+        // Fallback: check microphone permission, request if needed, then re-initialize
         try {
           final hasPerm = await _speech.hasPermission;
           if (!hasPerm) {
             await ProtectionNativeDataSourceImpl().requestMicrophonePermission();
+            _isInitialized = await _speech.initialize(
+              onError: (val) {
+                debugPrint('Speech error: ${val.errorMsg}');
+                _handleSpeechError(val.errorMsg);
+              },
+              onStatus: (status) {
+                debugPrint('Speech status: $status');
+                _handleSpeechStatus(status);
+              },
+              debugLogging: false,
+            );
           }
         } catch (_) {}
       }
@@ -88,7 +102,9 @@ class QuranSpeechService {
   }
 
   void _handleSpeechStatus(String status) {
+    if (_isDisposed) return;
     if (status == 'listening') {
+      _consecutiveFatalErrors = 0;
       _isListening = true;
       isListeningNotifier.value = true;
       errorNotifier.value = null;
@@ -102,26 +118,42 @@ class QuranSpeechService {
   }
 
   void _handleSpeechError(String errorMsg) {
+    if (_isDisposed) return;
     if (errorMsg == 'error_speech_timeout' || errorMsg == 'error_no_match') {
       // Normal pause during recitation or silence between Ayahs: auto-restart safely
+      _consecutiveFatalErrors = 0;
       _scheduleRestart();
     } else if (errorMsg == 'error_permission') {
       _isListening = false;
       _userWantsListening = false;
       isListeningNotifier.value = false;
       errorNotifier.value = 'يرجى منح تطبيق وِرد إذن الوصول للميكروفون من إعدادات الهاتف';
+    } else if (errorMsg == 'error_network' ||
+        errorMsg == 'error_audio' ||
+        errorMsg == 'error_server') {
+      _consecutiveFatalErrors++;
+      if (_consecutiveFatalErrors > _maxFatalRetries) {
+        _restartDebounceTimer?.cancel();
+        _isListening = false;
+        _userWantsListening = false;
+        isListeningNotifier.value = false;
+        errorNotifier.value = 'تعذر الاتصال بخدمة التعرف الصوتي، يرجى المحاولة لاحقاً';
+      } else {
+        final backoffMs = 500 * (1 << (_consecutiveFatalErrors - 1));
+        _scheduleRestart(delay: Duration(milliseconds: backoffMs));
+      }
     } else {
-      // Non-fatal transient errors: attempt graceful recovery
-      _scheduleRestart();
+      // Non-fatal transient errors: attempt graceful recovery with modest backoff
+      _scheduleRestart(delay: const Duration(milliseconds: 600));
     }
   }
 
   /// Debounced restart ensuring only a single flight listen call is triggered
-  void _scheduleRestart() {
-    if (!_userWantsListening || _activeResultCallback == null) return;
+  void _scheduleRestart({Duration delay = const Duration(milliseconds: 300)}) {
+    if (_isDisposed || !_userWantsListening || _activeResultCallback == null) return;
     _restartDebounceTimer?.cancel();
-    _restartDebounceTimer = Timer(const Duration(milliseconds: 300), () {
-      if (_userWantsListening && !_speech.isListening && !_isStartingOrStopping) {
+    _restartDebounceTimer = Timer(delay, () {
+      if (!_isDisposed && _userWantsListening && !_speech.isListening && !_isStartingOrStopping) {
         _restartListening();
       }
     });
@@ -148,10 +180,11 @@ class QuranSpeechService {
           localeId: _currentLocaleId,
         ),
       );
+      if (_isDisposed) return;
       _isListening = true;
       isListeningNotifier.value = true;
     } catch (e) {
-      debugPrint('Speech auto-restart notice: $e');
+      if (kDebugMode) debugPrint('Speech auto-restart notice: $e');
     } finally {
       _isStartingOrStopping = false;
     }
@@ -162,12 +195,15 @@ class QuranSpeechService {
     required Function(String recognizedWords) onResult,
     String? localeId,
   }) async {
+    if (_isDisposed) return false;
     _restartDebounceTimer?.cancel();
+    _consecutiveFatalErrors = 0;
     _userWantsListening = true;
     _activeResultCallback = onResult;
     errorNotifier.value = null;
 
     final ready = await initialize();
+    if (_isDisposed) return false;
     if (!ready) {
       errorNotifier.value = 'محرك الصوت غير متوفر أو لم يتم منح صلاحية الميكروفون';
       _userWantsListening = false;
@@ -186,6 +222,7 @@ class QuranSpeechService {
         await _speech.stop();
         await Future.delayed(const Duration(milliseconds: 100));
       }
+      if (_isDisposed) return false;
 
       await _speech.listen(
         onResult: (result) {
@@ -202,15 +239,18 @@ class QuranSpeechService {
           localeId: _currentLocaleId,
         ),
       );
+      if (_isDisposed) return false;
       _isListening = true;
       isListeningNotifier.value = true;
       return true;
     } catch (e) {
-      debugPrint('Start listening error: $e');
+      if (kDebugMode) debugPrint('Start listening error: $e');
       _isListening = false;
       _userWantsListening = false;
-      isListeningNotifier.value = false;
-      errorNotifier.value = 'تعذر بدء الاستماع: $e';
+      if (!_isDisposed) {
+        isListeningNotifier.value = false;
+        errorNotifier.value = 'تعذر بدء الاستماع: $e';
+      }
       return false;
     } finally {
       _isStartingOrStopping = false;
@@ -223,7 +263,9 @@ class QuranSpeechService {
     _userWantsListening = false;
     _activeResultCallback = null;
     _isListening = false;
-    isListeningNotifier.value = false;
+    if (!_isDisposed) {
+      isListeningNotifier.value = false;
+    }
     try {
       if (_speech.isListening) {
         await _speech.stop();
@@ -237,10 +279,25 @@ class QuranSpeechService {
     _userWantsListening = false;
     _activeResultCallback = null;
     _isListening = false;
-    isListeningNotifier.value = false;
+    if (!_isDisposed) isListeningNotifier.value = false;
     try {
       await _speech.cancel();
     } catch (_) {}
+  }
+
+  /// Releases timers, listeners, and notifiers when the service is no longer needed
+  void dispose() {
+    if (_isDisposed) return;
+    _isDisposed = true;
+    _restartDebounceTimer?.cancel();
+    _userWantsListening = false;
+    _activeResultCallback = null;
+    _isListening = false;
+    try {
+      _speech.cancel();
+    } catch (_) {}
+    isListeningNotifier.dispose();
+    errorNotifier.dispose();
   }
 
   /// Resets the speech recognition engine so recognized words restart from empty
@@ -456,7 +513,7 @@ class QuranSpeechService {
   }) {
     List<String> result = List<String>.from(words);
 
-    // 1. Strip Isti'adhah: "أعوذ بالله من الشيطان الرجيم" (or prefix thereof)
+    // 1. Strip Isti'adhah: "أعوذ بالله من الشيطان الرجيم" (only when >= 2 prefix words match)
     const istiadhah = ['اعوذ', 'بالله', 'من', 'الشيطان', 'الرجيم'];
     int matchedIstiadhah = 0;
     while (matchedIstiadhah < result.length && matchedIstiadhah < istiadhah.length) {
@@ -466,11 +523,11 @@ class QuranSpeechService {
         break;
       }
     }
-    if (matchedIstiadhah > 0) {
+    if (matchedIstiadhah >= 2) {
       result = result.sublist(matchedIstiadhah);
     }
 
-    // 2. Strip Basmalah: "بسم الله الرحمن الرحيم" (or prefix thereof)
+    // 2. Strip Basmalah: "بسم الله الرحمن الرحيم" (only when >= 2 prefix words match)
     // Only strip if this is NOT Al-Fatiha Ayah 1 (where Basmalah IS Ayah 1)
     if (!(surahNumber == 1 && ayahNumberInSurah == 1)) {
       const basmalah = ['بسم', 'الله', 'الرحمن', 'الرحيم'];
@@ -482,21 +539,8 @@ class QuranSpeechService {
           break;
         }
       }
-      if (matchedBasmalah > 0) {
+      if (matchedBasmalah >= 2) {
         result = result.sublist(matchedBasmalah);
-      }
-    }
-
-    // 3. Strip optional Surah naming (e.g. "سورة الفاتحة", "سورة البقرة")
-    if (result.isNotEmpty && normalizeArabic(result.first) == 'سورة' && result.length >= 2) {
-      result = result.sublist(2);
-    }
-
-    // 4. Strip optional Ayah index announcement (e.g. "آية 1", "الآية الأولى")
-    if (result.isNotEmpty) {
-      final firstNorm = normalizeArabic(result.first);
-      if ((firstNorm == 'اية' || firstNorm == 'الاية') && result.length >= 2) {
-        result = result.sublist(2);
       }
     }
 

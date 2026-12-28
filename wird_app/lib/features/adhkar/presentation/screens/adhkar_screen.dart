@@ -149,9 +149,9 @@ class _AdhkarScreenContentState extends State<_AdhkarScreenContent> {
     return BlocConsumer<AdhkarCubit, AdhkarState>(
       listener: (context, state) {
         if (state is AdhkarLoaded && state.justCompletedAll) {
-          // If linked to a wird, mark it completed automatically
+          // If linked to a wird, mark it completed idempotently (never un-complete)
           if (widget.linkedWirdId != null) {
-            context.read<WirdCubit>().toggleComplete(widget.linkedWirdId!);
+            context.read<WirdCubit>().markCompletedToday(widget.linkedWirdId!);
           }
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(

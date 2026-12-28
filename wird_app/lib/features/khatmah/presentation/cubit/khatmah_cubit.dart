@@ -28,9 +28,11 @@ class KhatmahCubit extends Cubit<KhatmahState> {
   }) : super(KhatmahInitial());
 
   Future<void> loadCurrentKhatmah() async {
+    if (isClosed) return;
     emit(KhatmahLoading());
     final currentResult = await getCurrentKhatmahUseCase(NoParams());
     final allResult = await getAllKhatmahsUseCase(NoParams());
+    if (isClosed) return;
 
     currentResult.fold(
       (failure) => emit(KhatmahError(failure.message)),
@@ -50,6 +52,7 @@ class KhatmahCubit extends Cubit<KhatmahState> {
     int startPage = 1,
     String? title,
   }) async {
+    if (isClosed) return;
     emit(KhatmahLoading());
     final result = await createKhatmahUseCase(
       CreateKhatmahParams(
@@ -58,49 +61,69 @@ class KhatmahCubit extends Cubit<KhatmahState> {
         title: title,
       ),
     );
+    if (isClosed) return;
 
-    result.fold(
-      (failure) => emit(KhatmahError(failure.message)),
-      (newKhatmah) async {
-        final allResult = await getAllKhatmahsUseCase(NoParams());
-        final allList = allResult.getOrElse(() => [newKhatmah]);
-        // Ensure newKhatmah is at front if not present
-        if (!allList.any((k) => k.id == newKhatmah.id)) {
-          allList.insert(0, newKhatmah);
-        }
-        emit(KhatmahLoaded(
-          khatmah: newKhatmah,
-          allKhatmahs: allList,
-        ));
+    final newKhatmah = result.fold(
+      (failure) {
+        emit(KhatmahError(failure.message));
+        return null;
       },
+      (k) => k,
     );
+    if (newKhatmah == null) return;
+
+    final allResult = await getAllKhatmahsUseCase(NoParams());
+    if (isClosed) return;
+    final allList = List.of(allResult.getOrElse(() => [newKhatmah]));
+    if (!allList.any((k) => k.id == newKhatmah.id)) {
+      allList.insert(0, newKhatmah);
+    }
+    emit(KhatmahLoaded(
+      khatmah: newKhatmah,
+      allKhatmahs: allList,
+    ));
   }
 
   Future<void> setActiveKhatmah(int id) async {
+    if (isClosed) return;
     emit(KhatmahLoading());
     final result = await setActiveKhatmahUseCase(id);
-    result.fold(
-      (failure) => emit(KhatmahError(failure.message)),
-      (activeKhatmah) async {
-        final allResult = await getAllKhatmahsUseCase(NoParams());
-        final allList = allResult.getOrElse(() => [activeKhatmah]);
-        emit(KhatmahLoaded(
-          khatmah: activeKhatmah,
-          allKhatmahs: allList,
-        ));
+    if (isClosed) return;
+
+    final activeKhatmah = result.fold(
+      (failure) {
+        emit(KhatmahError(failure.message));
+        return null;
       },
+      (k) => k,
     );
+    if (activeKhatmah == null) return;
+
+    final allResult = await getAllKhatmahsUseCase(NoParams());
+    if (isClosed) return;
+    final allList = allResult.getOrElse(() => [activeKhatmah]);
+    emit(KhatmahLoaded(
+      khatmah: activeKhatmah,
+      allKhatmahs: allList,
+    ));
   }
 
   Future<void> deleteKhatmah(int id) async {
+    if (isClosed) return;
     emit(KhatmahLoading());
     final result = await deleteKhatmahUseCase(id);
-    result.fold(
-      (failure) => emit(KhatmahError(failure.message)),
-      (_) async {
-        await loadCurrentKhatmah();
+    if (isClosed) return;
+
+    final deleted = result.fold(
+      (failure) {
+        emit(KhatmahError(failure.message));
+        return false;
       },
+      (_) => true,
     );
+    if (deleted) {
+      await loadCurrentKhatmah();
+    }
   }
 
   Future<void> logProgress({
@@ -108,6 +131,7 @@ class KhatmahCubit extends Cubit<KhatmahState> {
     required int toPage,
     String? notes,
   }) async {
+    if (isClosed) return;
     final currentState = state;
     KhatmahLoaded? currentLoaded;
     if (currentState is KhatmahLoaded) {
@@ -121,32 +145,38 @@ class KhatmahCubit extends Cubit<KhatmahState> {
         notes: notes,
       ),
     );
+    if (isClosed) return;
 
-    result.fold(
-      (failure) => emit(KhatmahError(failure.message)),
-      (updatedKhatmah) async {
-        final pagesRead = toPage - fromPage + 1;
-        final target = currentLoaded?.khatmah.dailyTargetPages ?? 20;
-        final previousBonus = currentLoaded?.khatmah.bonusPages ?? 0;
-        final newTotalBonus = updatedKhatmah.bonusPages;
-        final sessionBonus = newTotalBonus > previousBonus 
-            ? (newTotalBonus - previousBonus) 
-            : (pagesRead > target ? pagesRead - target : 0);
-
-        // Synchronize with Daily Spiritual Audit
-        WirdAuditSyncHelper.markQuranWirdCompletedToday(source: 'khatmah');
-
-        final allResult = await getAllKhatmahsUseCase(NoParams());
-        final allList = allResult.getOrElse(() => [updatedKhatmah]);
-
-        emit(KhatmahLoaded(
-          khatmah: updatedKhatmah,
-          allKhatmahs: allList,
-          justCelebratedBonus: sessionBonus > 0,
-          bonusAmount: sessionBonus,
-        ));
-        WirdWidgetService.updateWidgetData(lastReadPage: toPage);
+    final updatedKhatmah = result.fold(
+      (failure) {
+        emit(KhatmahError(failure.message));
+        return null;
       },
+      (k) => k,
     );
+    if (updatedKhatmah == null) return;
+
+    final pagesRead = toPage - fromPage + 1;
+    final target = currentLoaded?.khatmah.dailyTargetPages ?? 20;
+    final previousBonus = currentLoaded?.khatmah.bonusPages ?? 0;
+    final newTotalBonus = updatedKhatmah.bonusPages;
+    final sessionBonus = newTotalBonus > previousBonus
+        ? (newTotalBonus - previousBonus)
+        : (pagesRead > target ? pagesRead - target : 0);
+
+    // Synchronize with Daily Spiritual Audit
+    WirdAuditSyncHelper.markQuranWirdCompletedToday(source: 'khatmah');
+
+    final allResult = await getAllKhatmahsUseCase(NoParams());
+    if (isClosed) return;
+    final allList = allResult.getOrElse(() => [updatedKhatmah]);
+
+    emit(KhatmahLoaded(
+      khatmah: updatedKhatmah,
+      allKhatmahs: allList,
+      justCelebratedBonus: sessionBonus > 0,
+      bonusAmount: sessionBonus,
+    ));
+    WirdWidgetService.updateWidgetData(lastReadPage: toPage);
   }
 }

@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../network/api_consumer.dart';
 import '../services/custom_audio_library_service.dart';
 import '../theme/app_colors.dart';
 
@@ -11,14 +12,14 @@ class CustomAudioLibraryCard extends StatefulWidget {
   final String category; // dhikr, wird, azan, fajr_azan, pre, fajr_pre
   final String? selectedPath;
   final ValueChanged<CustomAudioItem> onSelected;
-  final Dio? dio;
+  final ApiConsumer? apiConsumer;
 
   const CustomAudioLibraryCard({
     super.key,
     required this.category,
     required this.selectedPath,
     required this.onSelected,
-    this.dio,
+    this.apiConsumer,
   });
 
   @override
@@ -27,6 +28,7 @@ class CustomAudioLibraryCard extends StatefulWidget {
 
 class _CustomAudioLibraryCardState extends State<CustomAudioLibraryCard> {
   final AudioPlayer _player = AudioPlayer();
+  StreamSubscription<void>? _completeSub;
   List<CustomAudioItem> _items = [];
   String? _playingId;
   bool _isUploading = false;
@@ -35,13 +37,14 @@ class _CustomAudioLibraryCardState extends State<CustomAudioLibraryCard> {
   void initState() {
     super.initState();
     _load();
-    _player.onPlayerComplete.listen((_) {
+    _completeSub = _player.onPlayerComplete.listen((_) {
       if (mounted) setState(() => _playingId = null);
     });
   }
 
   @override
   void dispose() {
+    _completeSub?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -56,7 +59,7 @@ class _CustomAudioLibraryCardState extends State<CustomAudioLibraryCard> {
     try {
       final item = await CustomAudioLibraryService.instance.pickAndSaveAudio(
         category: widget.category,
-        dio: widget.dio,
+        apiConsumer: widget.apiConsumer,
       );
       if (!mounted) return;
       if (item != null) {
@@ -78,13 +81,28 @@ class _CustomAudioLibraryCardState extends State<CustomAudioLibraryCard> {
 
   Future<void> _togglePlay(CustomAudioItem item) async {
     if (_playingId == item.id) {
-      await _player.stop();
-      if (mounted) setState(() => _playingId = null);
+      try {
+        await _player.stop();
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() => _playingId = null);
       return;
     }
-    await _player.stop();
-    await _player.play(DeviceFileSource(item.localPath));
-    if (mounted) setState(() => _playingId = item.id);
+    try {
+      await _player.stop();
+      await _player.play(DeviceFileSource(item.localPath));
+      if (!mounted) return;
+      setState(() => _playingId = item.id);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _playingId = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر تشغيل الملف الصوتي، قد يكون تم حذفه أو نقله'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   @override
@@ -171,7 +189,7 @@ class _CustomAudioLibraryCardState extends State<CustomAudioLibraryCard> {
                           onPressed: () async {
                             await CustomAudioLibraryService.instance.deleteItem(
                               item.id,
-                              dio: widget.dio,
+                              apiConsumer: widget.apiConsumer,
                             );
                             await _load();
                           },

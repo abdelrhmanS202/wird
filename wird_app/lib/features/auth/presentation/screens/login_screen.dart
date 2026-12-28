@@ -1,14 +1,17 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/asset_constants.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/url_helper.dart';
 import '../../../home/screens/main_navigation_screen.dart';
 import '../cubit/auth_cubit.dart';
 import '../cubit/auth_state.dart';
-import '../widgets/google_account_picker_sheet.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -19,10 +22,19 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _emailController = TextEditingController(text: 'user@wird.app');
-  final _passwordController = TextEditingController(text: 'secret123');
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _obscurePassword = true;
+
+  static const String _googleServerClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+    defaultValue: '954407900690-jt3mdv25ghps6rncv2hdoesa5m66mgqa.apps.googleusercontent.com',
+  );
+
+  Future<void> _openExternalUrl(String url) async {
+    await UrlHelper.launchMediaUrl(context, url);
+  }
 
   @override
   void dispose() {
@@ -39,6 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: BlocConsumer<AuthCubit, AuthState>(
         listener: (context, state) {
+          if (ModalRoute.of(context)?.isCurrent != true) return;
           if (state is Authenticated) {
             // Navigate immediately to the main app!
             Navigator.pushAndRemoveUntil(
@@ -125,7 +138,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         keyboardType: TextInputType.emailAddress,
                         decoration: InputDecoration(
                           labelText: context.tr('email'),
-                          prefixIcon: const Icon(Icons.email_outlined, color: AppColors.primary),
+                          prefixIcon: Icon(
+                            Icons.email_outlined,
+                            color: isDark ? AppColors.accent : AppColors.primary,
+                          ),
                           fillColor: fieldBg,
                         ),
                         validator: (val) => val == null || val.isEmpty ? context.tr('email_required') : null,
@@ -138,12 +154,15 @@ class _LoginScreenState extends State<LoginScreen> {
                         obscureText: _obscurePassword,
                         decoration: InputDecoration(
                           labelText: context.tr('password'),
-                          prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.primary),
+                          prefixIcon: Icon(
+                            Icons.lock_outline_rounded,
+                            color: isDark ? AppColors.accent : AppColors.primary,
+                          ),
                           fillColor: fieldBg,
                           suffixIcon: IconButton(
                             icon: Icon(
                               _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                              color: AppColors.textSecondaryLight,
+                              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                             ),
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
@@ -162,7 +181,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                   if (_formKey.currentState!.validate()) {
                                     final email = _emailController.text.trim();
                                     final password = _passwordController.text;
-                                    debugPrint('🔘 [تم النقر على زر تسجيل الدخول] الإيميل: "$email"');
+                                    if (kDebugMode) {
+                                      debugPrint('🔘 [Auth] Login button tapped');
+                                    }
                                     context.read<AuthCubit>().login(
                                           email,
                                           password,
@@ -171,6 +192,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primary,
+                            foregroundColor: AppColors.white,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
                             ),
@@ -186,115 +208,157 @@ class _LoginScreenState extends State<LoginScreen> {
                                 )
                               : Text(
                                   context.tr('login'),
-                                  style: GoogleFonts.rubik(fontSize: 16, fontWeight: FontWeight.bold),
+                                  style: GoogleFonts.rubik(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.white,
+                                  ),
                                 ),
                         ),
                       ),
                       const SizedBox(height: 18),
 
-                      // Divider
-                      Row(
-                        children: [
-                          Expanded(child: Divider(color: Colors.grey.withValues(alpha: 0.25))),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            child: Text(
-                              context.tr('or_via'),
-                              style: GoogleFonts.rubik(
-                                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                                fontSize: 13,
+                      // Google Sign In (Hidden on iOS until Sign in with Apple is enabled per App Store Guideline 4.8)
+                      if (kIsWeb || !Platform.isIOS) ...[
+                        // Divider
+                        Row(
+                          children: [
+                            Expanded(child: Divider(color: Colors.grey.withValues(alpha: 0.25))),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              child: Text(
+                                context.tr('or_via'),
+                                style: GoogleFonts.rubik(
+                                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                                  fontSize: 13,
+                                ),
                               ),
                             ),
-                          ),
-                          Expanded(child: Divider(color: Colors.grey.withValues(alpha: 0.25))),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
+                            Expanded(child: Divider(color: Colors.grey.withValues(alpha: 0.25))),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
 
-                      // Google Sign In (Opens Account Chooser Sheet)
-                      InkWell(
-                        onTap: isLoading
-                            ? null
-                            : () async {
-                                debugPrint('🔘 [تم النقر على زر تسجيل الدخول بحساب Google]');
-                                try {
-                                  final googleSignIn = GoogleSignIn(
-                                    scopes: ['email'],
-                                    serverClientId: '954407900690-jt3mdv25ghps6rncv2hdoesa5m66mgqa.apps.googleusercontent.com',
-                                  );
-                                  final account = await googleSignIn.signIn();
-                                  if (account != null) {
-                                    debugPrint('✅ [Google SDK] تم اختيار الحساب من الجهاز: ${account.email}');
-                                    final auth = await account.authentication;
-                                    debugPrint('🎫 [Google SDK] رمز idToken: ${auth.idToken != null ? "متوفر" : "غير متوفر"}');
-                                    if (context.mounted) {
-                                      context.read<AuthCubit>().loginWithGoogle(
-                                            name: account.displayName ?? context.tr('google_user'),
-                                            email: account.email,
-                                            idToken: auth.idToken,
-                                          );
-                                    }
-                                    return;
-                                  } else {
-                                    debugPrint('ℹ️ [Google SDK] المستخدم ألغى نافذة تسجيل الدخول.');
-                                    return;
+                        InkWell(
+                          onTap: isLoading
+                              ? null
+                              : () async {
+                                  if (kDebugMode) {
+                                    debugPrint('🔘 [Auth] Google Sign-In tapped');
                                   }
-                                } catch (e) {
-                                  debugPrint('⚠️ [Google SDK] تعذر تشغيل GoogleSignIn SDK ($e)');
-                                  debugPrint('📋 فتح نافذة اختيار الحساب اليدوية...');
-                                }
-                                if (context.mounted) {
-                                  GoogleAccountPickerSheet.show(
-                                    context,
-                                    onSelectAccount: (name, email) {
-                                      debugPrint('📋 [Google Picker] تم اختيار حساب: $email ($name)');
-                                      context.read<AuthCubit>().loginWithGoogle(
-                                            name: name,
-                                            email: email,
+                                  try {
+                                    final googleSignIn = GoogleSignIn(
+                                      scopes: ['email'],
+                                      serverClientId: _googleServerClientId,
+                                    );
+                                    final account = await googleSignIn.signIn();
+                                    if (account != null) {
+                                      final auth = await account.authentication;
+                                      final idToken = auth.idToken;
+                                      if (kDebugMode) {
+                                        debugPrint(
+                                          '🎫 [Google SDK] idToken available: ${idToken != null && idToken.isNotEmpty}',
+                                        );
+                                      }
+                                      if (idToken == null || idToken.isEmpty) {
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'تعذر التحقق من هوية حساب Google، يرجى المحاولة مرة أخرى.',
+                                                style: GoogleFonts.rubik(),
+                                              ),
+                                              backgroundColor: AppColors.error,
+                                            ),
                                           );
-                                    },
+                                        }
+                                        return;
+                                      }
+                                      if (context.mounted) {
+                                        context.read<AuthCubit>().loginWithGoogle(
+                                              name: account.displayName ?? context.tr('google_user'),
+                                              email: account.email,
+                                              idToken: idToken,
+                                            );
+                                      }
+                                      return;
+                                    } else {
+                                      if (kDebugMode) {
+                                        debugPrint('ℹ️ [Google SDK] User cancelled sign-in.');
+                                      }
+                                      return;
+                                    }
+                                  } catch (e) {
+                                    if (kDebugMode) {
+                                      debugPrint('⚠️ [Google SDK] Sign-in failed: $e');
+                                    }
+                                  }
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'تعذر الاتصال بخدمة تسجيل الدخول من Google، يرجى المحاولة مرة أخرى.',
+                                        style: GoogleFonts.rubik(),
+                                      ),
+                                      backgroundColor: AppColors.error,
+                                    ),
                                   );
-                                }
-                              },
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          decoration: BoxDecoration(
-                            color: fieldBg,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: isDark
-                                    ? Colors.black.withValues(alpha: 0.2)
-                                    : AppColors.primary.withValues(alpha: 0.05),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Image.network(
-                                'https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/Google_%22G%22_logo.svg/768px-Google_%22G%22_logo.svg.png',
-                                height: 22,
-                                errorBuilder: (context, error, stackTrace) =>
-                                    const Icon(Icons.g_mobiledata, color: Colors.blue, size: 26),
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                context.tr('google_login'),
-                                style: GoogleFonts.rubik(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+                                },
+                          borderRadius: BorderRadius.circular(16),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            decoration: BoxDecoration(
+                              color: fieldBg,
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: isDark
+                                      ? Colors.black.withValues(alpha: 0.2)
+                                      : AppColors.primary.withValues(alpha: 0.05),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.grey.withValues(alpha: 0.25),
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    'G',
+                                    style: GoogleFonts.rubik(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: const Color(0xFF4285F4),
+                                      height: 1.0,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Text(
+                                  context.tr('google_login'),
+                                  style: GoogleFonts.rubik(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 22),
+                        const SizedBox(height: 22),
+                      ],
 
                       // Continue as Guest Option
                       TextButton(
@@ -333,9 +397,59 @@ class _LoginScreenState extends State<LoginScreen> {
                             child: Text(
                               context.tr('register'),
                               style: GoogleFonts.rubik(
-                                color: AppColors.primary,
+                                color: isDark ? AppColors.accent : AppColors.primary,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Legal Links (Privacy Policy & Terms of Use)
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
+                        children: [
+                          Text(
+                            context.tr('by_continuing_agree'),
+                            style: GoogleFonts.rubik(
+                              fontSize: 11.5,
+                              color: isDark ? AppColors.textSecondaryDark : Colors.grey,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => _openExternalUrl(ApiEndpoints.privacyPolicyUrl),
+                            child: Text(
+                              context.tr('privacy_policy'),
+                              style: GoogleFonts.rubik(
+                                fontSize: 11.5,
+                                color: isDark ? AppColors.accent : AppColors.primary,
+                                fontWeight: FontWeight.bold,
+                                decoration: TextDecoration.underline,
+                                decorationColor: isDark ? AppColors.accent : AppColors.primary,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            context.tr('and'),
+                            style: GoogleFonts.rubik(
+                              fontSize: 11.5,
+                              color: isDark ? AppColors.textSecondaryDark : Colors.grey,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => _openExternalUrl(ApiEndpoints.termsOfUseUrl),
+                            child: Text(
+                              context.tr('terms_of_use'),
+                              style: GoogleFonts.rubik(
+                                fontSize: 11.5,
+                                color: isDark ? AppColors.accent : AppColors.primary,
+                                fontWeight: FontWeight.bold,
+                                decoration: TextDecoration.underline,
+                                decorationColor: isDark ? AppColors.accent : AppColors.primary,
                               ),
                             ),
                           ),

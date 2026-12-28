@@ -5,10 +5,12 @@ import '../utils/tajweed_engine.dart';
 
 class QuranAppearanceSheet extends StatelessWidget {
   final bool isTajweedEnabled;
+  final bool isMutashabihatEnabled;
   final double fontSize;
   final double lineSpacing;
   final Axis scrollDirection;
   final ValueChanged<bool> onTajweedChanged;
+  final ValueChanged<bool>? onMutashabihatChanged;
   final ValueChanged<double> onFontSizeChanged;
   final ValueChanged<double> onLineSpacingChanged;
   final ValueChanged<Axis> onScrollDirectionChanged;
@@ -16,10 +18,12 @@ class QuranAppearanceSheet extends StatelessWidget {
   const QuranAppearanceSheet({
     super.key,
     required this.isTajweedEnabled,
+    this.isMutashabihatEnabled = false,
     required this.fontSize,
     required this.lineSpacing,
     this.scrollDirection = Axis.horizontal,
     required this.onTajweedChanged,
+    this.onMutashabihatChanged,
     required this.onFontSizeChanged,
     required this.onLineSpacingChanged,
     required this.onScrollDirectionChanged,
@@ -28,15 +32,18 @@ class QuranAppearanceSheet extends StatelessWidget {
   static void show(
     BuildContext context, {
     required bool isTajweedEnabled,
+    bool isMutashabihatEnabled = false,
     required double fontSize,
     required double lineSpacing,
     Axis scrollDirection = Axis.horizontal,
     required ValueChanged<bool> onTajweedChanged,
+    ValueChanged<bool>? onMutashabihatChanged,
     required ValueChanged<double> onFontSizeChanged,
     required ValueChanged<double> onLineSpacingChanged,
     required ValueChanged<Axis> onScrollDirectionChanged,
   }) {
     bool currentTajweed = isTajweedEnabled;
+    bool currentMutashabihat = isMutashabihatEnabled;
     double currentFontSize = fontSize;
     double currentLineSpacing = lineSpacing;
     Axis currentDirection = scrollDirection;
@@ -49,6 +56,7 @@ class QuranAppearanceSheet extends StatelessWidget {
         builder: (context, setModalState) {
           return QuranAppearanceSheet(
             isTajweedEnabled: currentTajweed,
+            isMutashabihatEnabled: currentMutashabihat,
             fontSize: currentFontSize,
             lineSpacing: currentLineSpacing,
             scrollDirection: currentDirection,
@@ -57,6 +65,13 @@ class QuranAppearanceSheet extends StatelessWidget {
               onTajweedChanged(val);
               setModalState(() {});
             },
+            onMutashabihatChanged: onMutashabihatChanged == null
+                ? null
+                : (val) {
+                    currentMutashabihat = val;
+                    onMutashabihatChanged(val);
+                    setModalState(() {});
+                  },
             onFontSizeChanged: (val) {
               currentFontSize = val;
               onFontSizeChanged(val);
@@ -547,6 +562,34 @@ class QuranAppearanceSheet extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (onMutashabihatChanged != null) ...[
+                  const Divider(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.auto_awesome_rounded, color: Color(0xFFD4AF37), size: 18),
+                          const SizedBox(width: 6),
+                          Text(
+                            'المتشابهات في السور (باللون الذهبي)',
+                            style: GoogleFonts.rubik(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Switch(
+                        value: isMutashabihatEnabled,
+                        activeTrackColor: const Color(0xFFC5961B),
+                        activeThumbColor: AppColors.white,
+                        onChanged: onMutashabihatChanged,
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),

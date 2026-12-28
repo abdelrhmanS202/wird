@@ -31,7 +31,7 @@ class KhatmahController extends Controller
     public function current(Request $request): JsonResponse
     {
         $userId = $request->user()->id;
-        $khatmah = $this->khatmahService->getCurrentOrOrCreateDefault($userId);
+        $khatmah = $this->khatmahService->getCurrentOrCreateDefault($userId);
 
         return response()->json([
             'status' => true,
@@ -43,11 +43,15 @@ class KhatmahController extends Controller
     public function logs(Request $request): JsonResponse
     {
         $userId = $request->user()->id;
-        $limit = min(100, max(1, (int) $request->input('limit', 20)));
+        $validated = $request->validate([
+            'limit' => 'nullable|integer|min:1|max:100',
+            'khatmah_id' => 'nullable|integer|min:1',
+        ]);
+        $limit = (int) ($validated['limit'] ?? 20);
 
         $logsQuery = \App\Models\WirdLog::where('user_id', $userId)
             ->whereNotNull('khatmah_id')
-            ->when($request->filled('khatmah_id'), fn($q) => $q->where('khatmah_id', $request->input('khatmah_id')))
+            ->when(isset($validated['khatmah_id']), fn($q) => $q->where('khatmah_id', $validated['khatmah_id']))
             ->orderBy('log_date', 'desc')
             ->orderBy('id', 'desc');
 
@@ -79,6 +83,8 @@ class KhatmahController extends Controller
             $validated['title'] ?? null
         );
 
+        AnalyticsController::forgetUserCache($userId);
+
         return response()->json([
             'status' => true,
             'message' => 'New khatmah plan created successfully',
@@ -95,6 +101,13 @@ class KhatmahController extends Controller
                 'status' => false,
                 'message' => 'الختمة غير موجودة أو غير مصرح بالوصول إليها',
             ], 404);
+        }
+
+        if (is_array($khatmah) && !empty($khatmah['error'])) {
+            return response()->json([
+                'status' => false,
+                'message' => $khatmah['error'],
+            ], 422);
         }
 
         return response()->json([
@@ -115,6 +128,8 @@ class KhatmahController extends Controller
             ], 404);
         }
 
+        AnalyticsController::forgetUserCache($userId);
+
         return response()->json([
             'status' => true,
             'message' => 'تم حذف الختمة بنجاح',
@@ -125,23 +140,37 @@ class KhatmahController extends Controller
     {
         $validated = $request->validated();
 
-        $userId = $request->user()->id;
-        $currentKhatmah = $this->khatmahService->getCurrentOrOrCreateDefault($userId);
-
-        if ($validated['from_page'] < $currentKhatmah->current_page) {
-            return response()->json([
-                'status' => false,
-                'message' => "صفحة البداية ({$validated['from_page']}) تسبق صفحتك الحالية ({$currentKhatmah->current_page}) في الختمة.",
-            ], 422);
+        $user = $request->user();
+        $userId = $user->id;
+        $currentKhatmah = !empty($validated['khatmah_id'])
+            ? $user->khatmahs()->find((int) $validated['khatmah_id'])
+            : null;
+        if (!$currentKhatmah) {
+            $currentKhatmah = $this->khatmahService->getCurrentOrCreateDefault($userId);
         }
+
+        $logDate = !empty($validated['log_date'])
+            ? $user->parseUserDate($validated['log_date'])
+            : null;
 
         $result = $this->khatmahService->logProgress(
             $currentKhatmah,
             $validated['from_page'],
             $validated['to_page'],
             $validated['notes'] ?? null,
-            $userId
+            $userId,
+            true,
+            $logDate
         );
+
+        if (!empty($result['error'])) {
+            return response()->json([
+                'status' => false,
+                'message' => $result['error'],
+            ], 422);
+        }
+
+        AnalyticsController::forgetUserCache($userId);
 
         return response()->json([
             'status' => true,

@@ -43,6 +43,10 @@ class _WirdFocusSessionScreenState extends State<WirdFocusSessionScreen> {
     setState(() => _isRunning = true);
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
       if (_remainingSeconds > 0) {
         setState(() => _remainingSeconds--);
       } else {

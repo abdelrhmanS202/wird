@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/asset_constants.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/url_helper.dart';
 import '../../../home/screens/main_navigation_screen.dart';
 import '../cubit/auth_cubit.dart';
 import '../cubit/auth_state.dart';
@@ -20,6 +22,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  bool _obscurePassword = true;
+
+  Future<void> _openExternalUrl(String url) async {
+    await UrlHelper.launchMediaUrl(context, url);
+  }
 
   @override
   void dispose() {
@@ -40,6 +47,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ),
       body: BlocConsumer<AuthCubit, AuthState>(
         listener: (context, state) {
+          if (ModalRoute.of(context)?.isCurrent != true) return;
           if (state is Authenticated) {
             Navigator.pushAndRemoveUntil(
               context,
@@ -96,7 +104,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     Text(
                       context.tr('register_subtitle'),
                       textAlign: TextAlign.center,
-                      style: GoogleFonts.rubik(fontSize: 15, color: AppColors.textSecondaryLight),
+                      style: GoogleFonts.rubik(
+                        fontSize: 15,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
                     ),
                     const SizedBox(height: 32),
 
@@ -105,7 +116,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       controller: _nameController,
                       decoration: InputDecoration(
                         labelText: context.tr('name'),
-                        prefixIcon: const Icon(Icons.person_outline_rounded, color: AppColors.primary),
+                        prefixIcon: Icon(
+                          Icons.person_outline_rounded,
+                          color: isDark ? AppColors.accent : AppColors.primary,
+                        ),
                         fillColor: fieldBg,
                       ),
                       validator: (val) => val == null || val.isEmpty ? context.tr('name_required') : null,
@@ -118,7 +132,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       keyboardType: TextInputType.emailAddress,
                       decoration: InputDecoration(
                         labelText: context.tr('email'),
-                        prefixIcon: const Icon(Icons.email_outlined, color: AppColors.primary),
+                        prefixIcon: Icon(
+                          Icons.email_outlined,
+                          color: isDark ? AppColors.accent : AppColors.primary,
+                        ),
                         fillColor: fieldBg,
                       ),
                       validator: (val) => val == null || val.isEmpty ? context.tr('email_required') : null,
@@ -128,11 +145,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     // Password
                     TextFormField(
                       controller: _passwordController,
-                      obscureText: true,
+                      obscureText: _obscurePassword,
                       decoration: InputDecoration(
                         labelText: context.tr('password'),
-                        prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.primary),
+                        prefixIcon: Icon(
+                          Icons.lock_outline_rounded,
+                          color: isDark ? AppColors.accent : AppColors.primary,
+                        ),
                         fillColor: fieldBg,
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            color: isDark
+                                ? AppColors.textSecondaryDark
+                                : AppColors.textSecondaryLight,
+                          ),
+                          onPressed: () =>
+                              setState(() => _obscurePassword = !_obscurePassword),
+                        ),
                       ),
                       validator: (val) => val == null || val.length < 6 ? context.tr('password_min') : null,
                     ),
@@ -154,12 +186,69 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 }
                               },
                         style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: AppColors.white,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
                         child: isLoading
                             ? const CircularProgressIndicator(color: AppColors.white)
-                            : Text(context.tr('create_account_now'), style: GoogleFonts.rubik(fontSize: 16, fontWeight: FontWeight.bold)),
+                            : Text(
+                                context.tr('create_account_now'),
+                                style: GoogleFonts.rubik(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.white,
+                                ),
+                              ),
                       ),
+                    ),
+                    const SizedBox(height: 20),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          context.tr('by_continuing_agree'),
+                          style: GoogleFonts.rubik(
+                            fontSize: 11.5,
+                            color: isDark ? AppColors.textSecondaryDark : Colors.grey,
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => _openExternalUrl(ApiEndpoints.privacyPolicyUrl),
+                          child: Text(
+                            context.tr('privacy_policy'),
+                            style: GoogleFonts.rubik(
+                              fontSize: 11.5,
+                              color: isDark ? AppColors.accent : AppColors.primary,
+                              fontWeight: FontWeight.bold,
+                              decoration: TextDecoration.underline,
+                              decorationColor: isDark ? AppColors.accent : AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          context.tr('and'),
+                          style: GoogleFonts.rubik(
+                            fontSize: 11.5,
+                            color: isDark ? AppColors.textSecondaryDark : Colors.grey,
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => _openExternalUrl(ApiEndpoints.termsOfUseUrl),
+                          child: Text(
+                            context.tr('terms_of_use'),
+                            style: GoogleFonts.rubik(
+                              fontSize: 11.5,
+                              color: isDark ? AppColors.accent : AppColors.primary,
+                              fontWeight: FontWeight.bold,
+                              decoration: TextDecoration.underline,
+                              decorationColor: isDark ? AppColors.accent : AppColors.primary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

@@ -35,6 +35,7 @@ class MushafVoiceRecitationController {
   final QuranVoiceFeedbackService _voiceFeedbackService = QuranVoiceFeedbackService();
 
   bool isMicActive = false;
+  bool _disposed = false;
   bool isDownloadingModel = false;
   double modelDownloadProgress = 0.0;
   int? voiceActiveAyahNumber;
@@ -75,9 +76,14 @@ class MushafVoiceRecitationController {
     required this.notifyListeners,
   });
 
+  void _safeNotify() {
+    if (!_disposed) notifyListeners();
+  }
+
   /// Called whenever the page is turned (manually or automatically).
   /// Strictly re-anchors recitation to the first Ayah of the newly visible page.
   void onPageTurned(int pageNumber) {
+    if (_disposed) return;
     if (_isAutoNavigating) {
       _isAutoNavigating = false;
       return;
@@ -88,6 +94,7 @@ class MushafVoiceRecitationController {
     _handledSpeechText = '';
     liveSpokenText = '';
     _speechService.resetInputBuffer();
+    _groqWhisperService.resetTranscript();
 
     if (!isMicActive) {
       lockStage = RecitationLockStage.idle;
@@ -128,10 +135,11 @@ class MushafVoiceRecitationController {
     voiceActiveAyahNumber = ayah.number;
     revealedWordsCountPerAyah[ayah.number] = 0;
     isCurrentAyahComplete = false;
-    _handledSpeechText = liveSpokenText;
+    _handledSpeechText = '';
     liveSpokenText = '';
     _speechService.resetInputBuffer();
-    notifyListeners();
+    _groqWhisperService.resetTranscript();
+    _safeNotify();
     onScrollToAyah(ayah.number, delayed: false);
   }
 
@@ -165,8 +173,14 @@ class MushafVoiceRecitationController {
     return 'تلاوة القرآن الكريم برواية حفص عن عاصم';
   }
 
+  int _micToggleGen = 0;
+
   Future<void> toggleMic({bool preserveLockedTarget = false}) async {
-    debugPrint('[RecitationCtrl] toggleMic(isMicActive=$isMicActive, preserveLockedTarget=$preserveLockedTarget, page=${getCurrentPage()})');
+    if (_disposed) return;
+    final myGen = ++_micToggleGen;
+    if (kDebugMode) {
+      debugPrint('[RecitationCtrl] toggleMic(isMicActive=$isMicActive, preserveLockedTarget=$preserveLockedTarget, page=${getCurrentPage()})');
+    }
     if (isDownloadingModel) return;
 
     if (isMicActive) {
@@ -175,7 +189,6 @@ class MushafVoiceRecitationController {
       _inactivitySilenceTimer = null;
       _correctionGraceTimer = null;
 
-      await _stopActiveSpeechEngines();
       isMicActive = false;
       lockStage = RecitationLockStage.idle;
       voiceActiveAyahNumber = null;
@@ -189,9 +202,13 @@ class MushafVoiceRecitationController {
       recitationErrorMessage = null;
       _customVoiceSurahNumber = null;
       _customVoiceEndAyah = null;
-      notifyListeners();
+      _safeNotify();
+
+      await _stopActiveSpeechEngines();
+      if (_disposed || myGen != _micToggleGen) return;
 
       await Future.delayed(const Duration(milliseconds: 100));
+      if (_disposed || myGen != _micToggleGen) return;
       await _voiceFeedbackService.playStopSound();
     } else {
       if (!preserveLockedTarget) {
@@ -211,12 +228,12 @@ class MushafVoiceRecitationController {
       isRecitationError = false;
       recitationErrorMessage = null;
       isCurrentAyahComplete = false;
-      notifyListeners();
+      _safeNotify();
 
       HapticFeedback.mediumImpact();
 
-      // Pre-warm search index so first voice match doesn't drop frames
-      QuranDataSource.searchIndex;
+      // Pre-warm search index off the UI thread so first voice match doesn't drop frames
+      unawaited(QuranDataSource.ensureSearchIndexLoaded());
 
       String? startupError;
       bool isStarting = true;
@@ -224,6 +241,7 @@ class MushafVoiceRecitationController {
         onResult: (text) => _handleVoiceRecitation(text),
         getPrompt: _buildCurrentQuranPrompt,
         onError: (msg) {
+          if (_disposed) return;
           if (isStarting) {
             startupError = msg;
           } else if (isMicActive) {
@@ -232,15 +250,23 @@ class MushafVoiceRecitationController {
         },
       );
       isStarting = false;
+      if (_disposed || myGen != _micToggleGen) {
+        if (started) {
+          unawaited(_groqWhisperService.stopListening());
+        }
+        return;
+      }
 
       if (!started) {
-        debugPrint('[RecitationCtrl] startListening FAILED: startupError=$startupError');
+        if (kDebugMode) {
+          debugPrint('[RecitationCtrl] startListening FAILED: startupError=$startupError');
+        }
         isMicActive = false;
         lockStage = RecitationLockStage.idle;
         lockedSurahNumber = null;
         lockedAyahInSurah = null;
         voiceActiveAyahNumber = null;
-        notifyListeners();
+        _safeNotify();
         onShowSnackBar(
           startupError ?? 'التسميع يتطلب اتصالاً بالإنترنت وصلاحية الميكروفون',
         );
@@ -296,12 +322,14 @@ class MushafVoiceRecitationController {
   }
 
   Future<void> _triggerInactivityTimeout() async {
+    if (_disposed) return;
     _inactivitySilenceTimer?.cancel();
     _inactivitySilenceTimer = null;
     _correctionGraceTimer?.cancel();
     _correctionGraceTimer = null;
 
     await _stopActiveSpeechEngines();
+    if (_disposed) return;
     isMicActive = false;
     lockStage = RecitationLockStage.idle;
     voiceActiveAyahNumber = null;
@@ -310,20 +338,23 @@ class MushafVoiceRecitationController {
     liveSpokenText = '';
     isRecitationError = false;
     recitationErrorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     await Future.delayed(const Duration(milliseconds: 100));
+    if (_disposed) return;
     await _voiceFeedbackService.playStopSound();
-    onShowSnackBar('تم إيقاف الميكروفون تلقائياً بعد فترة من السكون');
+    if (!_disposed) onShowSnackBar('تم إيقاف الميكروفون تلقائياً بعد فترة من السكون');
   }
 
   Future<void> _stopDueToOnlineError(String message) async {
+    if (_disposed) return;
     _inactivitySilenceTimer?.cancel();
     _inactivitySilenceTimer = null;
     _correctionGraceTimer?.cancel();
     _correctionGraceTimer = null;
 
     await _stopActiveSpeechEngines();
+    if (_disposed) return;
     isMicActive = false;
     lockStage = RecitationLockStage.idle;
     voiceActiveAyahNumber = null;
@@ -332,11 +363,12 @@ class MushafVoiceRecitationController {
     liveSpokenText = '';
     isRecitationError = false;
     recitationErrorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     await Future.delayed(const Duration(milliseconds: 100));
+    if (_disposed) return;
     await _voiceFeedbackService.playStopSound();
-    onShowSnackBar(message);
+    if (!_disposed) onShowSnackBar(message);
   }
 
   void _triggerWordMismatch({
@@ -360,9 +392,7 @@ class MushafVoiceRecitationController {
     }
 
     // Zero the input and reset Ayah word progress back to beginning (تبتدي من الأول والإنبوت يتصفر)
-    if (recognizedWordsFull != null) {
-      _handledSpeechText = recognizedWordsFull;
-    }
+    _handledSpeechText = '';
     liveSpokenText = '';
     final curAyahNum = voiceActiveAyahNumber;
     if (curAyahNum != null) {
@@ -370,12 +400,13 @@ class MushafVoiceRecitationController {
     }
     isCurrentAyahComplete = false;
     _speechService.resetInputBuffer();
+    _groqWhisperService.resetTranscript();
 
-    notifyListeners();
+    _safeNotify();
 
     _correctionGraceTimer?.cancel();
     _correctionGraceTimer = Timer(const Duration(seconds: 20), () {
-      if (!isMicActive) return;
+      if (_disposed || !isMicActive) return;
       _triggerRecitationStopDueToError();
     });
   }
@@ -386,16 +417,18 @@ class MushafVoiceRecitationController {
     recitationErrorMessage = null;
     _correctionGraceTimer?.cancel();
     _correctionGraceTimer = null;
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> _triggerRecitationStopDueToError() async {
+    if (_disposed) return;
     _correctionGraceTimer?.cancel();
     _correctionGraceTimer = null;
     _inactivitySilenceTimer?.cancel();
     _inactivitySilenceTimer = null;
 
     await _stopActiveSpeechEngines();
+    if (_disposed) return;
     isMicActive = false;
     lockStage = RecitationLockStage.idle;
     voiceActiveAyahNumber = null;
@@ -404,11 +437,12 @@ class MushafVoiceRecitationController {
     liveSpokenText = '';
     isRecitationError = false;
     recitationErrorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     await Future.delayed(const Duration(milliseconds: 100));
+    if (_disposed) return;
     await _voiceFeedbackService.playStopSound();
-    onShowSnackBar('تم إيقاف الميكروفون لتكرار الخطأ وعدم التصحيح');
+    if (!_disposed) onShowSnackBar('تم إيقاف الميكروفون لتكرار الخطأ وعدم التصحيح');
   }
 
   int? _getTargetEndAyah(int surahNumber) {
@@ -444,15 +478,19 @@ class MushafVoiceRecitationController {
   }
 
   Future<void> _triggerRecitationCompletion(int surahNumber, int ayahInSurah, SurahInfo surahInfo) async {
+    if (_disposed) return;
     _inactivitySilenceTimer?.cancel();
     _inactivitySilenceTimer = null;
     _correctionGraceTimer?.cancel();
     _correctionGraceTimer = null;
 
     await Future.delayed(const Duration(milliseconds: 600));
+    if (_disposed) return;
 
     await _stopActiveSpeechEngines();
+    if (_disposed) return;
     await _voiceFeedbackService.playSuccessSound();
+    if (_disposed) return;
 
     final activeHifz = getActiveHifzPlan();
     if (activeHifz != null && activeHifz.surahNumber == surahNumber) {
@@ -470,7 +508,7 @@ class MushafVoiceRecitationController {
     isCurrentAyahComplete = false;
     _customVoiceSurahNumber = null;
     _customVoiceEndAyah = null;
-    notifyListeners();
+    _safeNotify();
 
     onShowSnackBar(
       activeHifz != null
@@ -578,7 +616,7 @@ class MushafVoiceRecitationController {
   }
 
   void _handleVoiceRecitation(String recognizedWords) {
-    if (!isMicActive) return;
+    if (_disposed || !isMicActive) return;
 
     final currentAttemptSpeech = _extractCurrentRecitationSpeech(recognizedWords);
     debugPrint('[RecitationCtrl] _handleVoiceRecitation raw="$recognizedWords" -> attempt="$currentAttemptSpeech" stage=$lockStage surah=$lockedSurahNumber ayah=$lockedAyahInSurah');
@@ -586,7 +624,7 @@ class MushafVoiceRecitationController {
 
     _resetInactivityTimer();
     liveSpokenText = currentAttemptSpeech;
-    notifyListeners();
+    _safeNotify();
 
     // 1. Free-start discovery: find 1st Ayah (prioritizing current page, then full Quran)
     final currentPage = getCurrentPage();
@@ -597,10 +635,16 @@ class MushafVoiceRecitationController {
       final rawDiscoveryWords = normDiscovery.split(' ').where((w) => w.isNotEmpty).toList();
       if (rawDiscoveryWords.isEmpty) return;
 
+      final pageAyahs = QuranDataSource.getAyahsForPage(currentPage);
+      final currentPageFirstAyah = pageAyahs.isNotEmpty ? pageAyahs.first : null;
+      final discoverySurah = currentPageFirstAyah?.surahNumber ??
+          QuranDataSource.getSurahForPage(currentPage).number;
+      final discoveryAyahNum = currentPageFirstAyah?.numberInSurah ?? 1;
+
       final cleanDiscoveryWords = QuranSpeechService.cleanRecitationPrefixes(
         rawDiscoveryWords,
-        surahNumber: currentPage == 1 ? 1 : 2,
-        ayahNumberInSurah: 1,
+        surahNumber: discoverySurah,
+        ayahNumberInSurah: discoveryAyahNum,
       );
       if (cleanDiscoveryWords.isEmpty) return;
 
@@ -614,7 +658,9 @@ class MushafVoiceRecitationController {
         cleanDiscoveryWords.join(' '),
         priorityPage: currentPage,
       );
-      debugPrint('[RecitationCtrl] discovery search="${cleanDiscoveryWords.join(' ')}" -> candidate=${candidate?.surahNumber}:${candidate?.numberInSurah}');
+      if (kDebugMode) {
+        debugPrint('[RecitationCtrl] discovery search="${cleanDiscoveryWords.join(' ')}" -> candidate=${candidate?.surahNumber}:${candidate?.numberInSurah}');
+      }
       if (candidate == null) return;
 
       final candSurah = candidate.surahNumber ?? QuranDataSource.getSurahForPage(candidate.page).number;
@@ -673,7 +719,9 @@ class MushafVoiceRecitationController {
       spokenWords: cleanWords,
       confirmedCount: currentConfirmedCount,
     );
-    debugPrint('[RecitationCtrl] align target=${targetWords.join(' ')} | spoken=${cleanWords.join(' ')} -> matched=${alignment.matchedWordsCount}/${targetWords.length} complete=${alignment.isComplete} mismatch=${alignment.hasUnresolvedMismatch} exp=${alignment.unresolvedExpectedWord} spk=${alignment.unresolvedSpokenWord}');
+    if (kDebugMode) {
+      debugPrint('[RecitationCtrl] align target=${targetWords.join(' ')} | spoken=${cleanWords.join(' ')} -> matched=${alignment.matchedWordsCount}/${targetWords.length} complete=${alignment.isComplete} mismatch=${alignment.hasUnresolvedMismatch} exp=${alignment.unresolvedExpectedWord} spk=${alignment.unresolvedSpokenWord}');
+    }
 
     // Case A: Correctly recited words!
     if (alignment.matchedWordsCount > currentConfirmedCount) {
@@ -862,8 +910,11 @@ class MushafVoiceRecitationController {
   }
 
   void dispose() {
+    _disposed = true;
     _inactivitySilenceTimer?.cancel();
     _correctionGraceTimer?.cancel();
     _stopActiveSpeechEngines();
+    _speechService.dispose();
+    _voiceFeedbackService.dispose();
   }
 }

@@ -173,7 +173,7 @@ class _AddTemptationAppSheetState extends State<AddTemptationAppSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'إضافة تطبيق كباب فتنة ومحتوى مخل',
+                        'إضافة تطبيق إلى قائمة الحماية والتركيز',
                         style: GoogleFonts.rubik(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,

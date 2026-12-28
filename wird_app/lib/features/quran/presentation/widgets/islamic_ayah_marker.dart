@@ -7,6 +7,7 @@ class IslamicAyahMarker extends StatelessWidget {
   final int number;
   final bool isDark;
   final bool isSelected;
+  final bool isMutashabih;
   final VoidCallback? onTap;
 
   const IslamicAyahMarker({
@@ -14,6 +15,7 @@ class IslamicAyahMarker extends StatelessWidget {
     required this.number,
     this.isDark = false,
     this.isSelected = false,
+    this.isMutashabih = false,
     this.onTap,
   });
 
@@ -40,9 +42,21 @@ class IslamicAyahMarker extends StatelessWidget {
     final double width = isThreeDigits ? 32 : 28;
     const double height = 28;
 
+    const goldDark = Color(0xFFFFD54F);
+    const goldLight = Color(0xFFB8860B);
+    final goldColor = isDark ? goldDark : goldLight;
+
     final inkColor = isSelected
         ? AppColors.accent
-        : (isDark ? const Color(0xFFEAE3D2) : Colors.black);
+        : (isMutashabih
+            ? goldColor
+            : (isDark ? const Color(0xFFEAE3D2) : Colors.black));
+
+    final highlightFill = isSelected
+        ? AppColors.accent.withValues(alpha: 0.18)
+        : (isMutashabih
+            ? const Color(0xFFD4AF37).withValues(alpha: isDark ? 0.24 : 0.20)
+            : Colors.transparent);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -55,9 +69,7 @@ class IslamicAyahMarker extends StatelessWidget {
           child: CustomPaint(
             painter: _MushafAyahRosettePainter(
               inkColor: inkColor,
-              highlightFill: isSelected
-                  ? AppColors.accent.withValues(alpha: 0.18)
-                  : Colors.transparent,
+              highlightFill: highlightFill,
             ),
             child: Center(
               child: Padding(

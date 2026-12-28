@@ -3,8 +3,11 @@ import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 
 class ThemeManager {
+  static final ThemeData lightTheme = _buildLightTheme();
+  static final ThemeData darkTheme = _buildDarkTheme();
+
   // Light Theme
-  static ThemeData get lightTheme {
+  static ThemeData _buildLightTheme() {
     final baseTextTheme = GoogleFonts.rubikTextTheme(ThemeData.light().textTheme);
 
     return ThemeData(
@@ -84,11 +87,14 @@ class ThemeManager {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: AppColors.white,
         elevation: 0,
+        height: 66,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         indicatorColor: AppColors.accent.withValues(alpha: 0.18),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final isSelected = states.contains(WidgetState.selected);
           return GoogleFonts.rubik(
-            fontSize: 12,
+            fontSize: 11,
+            height: 1.15,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
             color: isSelected ? AppColors.primary : AppColors.textSecondaryLight,
           );
@@ -98,7 +104,7 @@ class ThemeManager {
   }
 
   // Dark Theme
-  static ThemeData get darkTheme {
+  static ThemeData _buildDarkTheme() {
     final baseTextTheme = GoogleFonts.rubikTextTheme(ThemeData.dark().textTheme);
 
     return ThemeData(
@@ -178,11 +184,14 @@ class ThemeManager {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: AppColors.surfaceDark,
         elevation: 0,
+        height: 66,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         indicatorColor: AppColors.accent.withValues(alpha: 0.25),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final isSelected = states.contains(WidgetState.selected);
           return GoogleFonts.rubik(
-            fontSize: 12,
+            fontSize: 11,
+            height: 1.15,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
             color: isSelected ? AppColors.accent : AppColors.textSecondaryDark,
           );

@@ -11,25 +11,29 @@ class KhatmahModel extends KhatmahEntity {
     required super.startDate,
     required super.expectedEndDate,
     required super.isCompleted,
+    super.isActive = true,
     super.bonusPages = 0,
   });
 
   factory KhatmahModel.fromJson(Map<String, dynamic> json) {
+    final now = DateTime.now();
+    final isCompleted = json['is_completed'] as bool? ?? false;
     return KhatmahModel(
-      id: json['id'] as int? ?? 1,
+      id: (json['id'] as num?)?.toInt() ?? 1,
       title: json['title'] as String?,
-      targetDays: json['target_days'] as int? ?? 30,
-      startPage: json['start_page'] as int? ?? 1,
-      currentPage: json['current_page'] as int? ?? 1,
-      dailyTargetPages: json['daily_target_pages'] as int? ?? 20,
+      targetDays: ((json['target_days'] as num?)?.toInt() ?? 30).clamp(1, 3650),
+      startPage: ((json['start_page'] as num?)?.toInt() ?? 1).clamp(1, 604),
+      currentPage: ((json['current_page'] as num?)?.toInt() ?? 1).clamp(1, 604),
+      dailyTargetPages: ((json['daily_target_pages'] as num?)?.toInt() ?? 20).clamp(1, 604),
       startDate: json['start_date'] != null
-          ? DateTime.parse(json['start_date'] as String)
-          : DateTime.now(),
+          ? (DateTime.tryParse(json['start_date'].toString()) ?? now)
+          : now,
       expectedEndDate: json['expected_end_date'] != null
-          ? DateTime.parse(json['expected_end_date'] as String)
-          : DateTime.now().add(const Duration(days: 30)),
-      isCompleted: json['is_completed'] as bool? ?? false,
-      bonusPages: json['bonus_pages'] as int? ?? 0,
+          ? (DateTime.tryParse(json['expected_end_date'].toString()) ?? now.add(const Duration(days: 30)))
+          : now.add(const Duration(days: 30)),
+      isCompleted: isCompleted,
+      isActive: json['is_active'] as bool? ?? !isCompleted,
+      bonusPages: (json['bonus_pages'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -44,6 +48,7 @@ class KhatmahModel extends KhatmahEntity {
       'start_date': startDate.toIso8601String(),
       'expected_end_date': expectedEndDate.toIso8601String(),
       'is_completed': isCompleted,
+      'is_active': isActive,
       'bonus_pages': bonusPages,
     };
   }
@@ -58,6 +63,7 @@ class KhatmahModel extends KhatmahEntity {
     DateTime? startDate,
     DateTime? expectedEndDate,
     bool? isCompleted,
+    bool? isActive,
     int? bonusPages,
   }) {
     return KhatmahModel(
@@ -70,6 +76,7 @@ class KhatmahModel extends KhatmahEntity {
       startDate: startDate ?? this.startDate,
       expectedEndDate: expectedEndDate ?? this.expectedEndDate,
       isCompleted: isCompleted ?? this.isCompleted,
+      isActive: isActive ?? this.isActive,
       bonusPages: bonusPages ?? this.bonusPages,
     );
   }

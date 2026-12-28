@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -173,18 +174,22 @@ class _LiveQuranRecitationSheetState extends State<LiveQuranRecitationSheet>
   void _prepareCurrentAyah() {
     if (_ayahs.isEmpty) return;
     final ayah = _ayahs[_currentAyahIndex];
-    // Split into clean words
+    // Split into clean words, excluding standalone Quranic waqf/decorative tokens (ۖ, ۗ, ۞, etc.)
     final rawWords = ayah.text.split(RegExp(r'\s+'));
-    _currentAyahWords = rawWords.where((w) => w.trim().isNotEmpty).toList();
+    _currentAyahWords = rawWords
+        .where((w) => w.trim().isNotEmpty && QuranSpeechService.normalizeArabic(w).isNotEmpty)
+        .toList();
     _matchedWordCount = 0;
   }
 
   Future<void> _initSpeechAndStart() async {
-    debugPrint('[HifzRecitationSheet] _initSpeechAndStart() called');
+    if (kDebugMode) debugPrint('[HifzRecitationSheet] _initSpeechAndStart() called');
     final success = await _speechService.startListening(
       onResult: _processRecognizedSpeech,
     );
-    debugPrint('[HifzRecitationSheet] startListening -> $success (err=${_speechService.errorNotifier.value})');
+    if (kDebugMode) {
+      debugPrint('[HifzRecitationSheet] startListening -> $success (err=${_speechService.errorNotifier.value})');
+    }
     if (mounted) {
       setState(() {
         _isListening = success;
@@ -193,7 +198,7 @@ class _LiveQuranRecitationSheetState extends State<LiveQuranRecitationSheet>
   }
 
   void _processRecognizedSpeech(String text) {
-    debugPrint('[HifzRecitationSheet] recognized: "$text"');
+    if (kDebugMode) debugPrint('[HifzRecitationSheet] recognized: "$text"');
     if (!mounted || _isCompletedTarget || _currentAyahWords.isEmpty) return;
 
     setState(() {
@@ -292,9 +297,7 @@ class _LiveQuranRecitationSheetState extends State<LiveQuranRecitationSheet>
       if (wirdState is WirdLoaded) {
         for (final w in wirdState.wirds) {
           if (w.type == 'hifz' || w.type == 'quran_hifz') {
-            if (!w.isCompletedToday) {
-              context.read<WirdCubit>().toggleComplete(w.id);
-            }
+            context.read<WirdCubit>().markCompletedToday(w.id);
             break;
           }
         }
@@ -339,7 +342,7 @@ class _LiveQuranRecitationSheetState extends State<LiveQuranRecitationSheet>
     _speechService.isListeningNotifier.removeListener(_onListeningChanged);
     _speechService.errorNotifier.removeListener(_onErrorChanged);
     _pulseController.dispose();
-    _speechService.stopListening();
+    _speechService.dispose();
     _sessionStopwatch.stop();
     super.dispose();
   }

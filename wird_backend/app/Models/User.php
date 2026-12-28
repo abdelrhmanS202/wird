@@ -21,7 +21,7 @@ use Laravel\Sanctum\HasApiTokens;
     'notifications_enabled',
     'sound_enabled',
 ])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'google_sub'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -88,6 +88,16 @@ class User extends Authenticatable
         return $this->hasMany(DailyTasbihLog::class);
     }
 
+    public function customAudios()
+    {
+        return $this->hasMany(UserCustomAudio::class);
+    }
+
+    public function protectionEvents()
+    {
+        return $this->hasMany(ProtectionEvent::class);
+    }
+
     public function userToday(): Carbon
     {
         $tz = $this->timezone ?: config('app.timezone', 'Africa/Cairo');
@@ -101,6 +111,24 @@ class User extends Authenticatable
     public function userDateString(): string
     {
         return $this->userToday()->toDateString();
+    }
+
+    public function parseUserDate(?string $raw): string
+    {
+        $today = $this->userDateString();
+        if ($raw === null || trim($raw) === '') {
+            return $today;
+        }
+        $trimmed = trim($raw);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmed)) {
+            return $trimmed;
+        }
+        $tz = $this->timezone ?: config('app.timezone', 'Africa/Cairo');
+        try {
+            return Carbon::parse($trimmed)->setTimezone($tz)->toDateString();
+        } catch (\Throwable) {
+            return $today;
+        }
     }
 
     public function isSuperAdmin(): bool

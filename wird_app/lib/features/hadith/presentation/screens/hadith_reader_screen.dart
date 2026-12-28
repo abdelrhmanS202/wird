@@ -195,7 +195,7 @@ class _HadithReaderScreenState extends State<HadithReaderScreen> {
 
     if (_hadiths.isNotEmpty && _readHadithIds.length >= _hadiths.length) {
       if (widget.linkedWirdId != null && mounted) {
-        context.read<WirdCubit>().toggleComplete(widget.linkedWirdId!);
+        context.read<WirdCubit>().markCompletedToday(widget.linkedWirdId!);
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

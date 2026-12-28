@@ -43,7 +43,10 @@ class KhatmahLocalDataSourceImpl implements KhatmahLocalDataSource {
     }
 
     final all = await getAllKhatmahs();
-    final active = all.firstWhere((k) => !k.isCompleted, orElse: () => all.first);
+    final active = all.firstWhere(
+      (k) => k.isActive,
+      orElse: () => all.firstWhere((k) => !k.isCompleted, orElse: () => all.first),
+    );
     await cacheKhatmah(active);
     return active;
   }
@@ -97,16 +100,19 @@ class KhatmahLocalDataSourceImpl implements KhatmahLocalDataSource {
     KhatmahModel? newActive;
     final updatedList = all.map((k) {
       if (k.id == id) {
-        newActive = k.copyWith(isCompleted: false);
+        newActive = k.copyWith(isActive: true);
         return newActive!;
       } else {
-        return k.copyWith(isCompleted: true);
+        return k.copyWith(isActive: false);
       }
     }).toList();
 
     if (newActive != null) {
       await saveAllKhatmahs(updatedList);
-      await cacheKhatmah(newActive!);
+      await sharedPreferences.setString(
+        cachedKhatmahKey,
+        json.encode(newActive!.toJson()),
+      );
       return newActive!;
     }
     throw const CacheException('الختمة غير موجودة محلياً');

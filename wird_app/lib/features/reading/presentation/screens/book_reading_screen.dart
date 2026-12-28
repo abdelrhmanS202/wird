@@ -65,8 +65,8 @@ class _BookReadingScreenState extends State<BookReadingScreen> {
         _bookId = progress['id'] as String? ?? 'book_1';
         _bookTitle = progress['title'] as String? ?? 'الداء والدواء';
         _bookAuthor = progress['author'] as String? ?? 'الإمام ابن قيم الجوزية';
-        _totalPages = progress['totalPages'] as int? ?? 320;
-        _currentPage = progress['currentPage'] as int? ?? 1;
+        _totalPages = (progress['totalPages'] as int? ?? 320).clamp(1, 50000);
+        _currentPage = (progress['currentPage'] as int? ?? 1).clamp(1, _totalPages);
         _curatedBooks = curated;
         _isLoading = false;
       });
@@ -74,15 +74,17 @@ class _BookReadingScreenState extends State<BookReadingScreen> {
   }
 
   Future<void> _saveCurrentProgress(int newPage) async {
-    final capped = newPage.clamp(1, _totalPages);
+    final safeTotal = _totalPages < 1 ? 1 : _totalPages;
+    final capped = newPage.clamp(1, safeTotal);
     setState(() {
+      _totalPages = safeTotal;
       _currentPage = capped;
     });
     await _dataSource.saveActiveBookProgress(
       id: _bookId,
       title: _bookTitle,
       author: _bookAuthor,
-      totalPages: _totalPages,
+      totalPages: safeTotal,
       currentPage: capped,
     );
   }
@@ -113,19 +115,20 @@ class _BookReadingScreenState extends State<BookReadingScreen> {
           );
         },
         onCustomBook: (title, author, pages) async {
+          final safePages = pages.clamp(1, 50000);
           Navigator.pop(ctx);
           setState(() {
             _bookId = 'custom_${DateTime.now().millisecondsSinceEpoch}';
             _bookTitle = title;
             _bookAuthor = author;
-            _totalPages = pages;
+            _totalPages = safePages;
             _currentPage = 1;
           });
           await _dataSource.saveActiveBookProgress(
             id: _bookId,
             title: title,
             author: author,
-            totalPages: pages,
+            totalPages: safePages,
             currentPage: 1,
           );
         },
@@ -138,7 +141,7 @@ class _BookReadingScreenState extends State<BookReadingScreen> {
     await _saveCurrentProgress(newCurrent);
 
     if (widget.linkedWirdId != null && mounted) {
-      context.read<WirdCubit>().toggleComplete(widget.linkedWirdId!);
+      context.read<WirdCubit>().markCompletedToday(widget.linkedWirdId!);
     }
 
     if (!mounted) return;
@@ -954,7 +957,7 @@ class _BookSelectorSheetState extends State<_BookSelectorSheet> with SingleTicke
                             final title = _titleCtrl.text.trim();
                             if (title.isEmpty) return;
                             final author = _authorCtrl.text.trim();
-                            final pages = int.tryParse(_pagesCtrl.text.trim()) ?? 200;
+                            final pages = (int.tryParse(_pagesCtrl.text.trim()) ?? 200).clamp(1, 50000);
                             widget.onCustomBook(title, author, pages);
                           },
                           style: ElevatedButton.styleFrom(

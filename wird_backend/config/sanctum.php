@@ -50,7 +50,7 @@ return [
     |
     */
 
-    'expiration' => env('SANCTUM_EXPIRATION', 129600), // Default 90 days expiration
+    'expiration' => env('SANCTUM_EXPIRATION', 43200), // Default 30 days expiration
 
     /*
     |--------------------------------------------------------------------------

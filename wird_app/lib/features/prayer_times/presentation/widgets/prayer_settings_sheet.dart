@@ -32,22 +32,23 @@ class PrayerSettingsSheet extends StatefulWidget {
 
 class _PrayerSettingsSheetState extends State<PrayerSettingsSheet> {
   final AudioPlayer _audioPlayer = AudioPlayer();
+  StreamSubscription<void>? _audioCompleteSub;
   String? _playingId;
 
   bool _useGps = false;
   String _selectedGov = 'الشرقية';
   String _selectedCity = 'العاشر من رمضان';
   int _selectedMethod = 5;
-  String _selectedVoice = 'makkah';
+  String _selectedVoice = 'naqshbandi';
   String _selectedPreSound = 'takbeer_gentle';
   String? _customAzanPath;
   String? _customAzanName;
   String? _customPrePath;
   String? _customPreName;
-  bool _ringOnSilent = true;
+  bool _ringOnSilent = false;
   bool _flipToSilence = true;
   bool _useFajrSpecialAzan = true;
-  String _selectedFajrVoice = 'makkah';
+  String _selectedFajrVoice = 'naqshbandi';
   String _selectedFajrPreSound = 'fajr_dedicated';
   bool _azanTabIsFajr = false;
   bool _preTabIsFajr = false;
@@ -105,7 +106,7 @@ class _PrayerSettingsSheetState extends State<PrayerSettingsSheet> {
       }
     }
 
-    _audioPlayer.onPlayerComplete.listen((_) {
+    _audioCompleteSub = _audioPlayer.onPlayerComplete.listen((_) {
       if (mounted) setState(() => _playingId = null);
     });
     _refreshCachedVoices();
@@ -157,6 +158,7 @@ class _PrayerSettingsSheetState extends State<PrayerSettingsSheet> {
 
   @override
   void dispose() {
+    _audioCompleteSub?.cancel();
     _audioPlayer.stop();
     _audioPlayer.dispose();
     super.dispose();
@@ -792,8 +794,8 @@ class _PrayerSettingsSheetState extends State<PrayerSettingsSheet> {
                       children: [
                         for (final cat in [
                           const {'id': 'all', 'label': 'الكل'},
-                          const {'id': 'haramain', 'label': 'الحرمين والخليج'},
                           const {'id': 'egypt', 'label': 'قراء مصر'},
+                          const {'id': 'haramain', 'label': 'الحرمين والخليج'},
                           if (!_azanTabIsFajr) const {'id': 'world', 'label': 'الأقصى والعالم'},
                         ])
                           Padding(
@@ -899,7 +901,19 @@ class _PrayerSettingsSheetState extends State<PrayerSettingsSheet> {
                                     trailing: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        if (previewUrl != null && previewUrl.isNotEmpty) ...[
+                                        if (previewUrl == null || previewUrl.isEmpty)
+                                          Tooltip(
+                                            message: 'مدمج أوفلاين بدون إنترنت',
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                                              child: Icon(
+                                                Icons.offline_pin_rounded,
+                                                color: AppColors.primary,
+                                                size: 20,
+                                              ),
+                                            ),
+                                          )
+                                        else ...[
                                           if (_downloadingVoiceKeys.contains(previewKey))
                                             const Padding(
                                               padding: EdgeInsets.symmetric(horizontal: 8),

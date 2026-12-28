@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -21,6 +20,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   late AnimationController _animController;
   late Animation<double> _scaleAnimation;
   late Animation<double> _fadeAnimation;
+  bool _hasNavigated = false;
 
   @override
   void initState() {
@@ -39,32 +39,50 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     );
 
     _animController.forward();
+    _awaitInitAndNavigate();
+  }
 
-    Timer(const Duration(milliseconds: 2200), () async {
-      if (!mounted) return;
-      final hasSeenOnboarding = await OnboardingScreen.hasSeenOnboarding();
-      if (!mounted) return;
-      final authState = context.read<AuthCubit>().state;
+  Future<void> _awaitInitAndNavigate() async {
+    final authCubit = context.read<AuthCubit>();
 
-      Navigator.pushReplacement(
-        context,
-        PageRouteBuilder(
-          transitionDuration: const Duration(milliseconds: 600),
-          pageBuilder: (context, animation, secondaryAnimation) {
-            if (!hasSeenOnboarding) {
-              return const OnboardingScreen();
-            }
-            if (authState is Authenticated) {
-              return const MainNavigationScreen();
-            }
-            return const LoginScreen();
-          },
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            return FadeTransition(opacity: animation, child: child);
-          },
-        ),
-      );
-    });
+    final minSplashFuture = Future<void>.delayed(const Duration(milliseconds: 1600));
+    final onboardingFuture = OnboardingScreen.hasSeenOnboarding();
+    final authReadyFuture = authCubit.state is AuthInitial
+        ? authCubit.stream
+            .firstWhere((state) => state is! AuthInitial)
+            .timeout(const Duration(seconds: 5), onTimeout: () => authCubit.state)
+        : Future<AuthState>.value(authCubit.state);
+
+    final results = await Future.wait<dynamic>([
+      minSplashFuture,
+      onboardingFuture,
+      authReadyFuture,
+    ]);
+
+    if (!mounted || _hasNavigated) return;
+    _hasNavigated = true;
+
+    final hasSeenOnboarding = results[1] as bool;
+    final authState = authCubit.state;
+
+    Navigator.pushReplacement(
+      context,
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 600),
+        pageBuilder: (context, animation, secondaryAnimation) {
+          if (!hasSeenOnboarding) {
+            return const OnboardingScreen();
+          }
+          if (authState is Authenticated) {
+            return const MainNavigationScreen();
+          }
+          return const LoginScreen();
+        },
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(opacity: animation, child: child);
+        },
+      ),
+    );
   }
 
   @override
@@ -75,8 +93,11 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent = isDark ? AppColors.accent : AppColors.primary;
+
     return Scaffold(
-      backgroundColor: AppColors.scaffoldLight, // Light ivory background requested
+      backgroundColor: isDark ? AppColors.scaffoldDark : AppColors.scaffoldLight,
       body: Center(
         child: FadeTransition(
           opacity: _fadeAnimation,
@@ -95,7 +116,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.1),
+                        color: (isDark ? Colors.black : AppColors.primary).withValues(alpha: isDark ? 0.35 : 0.1),
                         blurRadius: 28,
                         offset: const Offset(0, 10),
                       ),
@@ -120,7 +141,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                   style: GoogleFonts.rubik(
                     fontSize: 42,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.primary,
+                    color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
                     letterSpacing: 1.5,
                   ),
                 ),
@@ -136,12 +157,12 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                 ),
                 const SizedBox(height: 48),
                 // Soft loading indicator
-                const SizedBox(
+                SizedBox(
                   width: 28,
                   height: 28,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                    valueColor: AlwaysStoppedAnimation<Color>(primaryAccent),
                   ),
                 ),
               ],

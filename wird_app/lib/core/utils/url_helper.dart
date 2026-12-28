@@ -19,17 +19,17 @@ class UrlHelper {
 
     String cleanUrl = rawUrl.trim();
 
-    // Ensure scheme is present
-    if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
+    // Ensure scheme is present; only allow https links
+    if (!cleanUrl.contains('://')) {
       cleanUrl = 'https://$cleanUrl';
     }
 
     final uri = Uri.tryParse(cleanUrl);
-    if (uri == null) {
+    if (uri == null || uri.scheme != 'https' || !uri.hasAuthority || uri.host.isEmpty) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('الرابط غير صحيح، يرجى التأكد من كتابته بشكل سليم'),
+            content: Text('الرابط غير صالح أو غير آمن، يجب أن يكون رابط HTTPS صحيحاً'),
             backgroundColor: Colors.red,
           ),
         );

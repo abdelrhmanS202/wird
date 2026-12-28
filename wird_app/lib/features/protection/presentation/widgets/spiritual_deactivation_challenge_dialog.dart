@@ -413,9 +413,10 @@ class _SpiritualDeactivationChallengeDialogState
     _startTimer();
     _scrollController.addListener(_onScroll);
 
-    // Auto-start playback of the selected passage
+    // Auto-start playback of the selected passage & evaluate initial scroll extent
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _playAyahAtIndex(0);
+      _onScroll();
     });
   }
 
@@ -463,6 +464,7 @@ class _SpiritualDeactivationChallengeDialogState
       _currentAyahAudioIndex = 0;
     });
     _playAyahAtIndex(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onScroll());
   }
 
   // --- Audio Engine (Sheikh Yasser Al-Dossari) ---
@@ -542,7 +544,7 @@ class _SpiritualDeactivationChallengeDialogState
     return '$m:$s';
   }
 
-  bool get _canDeactivate => _remainingSeconds == 0;
+  bool get _canDeactivate => _remainingSeconds == 0 && _hasScrolledToBottom;
 
   @override
   Widget build(BuildContext context) {
@@ -973,7 +975,9 @@ class _SpiritualDeactivationChallengeDialogState
               child: Text(
                 _canDeactivate
                     ? 'تأكيد الحذف أو الإلغاء (أتحمل المسؤولية)'
-                    : 'يرجى قراءة الآيات وتدبرها (متبقي $_formattedTime)',
+                    : (_remainingSeconds > 0
+                        ? 'يرجى قراءة الآيات وتدبرها (متبقي $_formattedTime)'
+                        : 'مرّر للأسفل لإتمام قراءة الآيات بالكامل'),
                 style: GoogleFonts.rubik(
                   fontSize: 12.5,
                   fontWeight: _canDeactivate ? FontWeight.bold : FontWeight.normal,

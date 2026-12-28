@@ -372,8 +372,8 @@ class ProtectionDashboardScreen extends StatelessWidget {
               ),
               child: const Icon(Icons.language_rounded, color: AppColors.primary, size: 20),
             ),
-            title: Text('حظر المواقع الإباحية (DNS Shield)', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5)),
-            subtitle: Text('Cloudflare Family 1.1.1.3 • فلترة كاملة على المتصفحات', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
+            title: Text('حجب المواقع الضارة (التصفح الآمن DNS)', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5)),
+            subtitle: Text('Cloudflare Family 1.1.1.3 • فلترة عائلية آمنة على المتصفحات', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
             value: settings.isWebProtectionEnabled,
             activeThumbColor: AppColors.accent,
             onChanged: (val) async {
@@ -382,7 +382,7 @@ class ProtectionDashboardScreen extends StatelessWidget {
               } else {
                 final confirmed = await SpiritualDeactivationChallengeDialog.verify(
                   context,
-                  featureTitle: 'حظر المواقع الإباحية (DNS Shield)',
+                  featureTitle: 'حجب المواقع الضارة (التصفح الآمن DNS)',
                 );
                 if (confirmed && context.mounted) {
                   context.read<ProtectionCubit>().toggleWebProtection(false);
@@ -432,8 +432,8 @@ class ProtectionDashboardScreen extends StatelessWidget {
               ),
               child: const Icon(Icons.search_off_rounded, color: AppColors.goldBonus, size: 20),
             ),
-            title: Text('فلترة كلمات البحث والمحتوى المخل', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5)),
-            subtitle: Text('كشف مصطلحات البحث الجنسية باللغتين والتهجئة البديلة', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
+            title: Text('فلترة البحث الآمن والمحتوى غير اللائق', style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 13.5)),
+            subtitle: Text('رصد كلمات البحث غير المناسبة باللغتين تلقائياً في المتصفح', style: GoogleFonts.rubik(fontSize: 11, color: Colors.grey)),
             value: settings.isKeywordFilteringEnabled,
             activeThumbColor: AppColors.accent,
             onChanged: (val) async {
@@ -442,7 +442,7 @@ class ProtectionDashboardScreen extends StatelessWidget {
               } else {
                 final confirmed = await SpiritualDeactivationChallengeDialog.verify(
                   context,
-                  featureTitle: 'فلترة كلمات البحث والمحتوى المخل',
+                  featureTitle: 'فلترة البحث الآمن والمحتوى غير اللائق',
                 );
                 if (confirmed && context.mounted) {
                   context.read<ProtectionCubit>().toggleKeywordFiltering(false);
@@ -670,7 +670,7 @@ class ProtectionDashboardScreen extends StatelessWidget {
                       color: const Color(0xFFE53935).withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.no_adult_content_rounded, color: Color(0xFFE53935), size: 22),
+                    child: const Icon(Icons.gpp_good_rounded, color: Color(0xFFE53935), size: 22),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -678,7 +678,7 @@ class ProtectionDashboardScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'مصيدة الفتن ومصادر الإثارة الشخصية',
+                          'قائمة الحماية والتركيز الشخصية',
                           style: GoogleFonts.rubik(fontWeight: FontWeight.bold, fontSize: 14),
                         ),
                         const SizedBox(height: 2),

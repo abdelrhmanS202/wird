@@ -52,12 +52,14 @@ class _RingtonePickerSheetState extends State<RingtonePickerSheet> {
       _selectedId = item.id;
     });
     await RingtoneService.instance.setSelectedRingtoneId(item.id);
-    _togglePlay(item);
+    if (!mounted) return;
+    await _togglePlay(item);
   }
 
   Future<void> _togglePlay(RingtoneItem item) async {
     if (_playingId == item.id) {
       await RingtoneService.instance.stopPreview();
+      if (!mounted) return;
       setState(() => _playingId = null);
     } else {
       setState(() => _playingId = item.id);
@@ -187,21 +189,20 @@ class _RingtonePickerSheetState extends State<RingtonePickerSheet> {
                     Expanded(
                       child: ElevatedButton.icon(
                         onPressed: () async {
-                          Navigator.pop(context);
+                          final messenger = ScaffoldMessenger.of(context);
                           final item = RingtoneService.availableRingtones.firstWhere(
                             (r) => r.id == _selectedId,
                             orElse: () => RingtoneService.availableRingtones.first,
                           );
+                          Navigator.pop(context);
                           await NotificationService.instance.testAlarmInSeconds(seconds: 10, rawName: item.rawName);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('تم ضبط المنبه بعد 10 ثوانٍ برنة: ${item.title}! اقفل الشاشة للتجربة'),
-                                backgroundColor: AppColors.primary,
-                                duration: const Duration(seconds: 4),
-                              ),
-                            );
-                          }
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text('تم ضبط المنبه بعد 10 ثوانٍ برنة: ${item.title}! اقفل الشاشة للتجربة'),
+                              backgroundColor: AppColors.primary,
+                              duration: const Duration(seconds: 4),
+                            ),
+                          );
                         },
                         icon: const Icon(Icons.timer_outlined, color: AppColors.primary, size: 18),
                         label: Text(

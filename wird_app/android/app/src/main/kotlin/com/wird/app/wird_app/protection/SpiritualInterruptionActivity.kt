@@ -82,9 +82,30 @@ class SpiritualInterruptionActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         speechHelper = ProtectionSpeechHelper(this)
+        renderForIntent(intent)
+    }
 
-        val mode = intent.getStringExtra(EXTRA_INTERRUPTION_MODE) ?: MODE_TEMPTATION
-        val blockedTarget = intent.getStringExtra(EXTRA_BLOCKED_TARGET)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        stopActiveResourcesForRerender()
+        renderForIntent(intent)
+    }
+
+    private fun stopActiveResourcesForRerender() {
+        handler.removeCallbacksAndMessages(null)
+        runCatching { speechHelper.stopListening() }
+        isListening = false
+        currentStage = 1
+        runCatching { mediaPlayer?.stop() }
+        runCatching { mediaPlayer?.release() }
+        mediaPlayer = null
+        isAudioPlaying = false
+    }
+
+    private fun renderForIntent(activeIntent: Intent) {
+        val mode = activeIntent.getStringExtra(EXTRA_INTERRUPTION_MODE) ?: MODE_TEMPTATION
+        val blockedTarget = activeIntent.getStringExtra(EXTRA_BLOCKED_TARGET)
 
         // Set status and nav bar colors based on mode
         when (mode) {
@@ -530,12 +551,16 @@ class SpiritualInterruptionActivity : ComponentActivity() {
         val density = resources.displayMetrics.density
         fun dp(v: Float): Int = (v * density).toInt()
 
+        val scrollView = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#083B29")) // Deep emerald
+            isFillViewport = true
+        }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(28f), dp(40f), dp(28f), dp(32f))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(Color.parseColor("#083B29")) // Deep emerald
         }
 
         // Top Logo / Icon
@@ -759,7 +784,8 @@ class SpiritualInterruptionActivity : ComponentActivity() {
         }
         root.addView(returnBtn)
 
-        setContentView(root)
+        scrollView.addView(root)
+        setContentView(scrollView)
     }
 
     private fun handleMicClick() {
@@ -804,9 +830,11 @@ class SpiritualInterruptionActivity : ComponentActivity() {
         }
 
         val url = item.audioUrls[index]
+        var mp: MediaPlayer? = null
         try {
-            mediaPlayer?.release()
-            mediaPlayer = MediaPlayer().apply {
+            runCatching { mediaPlayer?.release() }
+            mediaPlayer = null
+            mp = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -820,25 +848,48 @@ class SpiritualInterruptionActivity : ComponentActivity() {
                             start()
                             isAudioPlaying = true
                             updateAudioControlUi()
-                        } catch (e: Exception) {}
+                        } catch (_: Exception) {
+                            showAudioErrorUi()
+                        }
                     }
                 }
                 setOnCompletionListener {
                     currentAyahIndex++
                     playAyahAt(currentAyahIndex)
                 }
-                setOnErrorListener { _, _, _ ->
+                setOnErrorListener { player, _, _ ->
+                    runCatching { player.release() }
+                    if (mediaPlayer === player) mediaPlayer = null
+                    isAudioPlaying = false
+                    showAudioErrorUi()
                     true
                 }
                 prepareAsync()
             }
+            mediaPlayer = mp
         } catch (e: Exception) {
+            runCatching { mp?.release() }
+            mediaPlayer = null
+            isAudioPlaying = false
+            showAudioErrorUi()
             e.printStackTrace()
         }
     }
 
+    private fun showAudioErrorUi() {
+        runOnUiThread {
+            if (!::audioControlBtn.isInitialized || !::audioIndicatorView.isInitialized) return@runOnUiThread
+            audioControlBtn.text = "▶️ إعادة المحاولة"
+            audioIndicatorView.text = "🔇 تعذر تحميل التلاوة (تحقق من الاتصال)"
+        }
+    }
+
     private fun toggleAudioPlayback() {
-        val player = mediaPlayer ?: return
+        val player = mediaPlayer
+        if (player == null) {
+            playAyahAt(currentAyahIndex)
+            return
+        }
         try {
             if (player.isPlaying) {
                 player.pause()
@@ -848,7 +899,10 @@ class SpiritualInterruptionActivity : ComponentActivity() {
                 isAudioPlaying = true
             }
             updateAudioControlUi()
-        } catch (e: Exception) {}
+        } catch (_: Exception) {
+            isAudioPlaying = false
+            showAudioErrorUi()
+        }
     }
 
     private fun updateAudioControlUi() {

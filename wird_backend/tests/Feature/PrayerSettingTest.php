@@ -21,9 +21,9 @@ class PrayerSettingTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('status', true)
-            ->assertJsonPath('data.azan_voice', 'makkah')
+            ->assertJsonPath('data.azan_voice', 'naqshbandi')
             ->assertJsonPath('data.pre_prayer_sound', 'takbeer_gentle')
-            ->assertJsonPath('data.ring_on_silent', true)
+            ->assertJsonPath('data.ring_on_silent', false)
             ->assertJsonPath('data.flip_to_silence', true)
             ->assertJsonPath('data.azan_enabled_prayers.fajr', true)
             ->assertJsonPath('data.azan_enabled_prayers.isha', true)

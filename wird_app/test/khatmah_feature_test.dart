@@ -128,12 +128,14 @@ void main() {
       // Set first as active
       final activated = await localDataSource.setActiveKhatmah(1);
       expect(activated.id, 1);
+      expect(activated.isActive, true);
       expect(activated.isCompleted, false);
 
-      // Verify second is marked completed
+      // Verify second is deactivated WITHOUT corrupting its isCompleted flag
       final updatedAll = await localDataSource.getAllKhatmahs();
       final sec = updatedAll.firstWhere((k) => k.id == 2);
-      expect(sec.isCompleted, true);
+      expect(sec.isActive, false);
+      expect(sec.isCompleted, false);
     });
 
     test('Can delete a khatmah from local cache', () async {

@@ -1,20 +1,13 @@
 <?php
 
+use App\Http\Controllers\WebPagesController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+Route::get('/', [WebPagesController::class, 'welcome']);
+Route::get('/privacy', [WebPagesController::class, 'privacy']);
+Route::get('/terms', [WebPagesController::class, 'terms']);
+Route::get('/delete-account', [WebPagesController::class, 'showDeleteAccount']);
+Route::post('/delete-account', [WebPagesController::class, 'deleteAccount'])
+    ->middleware('throttle:delete-account-web');
 
-Route::get('/privacy', function () {
-    return view('privacy');
-});
-
-Route::get('/terms', function () {
-    return view('terms');
-});
-
-Route::get('/delete-account', function () {
-    return view('delete-account');
-});
 

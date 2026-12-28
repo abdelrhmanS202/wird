@@ -41,7 +41,8 @@ class HifzPlanEntity extends Equatable {
     this.nextReviewAt,
   });
 
-  bool get isCompleted => completedRepeats >= targetRepeats;
+  bool get isCompleted =>
+      status == 'completed' || (targetRepeats > 0 && completedRepeats >= targetRepeats);
 
   String get rangeDescription =>
       'سورة $surahName: من الآية $startAyah إلى الآية $endAyah';

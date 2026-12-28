@@ -46,7 +46,7 @@ class WirdEntity extends Equatable {
     this.blockBeforeMinutes = 0,
     this.alertSoundRaw,
     this.alertRingMode = 'app_sound',
-    this.ringOnSilent = true,
+    this.ringOnSilent = false,
     this.boostVolume = false,
     this.customSoundName,
     this.targetUnits = 1,
@@ -88,8 +88,19 @@ class WirdEntity extends Equatable {
   }
 
   /// Quran progress metrics
-  double get quranProgressPercentage => (currentPage / 604).clamp(0.0, 1.0);
-  int get remainingQuranPages => (604 - currentPage).clamp(0, 604);
+  double get quranProgressPercentage {
+    if (isCompletedToday && (todayCompletedToPage ?? 0) >= 604) {
+      return 1.0;
+    }
+    return (currentPage / 604).clamp(0.0, 1.0);
+  }
+
+  int get remainingQuranPages {
+    if (isCompletedToday && (todayCompletedToPage ?? 0) >= 604) {
+      return 0;
+    }
+    return (604 - currentPage).clamp(0, 604);
+  }
 
   int get estimatedDaysToFinish {
     if (targetUnits <= 0) return 604;

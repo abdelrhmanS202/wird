@@ -16,8 +16,8 @@ class RecordHifzSessionRequest extends FormRequest
         return [
             'hifz_plan_id' => 'required|integer',
             'session_type' => 'required|string|in:sheikh_listening,echo_repetition,self_test',
-            'repetitions_completed' => 'nullable|integer|min:1',
-            'duration_seconds' => 'nullable|integer|min:0',
+            'repetitions_completed' => 'nullable|integer|min:1|max:1000',
+            'duration_seconds' => 'nullable|integer|min:0|max:86400',
             'test_score' => 'nullable|integer|min:0|max:100',
         ];
     }

@@ -82,7 +82,7 @@ class _SleepWirdScreenState extends State<SleepWirdScreen> {
 
   void _finishSleepWird() {
     if (widget.linkedWirdId != null && mounted) {
-      context.read<WirdCubit>().toggleComplete(widget.linkedWirdId!);
+      context.read<WirdCubit>().markCompletedToday(widget.linkedWirdId!);
     }
 
     ScaffoldMessenger.of(context).showSnackBar(

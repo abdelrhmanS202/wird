@@ -19,6 +19,7 @@ class SettingsApiTest extends TestCase
         $response = $this->putJson('/api/v1/auth/profile', [
             'name' => 'New Name',
             'email' => 'new@example.com',
+            'current_password' => 'password',
         ]);
 
         $response->assertStatus(200)
@@ -50,7 +51,9 @@ class SettingsApiTest extends TestCase
         $user = User::factory()->create();
         Sanctum::actingAs($user);
 
-        $response = $this->deleteJson('/api/v1/auth/account');
+        $response = $this->deleteJson('/api/v1/auth/account', [
+            'current_password' => 'password',
+        ]);
 
         $response->assertStatus(200)
             ->assertJsonPath('status', true);

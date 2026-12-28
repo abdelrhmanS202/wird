@@ -7,6 +7,7 @@ abstract class HifzLocalDataSource {
   Future<void> cacheCurrentPlan(HifzPlanModel plan);
   Future<List<HifzPlanModel>> getCachedPlans();
   Future<void> cachePlans(List<HifzPlanModel> plans);
+  Future<void> deleteCachedPlan(int planId);
 }
 
 class HifzLocalDataSourceImpl implements HifzLocalDataSource {
@@ -52,5 +53,21 @@ class HifzLocalDataSourceImpl implements HifzLocalDataSource {
   Future<void> cachePlans(List<HifzPlanModel> plans) async {
     final list = plans.map((e) => e.toJson()).toList();
     await sharedPreferences.setString(allPlansKey, jsonEncode(list));
+  }
+
+  @override
+  Future<void> deleteCachedPlan(int planId) async {
+    final plans = await getCachedPlans();
+    final remaining = plans.where((p) => p.id != planId).toList();
+    await cachePlans(remaining);
+
+    final current = await getCachedCurrentPlan();
+    if (current != null && current.id == planId) {
+      if (remaining.isNotEmpty) {
+        await cacheCurrentPlan(remaining.first);
+      } else {
+        await sharedPreferences.remove(currentPlanKey);
+      }
+    }
   }
 }

@@ -36,6 +36,7 @@ class BlockedAppEntity extends Equatable {
     bool? blockLaunch,
     String? category,
     DateTime? blockedUntil,
+    bool clearBlockedUntil = false,
   }) {
     return BlockedAppEntity(
       packageName: packageName ?? this.packageName,
@@ -45,7 +46,7 @@ class BlockedAppEntity extends Equatable {
       blockInternetOnly: blockInternetOnly ?? this.blockInternetOnly,
       blockLaunch: blockLaunch ?? this.blockLaunch,
       category: category ?? this.category,
-      blockedUntil: blockedUntil ?? this.blockedUntil,
+      blockedUntil: clearBlockedUntil ? null : (blockedUntil ?? this.blockedUntil),
     );
   }
 

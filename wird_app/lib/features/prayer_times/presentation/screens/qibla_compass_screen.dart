@@ -39,7 +39,7 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen>
     _swingController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
+    );
 
     _swingAnimation = Tween<double>(begin: -4.0, end: 4.0).animate(
       CurvedAnimation(parent: _swingController, curve: Curves.easeInOutSine),
@@ -48,25 +48,35 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen>
     _initCoordinatesAndCompass();
   }
 
+  void _syncSwingAnimation() {
+    if (!_hasSensor) {
+      if (!_swingController.isAnimating) {
+        _swingController.repeat(reverse: true);
+      }
+    } else if (_swingController.isAnimating) {
+      _swingController.stop();
+    }
+  }
+
   Future<void> _initCoordinatesAndCompass() async {
     final prefs = await SharedPreferences.getInstance();
-    final userLat = prefs.getDouble('PREF_LAT') ?? 30.0444; // Default Cairo
-    final userLng = prefs.getDouble('PREF_LNG') ?? 31.2357;
+    if (!mounted) return;
+    final userLat = prefs.getDouble('PREF_PRAYER_LAT') ?? prefs.getDouble('PREF_LAT') ?? 30.0444;
+    final userLng = prefs.getDouble('PREF_PRAYER_LNG') ?? prefs.getDouble('PREF_LNG') ?? 31.2357;
 
     final bearing = _calculateBearing(userLat, userLng, _kaabaLat, _kaabaLng);
     final distance = _calculateDistance(userLat, userLng, _kaabaLat, _kaabaLng);
 
-    if (mounted) {
-      setState(() {
-        _qiblaBearing = bearing;
-        _distanceToKaabaKm = distance;
-      });
-    }
+    setState(() {
+      _qiblaBearing = bearing;
+      _distanceToKaabaKm = distance;
+    });
 
     _listenToCompassSensor();
   }
 
   void _listenToCompassSensor() {
+    if (!mounted) return;
     try {
       _compassSubscription = _compassChannel
           .receiveBroadcastStream()
@@ -74,6 +84,10 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen>
           .listen(
         (heading) {
           if (!mounted) return;
+          // Throttle tiny sub-degree sensor jitter (< 0.5 deg) to avoid 60Hz whole-screen rebuilds
+          final headingDelta = ((heading - _deviceHeading + 540) % 360 - 180).abs();
+          if (_hasSensor && headingDelta < 0.5) return;
+
           setState(() {
             _deviceHeading = heading;
             _hasSensor = true;
@@ -87,17 +101,20 @@ class _QiblaCompassScreenState extends State<QiblaCompassScreen>
             }
             _lastAlignedHapticState = _isAligned;
           });
+          _syncSwingAnimation();
         },
         onError: (err) {
           if (!mounted) return;
           setState(() {
             _hasSensor = false;
           });
+          _syncSwingAnimation();
         },
       );
     } catch (_) {
       if (mounted) {
         setState(() => _hasSensor = false);
+        _syncSwingAnimation();
       }
     }
   }

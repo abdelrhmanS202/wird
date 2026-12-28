@@ -6,6 +6,9 @@ import '../models/hadith_item_model.dart';
 import 'hadith_embedded_data.dart';
 import 'hadith_remote_data_source.dart';
 
+Map<String, dynamic> _decodeHadithJson(String raw) =>
+    json.decode(raw) as Map<String, dynamic>;
+
 class HadithLocalDataSource {
   static final HadithLocalDataSource instance = HadithLocalDataSource._internal();
   factory HadithLocalDataSource() => instance;
@@ -16,37 +19,44 @@ class HadithLocalDataSource {
   Future<void> init({bool forceRefresh = false}) async {
     if (_cachedHadiths != null && _cachedHadiths!.length >= 90 && !forceRefresh) return;
     try {
-      String jsonStr;
+      Map<String, dynamic>? data;
       try {
-        jsonStr = await rootBundle.loadString('assets/data/hadith_riyad.json');
-        final testData = json.decode(jsonStr) as Map<String, dynamic>;
-        final list = testData['hadiths'] as List<dynamic>? ?? [];
-        if (list.length < 90) {
+        final jsonStr = await rootBundle.loadString('assets/data/hadith_riyad.json');
+        final parsed = await compute(_decodeHadithJson, jsonStr);
+        final list = parsed['hadiths'] as List<dynamic>? ?? [];
+        if (list.length >= 90) {
+          data = parsed;
+        } else if (kDebugMode) {
           debugPrint('⚠️ [HadithDataSource] Asset bundle contains only ${list.length} hadiths. Using embedded full dataset.');
-          jsonStr = kEmbeddedHadithJson;
         }
       } catch (assetErr) {
-        debugPrint('⚠️ [HadithDataSource] rootBundle failed ($assetErr). Using embedded full dataset.');
-        jsonStr = kEmbeddedHadithJson;
+        if (kDebugMode) {
+          debugPrint('⚠️ [HadithDataSource] rootBundle failed ($assetErr). Using embedded full dataset.');
+        }
       }
 
-      final data = json.decode(jsonStr) as Map<String, dynamic>;
-      final rawList = data['hadiths'] as List<dynamic>? ?? [];
+      final Map<String, dynamic> resolvedData =
+          data ?? await compute<String, Map<String, dynamic>>(_decodeHadithJson, kEmbeddedHadithJson);
+      final rawList = resolvedData['hadiths'] as List<dynamic>? ?? [];
       _cachedHadiths = rawList
           .map((item) => HadithItemModel.fromJson(item as Map<String, dynamic>))
           .toList();
 
-    // 1. Invalidate any stale remote cache for books that now have rich verified local data
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.containsKey('hadith_book_cache_nawawi_40')) {
-        await prefs.remove('hadith_book_cache_nawawi_40');
-      }
-    } catch (_) {}
+      // 1. Invalidate any stale remote cache for books that now have rich verified local data
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (prefs.containsKey('hadith_book_cache_nawawi_40')) {
+          await prefs.remove('hadith_book_cache_nawawi_40');
+        }
+      } catch (_) {}
 
-    debugPrint('✅ [HadithDataSource] تم تحميل ${_cachedHadiths!.length} حديثاً بنجاح.');
+      if (kDebugMode) {
+        debugPrint('✅ [HadithDataSource] تم تحميل ${_cachedHadiths!.length} حديثاً بنجاح.');
+      }
     } catch (e, stack) {
-      debugPrint('❌ [HadithDataSource] خطأ أثناء قراءة الأحاديث: $e\n$stack');
+      if (kDebugMode) {
+        debugPrint('❌ [HadithDataSource] خطأ أثناء قراءة الأحاديث: $e\n$stack');
+      }
       _cachedHadiths = [];
     }
   }

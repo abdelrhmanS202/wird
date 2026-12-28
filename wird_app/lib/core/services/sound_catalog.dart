@@ -159,21 +159,21 @@ class SoundCatalog {
       subtitle: 'الله أكبر الله أكبر - نداء الصلاة',
       sheikhName: 'مؤذنو الحرم المكي',
       category: SoundCategory.prayer,
-      rawName: 'quran_bismillah',
-      assetPath: 'audio/quran_bismillah.mp3',
-      durationText: '3 ثوانٍ',
+      rawName: 'azan',
+      assetPath: 'audio/azan.mp3',
+      durationText: 'أذان كامل',
     ),
 
     // 5. حماية من الفتن والمحتوى المحظور
     SoundEntry(
       id: 'dossari_warning',
       title: 'استعاذة وتحذير رباني خاشع 🛡️',
-      subtitle: 'تلاوة رادعة بصوت الشيخ مشاري العفاسي',
-      sheikhName: 'الشيخ مشاري العفاسي',
+      subtitle: 'تلاوة رادعة بصوت الشيخ ياسر الدوسري',
+      sheikhName: 'الشيخ ياسر الدوسري',
       category: SoundCategory.temptation,
-      rawName: 'quran_tatmain',
-      assetPath: 'audio/quran_tatmain.mp3',
-      durationText: '5 ثوانٍ',
+      rawName: 'wird_dosari_yunus',
+      assetPath: 'audio/wird_dosari_yunus.mp3',
+      durationText: '29 ثانية',
     ),
 
     // 6. نغمات هادئة قصيرة

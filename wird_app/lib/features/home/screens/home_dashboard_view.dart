@@ -55,12 +55,14 @@ class HomeDashboardView extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
+        centerTitle: false,
+        titleSpacing: 12,
         title: Row(
           children: [
             Container(
-              width: 38,
-              height: 38,
-              padding: const EdgeInsets.all(3),
+              width: 34,
+              height: 34,
+              padding: const EdgeInsets.all(2.5),
               decoration: BoxDecoration(
                 color: AppColors.white,
                 shape: BoxShape.circle,
@@ -79,41 +81,52 @@ class HomeDashboardView extends StatelessWidget {
                   errorBuilder: (context, error, stackTrace) => const Icon(
                     Icons.menu_book_rounded,
                     color: AppColors.primary,
+                    size: 18,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  tr.translate('app_name'),
-                  style: GoogleFonts.rubik(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 20,
-                    height: 1.1,
-                    color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    tr.translate('app_name'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.rubik(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                      height: 1.1,
+                      color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+                    ),
                   ),
-                ),
-                Text(
-                  hijriLabel,
-                  style: GoogleFonts.rubik(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                  Text(
+                    hijriLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.rubik(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w500,
+                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
         actions: [
           // Achievements & Monthly Progress Dashboard Button
           IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             icon: Icon(
               Icons.insights_rounded,
+              size: 21,
               color: isDark ? AppColors.goldBonus : AppColors.primary,
             ),
             tooltip: 'لوحة الإنجازات والتقارير',
@@ -126,8 +139,12 @@ class HomeDashboardView extends StatelessWidget {
           ),
           // Live Interactive Qibla Compass Button
           IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             icon: Icon(
               Icons.explore_rounded,
+              size: 21,
               color: isDark ? AppColors.goldBonus : AppColors.primary,
             ),
             tooltip: 'بوصلة القبلة',
@@ -141,10 +158,14 @@ class HomeDashboardView extends StatelessWidget {
           // Instant Theme Switcher Button
           BlocBuilder<ThemeCubit, ThemeMode>(
             builder: (context, themeMode) {
-              final isCurrentlyDark = themeMode == ThemeMode.dark;
+              final isCurrentlyDark = Theme.of(context).brightness == Brightness.dark;
               return IconButton(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                 icon: Icon(
                   isCurrentlyDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                  size: 21,
                   color: isCurrentlyDark ? AppColors.goldBonus : AppColors.primary,
                 ),
                 tooltip: isCurrentlyDark ? tr.translate('light_theme') : tr.translate('dark_theme'),
@@ -161,10 +182,11 @@ class HomeDashboardView extends StatelessWidget {
               }
               return PopupMenuButton<String>(
                 tooltip: tr.translate('settings'),
+                padding: EdgeInsets.zero,
                 icon: CircleAvatar(
-                  radius: 17,
+                  radius: 15,
                   backgroundColor: isDark ? AppColors.cardDark : AppColors.primary.withValues(alpha: 0.1),
-                  child: const Icon(Icons.person, color: AppColors.primary, size: 20),
+                  child: const Icon(Icons.person, color: AppColors.primary, size: 18),
                 ),
                 onSelected: (val) {
                   if (val == 'logout') {
@@ -194,16 +216,22 @@ class HomeDashboardView extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
         ],
       ),
       body: RefreshIndicator(
         color: AppColors.primary,
         onRefresh: () async {
-          try {
-            final syncService = di.sl<OfflineSyncService>();
-            await syncService.syncPendingData();
-          } catch (_) {}
+          final authState = context.read<AuthCubit>().state;
+          final isAuthenticatedUser = authState is Authenticated &&
+              authState.user.id > 0 &&
+              (authState.user.token?.isNotEmpty ?? false);
+          if (isAuthenticatedUser) {
+            try {
+              final syncService = di.sl<OfflineSyncService>();
+              await syncService.syncPendingData();
+            } catch (_) {}
+          }
           if (context.mounted) {
             await context.read<WirdCubit>().loadWirds();
           }
@@ -213,7 +241,10 @@ class HomeDashboardView extends StatelessWidget {
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: MediaQuery.of(context).size.width < 380 ? 12 : 16,
+            vertical: 10,
+          ),
           child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -559,69 +590,67 @@ class HomeDashboardView extends StatelessWidget {
   }
 
   void _openWirdContent(BuildContext context, WirdEntity wird) {
-    final type = wird.type.toLowerCase();
+    final type = wird.type.toLowerCase().trim();
     final title = wird.title.toLowerCase();
 
-    if (type == 'quran' || title.contains('قرآن') || title.contains('قران')) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => QuranScreen(
-            initialPage: wird.currentPage,
-            wirdId: wird.id,
+    switch (type) {
+      case 'quran':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => QuranScreen(
+              initialPage: wird.currentPage,
+              wirdId: wird.id,
+              targetUnits: wird.targetUnits,
+            ),
+          ),
+        );
+        return;
+      case 'hadith':
+        Navigator.push(
+          context,
+          HadithReaderScreen.route(
+            linkedWirdId: wird.id,
             targetUnits: wird.targetUnits,
           ),
-        ),
-      );
-    } else if (type == 'hadith' ||
-        title.contains('حديث') ||
-        title.contains('رياض') ||
-        title.contains('الأربعين') ||
-        title.contains('صحيح') ||
-        title.contains('نبوي')) {
-      Navigator.push(
-        context,
-        HadithReaderScreen.route(
-          linkedWirdId: wird.id,
-          targetUnits: wird.targetUnits,
-        ),
-      );
-    } else if (type == 'adhkar' ||
-        title.contains('أذكار') ||
-        title.contains('اذكار') ||
-        title.contains('ذكر') ||
-        title.contains('صباح') ||
-        title.contains('مساء')) {
-      final isMasaa = title.contains('مساء') || title.contains('المساء');
-      Navigator.push(
-        context,
-        AdhkarScreen.route(
-          initialCategory: isMasaa ? 'masaa' : 'sabah',
-          linkedWirdId: wird.id,
-        ),
-      );
-    } else if (type == 'sleep' ||
-        title.contains('نوم') ||
-        title.contains('سكينة')) {
-      Navigator.push(
-        context,
-        SleepWirdScreen.route(linkedWirdId: wird.id),
-      );
-    } else if (type == 'reading' ||
-        title.contains('قراءة') ||
-        title.contains('كتاب') ||
-        title.contains('كتب')) {
-      Navigator.push(
-        context,
-        BookReadingScreen.route(
-          linkedWirdId: wird.id,
-          targetPages: wird.targetUnits,
-        ),
-      );
-    } else if (type == 'youtube' || (wird.mediaLink != null && wird.mediaLink!.isNotEmpty)) {
-      UrlHelper.launchMediaUrl(context, wird.mediaLink);
-    } else {
-      WirdOptionsSheet.show(context, wird: wird);
+        );
+        return;
+      case 'adhkar':
+        final isMasaa = title.contains('مساء') || title.contains('المساء');
+        Navigator.push(
+          context,
+          AdhkarScreen.route(
+            initialCategory: isMasaa ? 'masaa' : 'sabah',
+            linkedWirdId: wird.id,
+          ),
+        );
+        return;
+      case 'sleep':
+        Navigator.push(
+          context,
+          SleepWirdScreen.route(linkedWirdId: wird.id),
+        );
+        return;
+      case 'reading':
+        Navigator.push(
+          context,
+          BookReadingScreen.route(
+            linkedWirdId: wird.id,
+            targetPages: wird.targetUnits,
+          ),
+        );
+        return;
+      case 'youtube':
+        UrlHelper.launchMediaUrl(context, wird.mediaLink);
+        return;
+      case 'custom':
+      default:
+        if (wird.mediaLink != null && wird.mediaLink!.trim().isNotEmpty) {
+          UrlHelper.launchMediaUrl(context, wird.mediaLink);
+        } else {
+          WirdOptionsSheet.show(context, wird: wird);
+        }
+        return;
     }
   }
 
@@ -889,6 +918,7 @@ class _HomeTopCarouselCard extends StatefulWidget {
 
 class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
   final PageController _pageController = PageController();
+  late final Future<SunnahRemindersConfig> _sunnahConfigFuture;
   int _currentPage = 0;
   Timer? _autoTimer;
   int _slideCount = 1;
@@ -896,6 +926,7 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
   @override
   void initState() {
     super.initState();
+    _sunnahConfigFuture = SunnahRemindersService.instance.load();
     _autoTimer = Timer.periodic(const Duration(seconds: 7), (_) {
       if (!mounted || _slideCount <= 1 || !_pageController.hasClients) return;
       final next = (_currentPage + 1) % _slideCount;
@@ -917,7 +948,7 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<SunnahRemindersConfig>(
-      future: SunnahRemindersService.instance.load(),
+      future: _sunnahConfigFuture,
       builder: (context, snapshot) {
         final config = snapshot.data ?? const SunnahRemindersConfig();
         return BlocBuilder<WirdCubit, WirdState>(
@@ -926,7 +957,7 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
             if (wirdState is WirdLoaded) {
               final now = DateTime.now();
               for (final w in wirdState.wirds) {
-                if (w.isCompletedToday) continue;
+                if (!w.isDueToday || w.isCompletedToday) continue;
                 final timeStr = w.fixedTime;
                 if (timeStr == null || timeStr.isEmpty) continue;
                 final parts = timeStr.split(':');
@@ -1011,7 +1042,7 @@ class _HomeTopCarouselCardState extends State<_HomeTopCarouselCard> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SizedBox(
-                    height: 68,
+                    height: 78,
                     child: PageView.builder(
                       controller: _pageController,
                       itemCount: slides.length,
@@ -1128,7 +1159,7 @@ class _HomeKhatmahCard extends StatelessWidget {
           return const SizedBox.shrink();
         }
         final khatmah = state.khatmah;
-        final progress = (khatmah.progressPercentage / 100).clamp(0.0, 1.0);
+        final progress = khatmah.progressPercentage.clamp(0.0, 1.0);
 
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1208,9 +1239,9 @@ class _HomeKhatmahCard extends StatelessWidget {
                       elevation: 0,
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     child: Row(
@@ -1221,7 +1252,7 @@ class _HomeKhatmahCard extends StatelessWidget {
                           style: GoogleFonts.rubik(fontSize: 11, fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(width: 2),
-                        const Icon(Icons.chevron_right_rounded, size: 15),
+                        const Icon(Icons.chevron_right_rounded, size: 14),
                       ],
                     ),
                   ),

@@ -3,6 +3,7 @@ package com.wird.app.wird_app.protection
 import android.net.Uri
 import java.net.URLDecoder
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * Intelligent Keyword & URL Matcher for Werd Clean Protection.
@@ -18,8 +19,22 @@ import java.util.Locale
  */
 object ProtectionKeywordMatcher {
 
-    private val customKeywords = mutableSetOf<String>()
-    private val customDomains = mutableSetOf<String>()
+    // Pre-compiled Regex constants (zero per-call Regex allocations)
+    private val REGEX_ARABIC_DIACRITICS = Regex("[\u064B-\u065F\u0670]")
+    private val REGEX_ALEF = Regex("[أإآٱ]")
+    private val REGEX_PLUS_18 = Regex("(?i)\\+\\s*18")
+    private val REGEX_18_PLUS = Regex("(?i)18\\s*\\+")
+    private val REGEX_TOKENS = Regex("(?i)\\+18|[\\p{L}\\p{Nd}]+")
+    private val REGEX_NON_WORD_PLUS = Regex("[^\\p{L}\\p{Nd}+\\s]")
+    private val REGEX_WHITESPACE = Regex("\\s+")
+
+    private val customKeywords = CopyOnWriteArraySet<String>()
+    private val customDomains = CopyOnWriteArraySet<String>()
+
+    @Volatile
+    private var normalizedCustomPhrases: List<Pair<String, String>> = emptyList()
+    @Volatile
+    private var normalizedCustomSingleWords: Map<String, String> = emptyMap()
 
     // Arabic and English multi-word adult phrases
     val DEFAULT_PHRASES = listOf(
@@ -128,7 +143,7 @@ object ProtectionKeywordMatcher {
         "شرموطة", "شرموطه", "قحبة", "قحبه", "قحاب", "كحاب", "عاهرة", "عاهره", "دعارة", "دعاره",
         "طيز", "زب", "كس", "لواط", "سحاق", "هنتاي", "اتاشي", "نودز", "ديوث", "دياثه",
         "عريانة", "عريانه", "عريانين", "مشلحة", "مشلحه", "مصلخة", "مصلخه", "مفصخة", "مفصخه",
-        "مثير", "مثيرة", "مثيره", "ملط", "نسوانجي", "تانجو", "تانغو",
+        "ملط", "نسوانجي",
         "1xbet", "كازينو", "مراهنات", "روليت", "قمار",
 
         // English Single Words / Brands (matched ONLY as standalone discrete word tokens)
@@ -152,9 +167,49 @@ object ProtectionKeywordMatcher {
         "myfreecams.com", "arabx.cam", "arabysexy.com", "al-jenseya.com"
     )
 
+    // Pre-normalized built-in phrases and single words initialized once
+    private val normalizedDefaultPhrases: List<Pair<String, String>> by lazy {
+        val seen = HashSet<String>()
+        DEFAULT_PHRASES.mapNotNull { phrase ->
+            val clean = cleanNormalizedPhrase(phrase)
+            if (clean.isNotEmpty() && seen.add(clean)) clean to phrase else null
+        }
+    }
+
+    private val normalizedDefaultSingleWords: Map<String, String> by lazy {
+        val map = LinkedHashMap<String, String>()
+        for (word in DEFAULT_SINGLE_WORDS) {
+            val norm = normalize(word)
+            if (norm.isNotEmpty() && !map.containsKey(norm)) {
+                map[norm] = word
+            }
+        }
+        map
+    }
+
     fun setCustomKeywords(keywords: Collection<String>) {
         customKeywords.clear()
-        customKeywords.addAll(keywords.map { it.trim() }.filter { it.isNotEmpty() })
+        val cleaned = keywords.map { it.trim() }.filter { it.isNotEmpty() }
+        customKeywords.addAll(cleaned)
+
+        val phrases = ArrayList<Pair<String, String>>()
+        val singles = LinkedHashMap<String, String>()
+        val seenPhrases = HashSet<String>()
+        for (kw in cleaned) {
+            if (kw.contains(" ")) {
+                val clean = cleanNormalizedPhrase(kw)
+                if (clean.isNotEmpty() && seenPhrases.add(clean)) {
+                    phrases.add(clean to kw)
+                }
+            } else {
+                val norm = normalize(kw)
+                if (norm.isNotEmpty() && !singles.containsKey(norm)) {
+                    singles[norm] = kw
+                }
+            }
+        }
+        normalizedCustomPhrases = phrases
+        normalizedCustomSingleWords = singles
     }
 
     fun setCustomDomains(domains: Collection<String>) {
@@ -253,19 +308,24 @@ object ProtectionKeywordMatcher {
     fun normalize(text: String): String {
         var s = text.lowercase(Locale.ROOT)
         // Strip Arabic diacritics
-        s = s.replace(Regex("[\u064B-\u065F\u0670]"), "")
+        s = REGEX_ARABIC_DIACRITICS.replace(s, "")
         // Strip tatweel
         s = s.replace("\u0640", "")
         // Normalize alef
-        s = s.replace(Regex("[أإآٱ]"), "ا")
+        s = REGEX_ALEF.replace(s, "ا")
         // Normalize yaa
         s = s.replace("ى", "ي")
         // Normalize taa marbuta
         s = s.replace("ة", "ه")
         // Standardize +18 variations: "+ 18", "18 +", "18+" -> "+18"
-        s = s.replace(Regex("(?i)\\+\\s*18"), "+18")
-        s = s.replace(Regex("(?i)18\\s*\\+"), "+18")
+        s = REGEX_PLUS_18.replace(s, "+18")
+        s = REGEX_18_PLUS.replace(s, "+18")
         return s
+    }
+
+    private fun cleanNormalizedPhrase(text: String): String {
+        val norm = normalize(text)
+        return REGEX_WHITESPACE.replace(REGEX_NON_WORD_PLUS.replace(norm, " "), " ").trim()
     }
 
     /**
@@ -275,26 +335,14 @@ object ProtectionKeywordMatcher {
      */
     fun extractTokens(text: String): List<String> {
         val normalized = normalize(text)
-        val tokenRegex = Regex("(?i)\\+18|[\\p{L}\\p{Nd}]+")
-        return tokenRegex.findAll(normalized).map { it.value }.toList()
+        return REGEX_TOKENS.findAll(normalized).map { it.value }.toList()
     }
 
     /**
-     * Checks if normalizedText contains phrase bounded by word boundaries or start/end.
+     * Checks if pre-cleaned normalizedText contains pre-cleaned normPhrase on word boundaries.
      */
-    private fun matchesPhrase(normalizedText: String, phrase: String): Boolean {
-        val normPhrase = normalize(phrase)
-            .replace(Regex("[^\\p{L}\\p{Nd}+\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-
-        if (normPhrase.isEmpty()) return false
-
-        val cleanText = normalizedText
-            .replace(Regex("[^\\p{L}\\p{Nd}+\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-
+    private fun containsWholePhrase(cleanText: String, normPhrase: String): Boolean {
+        if (normPhrase.isEmpty() || cleanText.length < normPhrase.length) return false
         return cleanText == normPhrase ||
                 cleanText.startsWith("$normPhrase ") ||
                 cleanText.endsWith(" $normPhrase") ||
@@ -309,26 +357,32 @@ object ProtectionKeywordMatcher {
         if (trimmed.isEmpty()) return Pair(false, null)
 
         val normText = normalize(trimmed)
-        val tokens = extractTokens(trimmed)
+        val tokens = REGEX_TOKENS.findAll(normText).map { it.value }.toList()
         if (tokens.isEmpty()) return Pair(false, null)
 
-        val tokenSet = tokens.toSet()
+        val tokenSet = tokens.toHashSet()
+        val cleanText = REGEX_WHITESPACE.replace(REGEX_NON_WORD_PLUS.replace(normText, " "), " ").trim()
 
-        // 1. Check all multi-word phrases first (specific phrases take precedence)
-        val allPhrases = (DEFAULT_PHRASES + customKeywords.filter { it.contains(" ") }).distinct()
-        for (phrase in allPhrases) {
-            if (matchesPhrase(normText, phrase)) {
-                return Pair(true, phrase)
+        // 1. Check all pre-normalized multi-word phrases first (custom + default)
+        for ((normPhrase, original) in normalizedCustomPhrases) {
+            if (containsWholePhrase(cleanText, normPhrase)) {
+                return Pair(true, original)
+            }
+        }
+        for ((normPhrase, original) in normalizedDefaultPhrases) {
+            if (containsWholePhrase(cleanText, normPhrase)) {
+                return Pair(true, original)
             }
         }
 
-        // 2. Check standalone single words (strict whole-token equality)
-        val allSingleWords = (DEFAULT_SINGLE_WORDS + customKeywords.filter { !it.contains(" ") }).distinct()
-        for (word in allSingleWords) {
-            val normWord = normalize(word)
-            if (normWord.isNotEmpty() && tokenSet.contains(normWord)) {
-                return Pair(true, word)
-            }
+        // 2. Check standalone single words (O(1) hash lookup per token)
+        val customSingles = normalizedCustomSingleWords
+        val defaultSingles = normalizedDefaultSingleWords
+        for (token in tokenSet) {
+            val customMatch = customSingles[token]
+            if (customMatch != null) return Pair(true, customMatch)
+            val defaultMatch = defaultSingles[token]
+            if (defaultMatch != null) return Pair(true, defaultMatch)
         }
 
         return Pair(false, null)

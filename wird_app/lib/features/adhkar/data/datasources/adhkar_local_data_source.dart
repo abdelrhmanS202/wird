@@ -4,6 +4,9 @@ import 'package:flutter/services.dart';
 import '../models/dhikr_model.dart';
 import 'adhkar_embedded_data.dart';
 
+Map<String, dynamic> _decodeAdhkarJson(String raw) =>
+    json.decode(raw) as Map<String, dynamic>;
+
 class AdhkarLocalDataSource {
   static final AdhkarLocalDataSource instance = AdhkarLocalDataSource._internal();
   factory AdhkarLocalDataSource() => instance;
@@ -15,28 +18,31 @@ class AdhkarLocalDataSource {
   Future<void> init({bool forceRefresh = false}) async {
     if (_cachedAdhkar != null && _cachedAdhkar!.length >= 79 && !forceRefresh) return;
     try {
-      String jsonStr;
+      Map<String, dynamic>? data;
       try {
-        jsonStr = await rootBundle.loadString('assets/data/adhkar.json');
-        final testData = json.decode(jsonStr) as Map<String, dynamic>;
-        final list = testData['adhkar'] as List<dynamic>? ?? [];
-        if (list.length < 79) {
-          debugPrint('⚠️ [AdhkarDataSource] Asset bundle contains only ${list.length} items. Using embedded full dataset (79 items).');
-          jsonStr = kEmbeddedAdhkarJson;
+        final jsonStr = await rootBundle.loadString('assets/data/adhkar.json');
+        final parsed = await compute(_decodeAdhkarJson, jsonStr);
+        final list = parsed['adhkar'] as List<dynamic>? ?? [];
+        if (list.length >= 79) {
+          data = parsed;
+        } else if (kDebugMode) {
+          debugPrint('⚠️ [AdhkarDataSource] Asset bundle contains only ${list.length} items. Using embedded full dataset.');
         }
       } catch (assetErr) {
-        debugPrint('⚠️ [AdhkarDataSource] rootBundle failed ($assetErr). Using embedded full dataset.');
-        jsonStr = kEmbeddedAdhkarJson;
+        if (kDebugMode) {
+          debugPrint('⚠️ [AdhkarDataSource] rootBundle failed ($assetErr). Using embedded full dataset.');
+        }
       }
 
-      final data = json.decode(jsonStr) as Map<String, dynamic>;
+      final Map<String, dynamic> resolvedData =
+          data ?? await compute<String, Map<String, dynamic>>(_decodeAdhkarJson, kEmbeddedAdhkarJson);
 
-      final rawList = data['adhkar'] as List<dynamic>? ?? [];
+      final rawList = resolvedData['adhkar'] as List<dynamic>? ?? [];
       _cachedAdhkar = rawList
           .map((item) => DhikrItem.fromJson(item as Map<String, dynamic>))
           .toList();
 
-      final rawPlaylists = data['playlists'] as Map<String, dynamic>? ?? {};
+      final rawPlaylists = resolvedData['playlists'] as Map<String, dynamic>? ?? {};
       _cachedPlaylists = rawPlaylists.map(
         (key, value) => MapEntry(
           key,
@@ -44,9 +50,13 @@ class AdhkarLocalDataSource {
         ),
       );
 
-      debugPrint('✅ [AdhkarDataSource] تم تحميل ${_cachedAdhkar!.length} ذكراً بنجاح في الذاكرة.');
+      if (kDebugMode) {
+        debugPrint('✅ [AdhkarDataSource] تم تحميل ${_cachedAdhkar!.length} ذكراً بنجاح في الذاكرة.');
+      }
     } catch (e, stack) {
-      debugPrint('❌ [AdhkarDataSource] خطأ أثناء قراءة الأذكار: $e\n$stack');
+      if (kDebugMode) {
+        debugPrint('❌ [AdhkarDataSource] خطأ أثناء قراءة الأذكار: $e\n$stack');
+      }
       if (_cachedAdhkar == null) {
         _cachedAdhkar = [];
         _cachedPlaylists = {};

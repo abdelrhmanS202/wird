@@ -1,5 +1,5 @@
+import 'dart:math';
 import 'package:dartz/dartz.dart';
-import '../../../../core/errors/exceptions.dart';
 import '../../../../core/errors/failures.dart';
 import '../../domain/entities/hifz_plan_entity.dart';
 import '../../domain/repositories/hifz_repository.dart';
@@ -70,6 +70,18 @@ class HifzRepositoryImpl implements HifzRepository {
     }
   }
 
+  Future<void> _upsertPlanInLocalCaches(HifzPlanModel plan) async {
+    await localDataSource.cacheCurrentPlan(plan);
+    final existing = await localDataSource.getCachedPlans();
+    final idx = existing.indexWhere((p) => p.id == plan.id);
+    if (idx >= 0) {
+      existing[idx] = plan;
+    } else {
+      existing.insert(0, plan);
+    }
+    await localDataSource.cachePlans(existing);
+  }
+
   @override
   Future<Either<Failure, HifzPlanEntity>> createPlan({
     String? title,
@@ -94,7 +106,7 @@ class HifzRepositoryImpl implements HifzRepository {
         echoPauseEnabled: echoPauseEnabled,
         echoPauseSeconds: echoPauseSeconds,
       );
-      await localDataSource.cacheCurrentPlan(plan);
+      await _upsertPlanInLocalCaches(plan);
       return Right(plan);
     } catch (e) {
       // Local fallback creation for offline mode
@@ -116,7 +128,7 @@ class HifzRepositoryImpl implements HifzRepository {
         masteryScore: 0,
         isActive: true,
       );
-      await localDataSource.cacheCurrentPlan(localPlan);
+      await _upsertPlanInLocalCaches(localPlan);
       return Right(localPlan);
     }
   }
@@ -137,18 +149,30 @@ class HifzRepositoryImpl implements HifzRepository {
         durationSeconds: durationSeconds,
         testScore: testScore,
       );
-      await localDataSource.cacheCurrentPlan(plan);
+      await _upsertPlanInLocalCaches(plan);
       return Right(plan);
     } catch (e) {
       // Local update
-      final current = await localDataSource.getCachedCurrentPlan();
-      if (current != null && current.id == planId) {
-        final addRepeats = repetitionsCompleted ?? 1;
-        final newDone = (current.completedRepeats + addRepeats)
-            .clamp(0, current.targetRepeats);
-        final newStatus = (testScore != null && testScore >= 85)
+      HifzPlanModel? target = await localDataSource.getCachedCurrentPlan();
+      if (target == null || target.id != planId) {
+        final plans = await localDataSource.getCachedPlans();
+        final match = plans.where((p) => p.id == planId);
+        target = match.isNotEmpty ? match.first : null;
+      }
+      if (target != null) {
+        final current = target;
+        final addRepeats = repetitionsCompleted ?? (sessionType == 'self_test' ? 0 : 1);
+        final newDone = current.targetRepeats > 0
+            ? (current.completedRepeats + addRepeats).clamp(0, current.targetRepeats)
+            : (current.completedRepeats + addRepeats);
+        final newMastery = testScore != null
+            ? max(current.masteryScore, testScore)
+            : current.masteryScore;
+        final newStatus = (current.status == 'completed' || (testScore != null && testScore >= 85))
             ? 'completed'
-            : (newDone >= current.targetRepeats ? 'needs_review' : 'in_progress');
+            : (current.targetRepeats > 0 && newDone >= current.targetRepeats
+                ? 'needs_review'
+                : 'in_progress');
 
         final updated = HifzPlanModel(
           id: current.id,
@@ -166,12 +190,12 @@ class HifzRepositoryImpl implements HifzRepository {
           echoPauseEnabled: current.echoPauseEnabled,
           echoPauseSeconds: current.echoPauseSeconds,
           status: newStatus,
-          masteryScore: testScore ?? current.masteryScore,
+          masteryScore: newMastery,
           isActive: current.isActive,
           lastPracticedAt: DateTime.now(),
           nextReviewAt: DateTime.now().add(const Duration(days: 1)),
         );
-        await localDataSource.cacheCurrentPlan(updated);
+        await _upsertPlanInLocalCaches(updated);
         return Right(updated);
       }
       return const Left(ServerFailure('تعذر تسجيل الجلسة'));
@@ -184,13 +208,13 @@ class HifzRepositoryImpl implements HifzRepository {
       final plan = await remoteDataSource.activatePlan(planId);
       await localDataSource.cacheCurrentPlan(plan);
       return Right(plan);
-    } catch (e) {
+    } catch (_) {
       final plans = await localDataSource.getCachedPlans();
-      final match = plans.firstWhere(
-        (p) => p.id == planId,
-        orElse: () => throw const ServerException('الخطة غير موجودة'),
-      );
-      final activated = HifzPlanModel.fromEntity(match);
+      final matches = plans.where((p) => p.id == planId);
+      if (matches.isEmpty) {
+        return const Left(CacheFailure('الخطة غير موجودة'));
+      }
+      final activated = HifzPlanModel.fromEntity(matches.first);
       await localDataSource.cacheCurrentPlan(activated);
       return Right(activated);
     }
@@ -200,9 +224,10 @@ class HifzRepositoryImpl implements HifzRepository {
   Future<Either<Failure, Unit>> deletePlan(int planId) async {
     try {
       await remoteDataSource.deletePlan(planId);
-      return const Right(unit);
-    } catch (e) {
-      return const Right(unit);
+    } catch (_) {
+      // Allow offline cache deletion even when server is unreachable
     }
+    await localDataSource.deleteCachedPlan(planId);
+    return const Right(unit);
   }
 }

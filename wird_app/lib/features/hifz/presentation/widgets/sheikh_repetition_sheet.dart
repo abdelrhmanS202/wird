@@ -41,7 +41,7 @@ class _SheikhRepetitionSheetState extends State<SheikhRepetitionSheet> {
   List<AyahItem> _ayahs = [];
   int _currentAyahIndex = 0;
   int _currentAyahRepeat = 1;
-  int _blockRepeatCount = 1;
+  int _blockRepeatCount = 0;
 
   bool _isPlaying = false;
   bool _isEchoing = false;
@@ -186,6 +186,7 @@ class _SheikhRepetitionSheetState extends State<SheikhRepetitionSheet> {
           _playCurrentAyah();
         } else {
           setState(() {
+            _blockRepeatCount++;
             _isPlaying = false;
           });
         }

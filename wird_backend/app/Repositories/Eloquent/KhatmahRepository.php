@@ -63,7 +63,6 @@ class KhatmahRepository implements KhatmahRepositoryInterface
         $this->deactivatePreviousActive($khatmah->user_id);
         $khatmah->update([
             'is_active' => true,
-            'is_completed' => false,
         ]);
         return $khatmah->fresh();
     }

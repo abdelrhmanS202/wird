@@ -54,8 +54,34 @@
         </div>
 
         <div class="step-box">
-            <div class="step-title">الخيار الثاني: تقديم طلب حذف عبر البريد الإلكتروني</div>
-            <p>إذا قمت بإلغاء تثبيت التطبيق وترغب في حذف بياناتك من الخادم مباشرة، أرسل رسالة من البريد الإلكتروني المسجل في حسابك إلى:</p>
+            <div class="step-title">الخيار الثاني: الحذف الفوري عبر الويب (بدون فتح التطبيق)</div>
+            <p>إذا قمت بإلغاء تثبيت التطبيق وترغب في حذف حسابك وبياناتك فوراً، أدخل البريد الإلكتروني وكلمة المرور المسجلين في حسابك:</p>
+
+            @if (session('status'))
+                <div style="background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); color: #A7F3D0; border-radius: 12px; padding: 12px 16px; margin: 14px 0; font-weight: 700;">
+                    {{ session('status') }}
+                </div>
+            @endif
+
+            @if ($errors->any())
+                <div style="background: rgba(229, 57, 53, 0.14); border: 1px solid rgba(229, 57, 53, 0.45); color: #FFCDD2; border-radius: 12px; padding: 12px 16px; margin: 14px 0;">
+                    {{ $errors->first() }}
+                </div>
+            @endif
+
+            <form id="delete-account-form" method="POST" action="/delete-account" style="margin-top: 14px; display: flex; flex-direction: column; gap: 12px;">
+                @csrf
+                <input type="email" name="email" value="{{ old('email') }}" required placeholder="البريد الإلكتروني المسجل" style="width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16); background: rgba(0,0,0,0.25); color: #fff; font-size: 14px;">
+                <input type="password" name="password" required placeholder="كلمة المرور" style="width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16); background: rgba(0,0,0,0.25); color: #fff; font-size: 14px;">
+                <div>
+                    <button type="submit" class="btn-delete">حذف الحساب نهائياً الآن</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="step-box">
+            <div class="step-title">الخيار الثالث: تقديم طلب حذف عبر البريد الإلكتروني (لحسابات Google)</div>
+            <p>إذا سجلت الدخول عبر حساب Google ولم تكن لديك كلمة مرور محلية، أرسل رسالة من البريد الإلكتروني المسجل في حسابك إلى:</p>
             <p style="direction: ltr; text-align: right; font-weight: bold; color: var(--accent);">
                 support@ordrna.com
             </p>
@@ -64,8 +90,9 @@
 
         <div style="background: rgba(229, 57, 53, 0.1); border: 1px solid rgba(229, 57, 53, 0.3); border-radius: 12px; padding: 14px 18px; margin-top: 24px;">
             <strong style="color: #FF8A80;">ما الذي يتم حذفه؟</strong>
-            <p style="margin-top: 6px; font-size: 13.5px; margin-bottom: 0;">يتم حذف: الاسم، البريد الإلكتروني، سجلات القراءة والختمات، الأوراد المخصصة، سجلات محاسبة النفس، وإحصائيات الحفظ. لا نحتفظ بأي نسخة احتياطية من بياناتك بعد إتمام الحذف.</p>
+            <p style="margin-top: 6px; font-size: 13.5px; margin-bottom: 0;">يتم حذف: الاسم، البريد الإلكتروني، سجلات القراءة والختمات، الأوراد المخصصة، سجلات التسبيح ومحاسبة النفس، إحصائيات الحفظ، إعدادات الصلاة والحماية، وأي ملفات صوتية مخصصة قمت برفعها. لا نحتفظ بأي نسخة احتياطية من بياناتك بعد إتمام الحذف.</p>
         </div>
     </div>
+    <script src="{{ asset('js/delete-account.js') }}" defer></script>
 </body>
 </html>

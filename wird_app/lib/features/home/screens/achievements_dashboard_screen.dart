@@ -48,19 +48,22 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
   Future<void> _loadDashboard() async {
     setState(() => _isLoading = true);
 
-    try {
-      await di.sl<OfflineSyncService>().syncPendingData();
-      final res = await di.sl<ApiConsumer>().get(ApiEndpoints.analyticsDashboard);
-      if (res != null && res['status'] == true && res['data'] is Map<String, dynamic>) {
-        if (mounted) {
-          setState(() {
-            _data = Map<String, dynamic>.from(res['data'] as Map);
-            _isLoading = false;
-          });
+    final api = di.sl<ApiConsumer>();
+    if (api.hasToken) {
+      try {
+        await di.sl<OfflineSyncService>().syncPendingData();
+        final res = await api.get(ApiEndpoints.analyticsDashboard);
+        if (res != null && res['status'] == true && res['data'] is Map<String, dynamic>) {
+          if (mounted) {
+            setState(() {
+              _data = Map<String, dynamic>.from(res['data'] as Map);
+              _isLoading = false;
+            });
+          }
+          return;
         }
-        return;
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
 
     // Offline fallback using local SharedPreferences (wirds, tasbih, adhkar, audit, protection events)
     final prefs = di.sl<SharedPreferences>();
@@ -153,6 +156,7 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
         'tasbih_count': dayTasbih,
         'tasbih_goal_met': dayTasbih >= 500,
         'audit_score': dayAudit,
+        'audit_max_score': 9,
         'protection_events_count': evCount,
         'protection_targets': dayEvents.map((e) => e['target']).where((t) => t != null).toList(),
       });
@@ -175,6 +179,7 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
             'tasbih_target': 500,
             'tasbih_milestone_reached': tasbihCount >= 500,
             'audit_score': auditScore,
+            'audit_max_score': 9,
             'sabah_adhkar_completed': sabahDone,
             'masaa_adhkar_completed': masaaDone,
             'adhkar_points': adhkarPoints,
@@ -235,12 +240,33 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
   }
 
   int _localAuditScore(SharedPreferences prefs, String dateStr) {
-    const keys = ['prayers', 'wird', 'dhikr', 'gaze', 'witr'];
+    const keys = [
+      'prayers',
+      'sunnah',
+      'wird',
+      'dhikr',
+      'gaze',
+      'charity',
+      'family',
+      'witr',
+      'forgiveness',
+    ];
     int score = 0;
     for (final k in keys) {
       if (prefs.getBool('spiritual_audit_${dateStr}_$k') == true) score++;
     }
     return score;
+  }
+
+  int _resolveAuditMaxScore(Map<String, dynamic> map) {
+    final explicit = (map['audit_max_score'] as num?)?.toInt();
+    if (explicit != null && explicit > 0) return explicit;
+    final todayExplicit = (_data?['today'] is Map)
+        ? ((_data!['today'] as Map)['audit_max_score'] as num?)?.toInt()
+        : null;
+    if (todayExplicit != null && todayExplicit > 0) return todayExplicit;
+    final score = (map['audit_score'] as num?)?.toInt() ?? 0;
+    return score > 5 ? 9 : (map.containsKey('audit_max_score') ? 9 : 5);
   }
 
   // Semantic Night/Light palette helpers (restrained, high-contrast, no AI neon)
@@ -504,6 +530,7 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
     final pagesRead = (today['pages_read'] as num?)?.toInt() ?? 0;
     final tasbihCount = (today['tasbih_count'] as num?)?.toInt() ?? 0;
     final auditScore = (today['audit_score'] as num?)?.toInt() ?? 0;
+    final auditMax = (today['audit_max_score'] as num?)?.toInt() ?? (auditScore > 5 ? 9 : 5);
     final adhkarPoints = (today['adhkar_points'] as num?)?.toInt() ?? 0;
     final sabahDone = today['sabah_adhkar_completed'] == true;
     final masaaDone = today['masaa_adhkar_completed'] == true;
@@ -526,7 +553,7 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
         _statCard(context.tr('dash_today_wirds'), '$wirdsDone / $wirdsTotal', Icons.task_alt_rounded, isDark),
         _statCard(context.tr('dash_pages_read'), '$pagesRead ${context.tr('page_unit')}', Icons.menu_book_rounded, isDark),
         _statCard(context.tr('dash_today_tasbih'), '$tasbihCount', Icons.fingerprint_rounded, isDark),
-        _statCard(context.tr('dash_audit'), '$auditScore / 5', Icons.verified_rounded, isDark),
+        _statCard(context.tr('dash_audit'), '$auditScore / $auditMax', Icons.verified_rounded, isDark),
         _statCard(context.tr('dash_sabah_masaa'), adhkarStatusText, Icons.wb_sunny_outlined, isDark),
       ],
     );
@@ -998,6 +1025,7 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
     final pages = (day['pages_read'] as num?)?.toInt() ?? 0;
     final tasbih = (day['tasbih_count'] as num?)?.toInt() ?? 0;
     final audit = (day['audit_score'] as num?)?.toInt() ?? 0;
+    final auditMax = _resolveAuditMaxScore(day);
 
     showModalBottomSheet(
       context: context,
@@ -1022,7 +1050,7 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
               ),
               const SizedBox(height: 6),
               Text(
-                '${context.tr('dash_pages_short')} $pages  •  ${context.tr('dash_tasbih_unit')}: $tasbih  •  ${context.tr('dash_audit_short')} $audit/5',
+                '${context.tr('dash_pages_short')} $pages  •  ${context.tr('dash_tasbih_unit')}: $tasbih  •  ${context.tr('dash_audit_short')} $audit/$auditMax',
                 style: GoogleFonts.rubik(
                   fontSize: 12.5,
                   color: _mutedText(isDark),
@@ -1291,6 +1319,7 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
         final tasbih = (item['tasbih_count'] as num?)?.toInt() ?? 0;
         final goalMet = item['tasbih_goal_met'] == true;
         final audit = (item['audit_score'] as num?)?.toInt() ?? 0;
+        final auditMax = _resolveAuditMaxScore(item);
 
         return Container(
           margin: const EdgeInsets.only(bottom: 8),
@@ -1319,7 +1348,7 @@ class _AchievementsDashboardScreenState extends State<AchievementsDashboardScree
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${context.tr('dash_wirds_short')} $wirds  •  ${context.tr('dash_pages_short')} $pages  •  ${context.tr('dash_audit_short')} $audit/5',
+                      '${context.tr('dash_wirds_short')} $wirds  •  ${context.tr('dash_pages_short')} $pages  •  ${context.tr('dash_audit_short')} $audit/$auditMax',
                       style: GoogleFonts.rubik(
                         fontSize: 11.5,
                         color: _mutedText(isDark),

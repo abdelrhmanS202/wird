@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -33,6 +34,8 @@ class RingtoneService {
   static const MethodChannel _channel = MethodChannel('com.wird.app/system_permissions');
 
   final AudioPlayer _player = AudioPlayer();
+  StreamSubscription<void>? _completeSub;
+  Timer? _systemPreviewTimer;
   String? _currentlyPlayingId;
 
   static const List<RingtoneItem> availableRingtones = [
@@ -198,18 +201,31 @@ class RingtoneService {
     await stopPreview();
 
     if (ringtone.assetPath.isEmpty) {
-      // System default preview via MethodChannel
+      // System default preview via MethodChannel (auto-completes after 4 seconds)
       if (!kIsWeb && Platform.isAndroid) {
         try {
+          _currentlyPlayingId = ringtone.id;
           await _channel.invokeMethod('playSystemAlarmPreview');
-        } catch (_) {}
+          _systemPreviewTimer = Timer(const Duration(seconds: 4), () {
+            _currentlyPlayingId = null;
+            onCompleted?.call();
+          });
+          return;
+        } catch (_) {
+          _currentlyPlayingId = null;
+          onCompleted?.call();
+          return;
+        }
       }
+      _currentlyPlayingId = null;
+      onCompleted?.call();
       return;
     }
 
     try {
       _currentlyPlayingId = ringtone.id;
-      _player.onPlayerComplete.listen((_) {
+      await _completeSub?.cancel();
+      _completeSub = _player.onPlayerComplete.listen((_) {
         _currentlyPlayingId = null;
         if (onCompleted != null) onCompleted();
       });
@@ -217,11 +233,16 @@ class RingtoneService {
       await _player.play(AssetSource(ringtone.assetPath));
     } catch (_) {
       _currentlyPlayingId = null;
+      onCompleted?.call();
     }
   }
 
   Future<void> stopPreview() async {
     _currentlyPlayingId = null;
+    _systemPreviewTimer?.cancel();
+    _systemPreviewTimer = null;
+    await _completeSub?.cancel();
+    _completeSub = null;
     try {
       await _player.stop();
     } catch (_) {}

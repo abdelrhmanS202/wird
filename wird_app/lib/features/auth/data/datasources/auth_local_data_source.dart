@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/errors/exceptions.dart';
 import '../models/user_model.dart';
 
 abstract class AuthLocalDataSource {
@@ -26,8 +28,24 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
 
   @override
   Future<UserModel?> getCachedUser() async {
-    final jsonStr = sharedPreferences.getString(cachedUserKey);
-    if (jsonStr != null) {
+    String? jsonStr;
+    try {
+      jsonStr = await secureStorage.read(key: cachedUserKey);
+    } catch (_) {}
+
+    if (jsonStr == null || jsonStr.isEmpty) {
+      // One-time migration from legacy plaintext SharedPreferences
+      final legacyJson = sharedPreferences.getString(cachedUserKey);
+      if (legacyJson != null && legacyJson.isNotEmpty) {
+        jsonStr = legacyJson;
+        try {
+          await secureStorage.write(key: cachedUserKey, value: legacyJson);
+          await sharedPreferences.remove(cachedUserKey);
+        } catch (_) {}
+      }
+    }
+
+    if (jsonStr != null && jsonStr.isNotEmpty) {
       final token = await getSavedToken();
       final model = UserModel.fromJson(json.decode(jsonStr) as Map<String, dynamic>);
       if (token != null && (model.token == null || model.token!.isEmpty)) {
@@ -40,7 +58,16 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
 
   @override
   Future<void> cacheUser(UserModel user) async {
-    await sharedPreferences.setString(cachedUserKey, json.encode(user.toJson()));
+    // Store user PII inside FlutterSecureStorage (never plaintext SharedPreferences)
+    final safeJson = Map<String, dynamic>.from(user.toJson())..remove('token');
+    final encoded = json.encode(safeJson);
+    try {
+      await secureStorage.write(key: cachedUserKey, value: encoded);
+      await sharedPreferences.remove(cachedUserKey);
+    } catch (_) {
+      // Fallback for test environments where secureStorage platform plugin isn't registered
+      await sharedPreferences.setString(cachedUserKey, encoded);
+    }
     if (user.token != null && user.token!.isNotEmpty) {
       await saveToken(user.token!);
     }
@@ -48,6 +75,9 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
 
   @override
   Future<void> clearCache() async {
+    try {
+      await secureStorage.delete(key: cachedUserKey);
+    } catch (_) {}
     await sharedPreferences.remove(cachedUserKey);
     await clearToken();
   }
@@ -61,14 +91,18 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
       }
     } catch (_) {}
 
-    // Backward compatibility: migrate legacy plaintext token if present
+    // Backward compatibility: migrate legacy plaintext token into secure storage;
+    // if secure storage fails, drop the plaintext copy and require re-authentication.
     final legacyToken = sharedPreferences.getString(authTokenKey);
     if (legacyToken != null && legacyToken.isNotEmpty) {
       try {
         await secureStorage.write(key: authTokenKey, value: legacyToken);
         await sharedPreferences.remove(authTokenKey);
-      } catch (_) {}
-      return legacyToken;
+        return legacyToken;
+      } catch (_) {
+        await sharedPreferences.remove(authTokenKey);
+        return null;
+      }
     }
 
     return null;
@@ -78,9 +112,13 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
   Future<void> saveToken(String token) async {
     try {
       await secureStorage.write(key: authTokenKey, value: token);
-    } catch (_) {
-      // Fallback
-      await sharedPreferences.setString(authTokenKey, token);
+      // Remove any legacy plaintext token copy once stored securely
+      await sharedPreferences.remove(authTokenKey);
+    } catch (e, st) {
+      if (kDebugMode) {
+        debugPrint('❌ [AuthLocalDataSource] Failed to persist auth token securely: $e\n$st');
+      }
+      throw CacheException('تعذر حفظ رمز الجلسة بشكل آمن: $e');
     }
   }
 

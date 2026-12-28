@@ -17,10 +17,14 @@ class KhatmahResource extends JsonResource
         if ($isCompleted) {
             $progressPercentage = 100.0;
             $remainingPages = 0;
+            $todayStartPage = 0;
+            $todayEndPage = 0;
         } else {
             $readSoFar = max(0, $currentPage - $startPage);
             $progressPercentage = min(99.9, round(($readSoFar / $totalToRead) * 100, 1));
             $remainingPages = max(0, 604 - $currentPage + 1);
+            $todayStartPage = $currentPage;
+            $todayEndPage = min(604, $currentPage + max(1, (int) $this->daily_target_pages) - 1);
         }
 
         return [
@@ -30,8 +34,8 @@ class KhatmahResource extends JsonResource
             'start_page' => $this->start_page,
             'current_page' => $this->current_page,
             'daily_target_pages' => $this->daily_target_pages,
-            'today_start_page' => $this->current_page,
-            'today_end_page' => min(604, $this->current_page + $this->daily_target_pages - 1),
+            'today_start_page' => $todayStartPage,
+            'today_end_page' => $todayEndPage,
             'remaining_pages' => $remainingPages,
             'progress_percentage' => $progressPercentage,
             'start_date' => $this->start_date?->toDateString(),

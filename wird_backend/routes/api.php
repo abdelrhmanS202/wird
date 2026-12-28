@@ -15,20 +15,19 @@ use App\Http\Controllers\Api\V1\WirdController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
-    // Public Auth with Brute-Force Rate Limiting (10 attempts per minute)
-    Route::middleware('throttle:10,1')->group(function () {
+    // Public Auth with Composite Rate Limiting (email + IP)
+    Route::middleware('throttle:auth-login')->group(function () {
         Route::post('/auth/register', [AuthController::class, 'register']);
         Route::post('/auth/login', [AuthController::class, 'login']);
         Route::post('/auth/google', [AuthController::class, 'googleLogin']);
     });
 
-    // Online Quran Voice Recitation Proxy (rate-limited, keeps GROQ_API_KEY server-side)
-    Route::middleware('throttle:120,1')->group(function () {
-        Route::post('/quran/transcribe', [QuranTranscriptionController::class, 'transcribe']);
-    });
-
     // Authenticated Routes Protected with Sanctum & Rate Limiting
     Route::middleware(['auth:sanctum', 'throttle:120,1'])->group(function () {
+        // Online Quran Voice Recitation Proxy (authenticated + strict throttle, keeps GROQ_API_KEY server-side)
+        Route::post('/quran/transcribe', [QuranTranscriptionController::class, 'transcribe'])
+            ->middleware('throttle:15,1');
+
         // User Profile & Settings
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::put('/auth/profile', [AuthController::class, 'updateProfile']);
@@ -51,12 +50,15 @@ Route::prefix('v1')->group(function () {
         // Prayer & Adhan Settings (Per-User Sound & Behavior Preferences)
         Route::get('/prayer/settings', [PrayerSettingController::class, 'getSettings']);
         Route::put('/prayer/settings', [PrayerSettingController::class, 'updateSettings']);
-        Route::post('/prayer/custom-audio', [PrayerSettingController::class, 'uploadCustomAudio']);
+        Route::post('/prayer/custom-audio', [PrayerSettingController::class, 'uploadCustomAudio'])
+            ->middleware('throttle:10,1');
 
         // Reusable Custom Audio Library (Adhan, Pre-Prayer, General Dhikr, Wird)
         Route::get('/custom-audios', [CustomAudioController::class, 'index']);
-        Route::post('/custom-audios', [CustomAudioController::class, 'store']);
-        Route::delete('/custom-audios/{id}', [CustomAudioController::class, 'destroy']);
+        Route::post('/custom-audios', [CustomAudioController::class, 'store'])
+            ->middleware('throttle:10,1');
+        Route::get('/custom-audios/{id}/stream', [CustomAudioController::class, 'stream'])->whereNumber('id');
+        Route::delete('/custom-audios/{id}', [CustomAudioController::class, 'destroy'])->whereNumber('id');
 
         // Khatmah Routes
         Route::get('/khatmahs', [KhatmahController::class, 'index']);
@@ -64,18 +66,18 @@ Route::prefix('v1')->group(function () {
         Route::get('/khatmahs/logs', [KhatmahController::class, 'logs']);
         Route::post('/khatmahs', [KhatmahController::class, 'store']);
         Route::post('/khatmahs/progress', [KhatmahController::class, 'logProgress']);
-        Route::post('/khatmahs/{id}/activate', [KhatmahController::class, 'activate']);
-        Route::delete('/khatmahs/{id}', [KhatmahController::class, 'destroy']);
+        Route::post('/khatmahs/{id}/activate', [KhatmahController::class, 'activate'])->whereNumber('id');
+        Route::delete('/khatmahs/{id}', [KhatmahController::class, 'destroy'])->whereNumber('id');
 
         // Wirds Routes
         Route::get('/wirds', [WirdController::class, 'index']);
         Route::get('/wirds/logs', [WirdController::class, 'logs']);
         Route::post('/wirds', [WirdController::class, 'store']);
-        Route::put('/wirds/{id}', [WirdController::class, 'update']);
-        Route::post('/wirds/{id}/toggle-complete', [WirdController::class, 'toggleComplete']);
-        Route::post('/wirds/{id}/progress', [WirdController::class, 'logProgress']);
-        Route::post('/wirds/{id}/pending-pledge', [WirdController::class, 'setPendingPledge']);
-        Route::delete('/wirds/{id}', [WirdController::class, 'destroy']);
+        Route::put('/wirds/{id}', [WirdController::class, 'update'])->whereNumber('id');
+        Route::post('/wirds/{id}/toggle-complete', [WirdController::class, 'toggleComplete'])->whereNumber('id');
+        Route::post('/wirds/{id}/progress', [WirdController::class, 'logProgress'])->whereNumber('id');
+        Route::post('/wirds/{id}/pending-pledge', [WirdController::class, 'setPendingPledge'])->whereNumber('id');
+        Route::delete('/wirds/{id}', [WirdController::class, 'destroy'])->whereNumber('id');
         Route::delete('/wirds', [WirdController::class, 'destroyAll']);
 
         // Hifz Routes
@@ -83,9 +85,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/hifz/current', [HifzController::class, 'current']);
         Route::get('/hifz/sessions', [HifzController::class, 'sessions']);
         Route::post('/hifz/plans', [HifzController::class, 'store']);
-        Route::post('/hifz/plans/{id}/activate', [HifzController::class, 'activate']);
+        Route::post('/hifz/plans/{id}/activate', [HifzController::class, 'activate'])->whereNumber('id');
         Route::post('/hifz/sessions', [HifzController::class, 'recordSession']);
-        Route::delete('/hifz/plans/{id}', [HifzController::class, 'destroy']);
+        Route::delete('/hifz/plans/{id}', [HifzController::class, 'destroy'])->whereNumber('id');
 
         // Offline-First Sync Endpoint
         Route::post('/sync', [SyncController::class, 'sync']);

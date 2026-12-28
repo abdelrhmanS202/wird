@@ -19,19 +19,18 @@ class WirdRepositoryImpl implements WirdRepository {
   });
 
   List<WirdModel> _deduplicateModels(List<WirdModel> list) {
-    final seen = <String>{};
+    final seenIds = <int>{};
+    final seenKeys = <String>{};
     final result = <WirdModel>[];
     for (final w in list) {
-      if (w.id == 102 || w.title == 'سلسلة نافعة على يوتيوب') continue;
       final type = w.type.toLowerCase().trim();
       final title = w.title.toLowerCase().trim();
-      final key = ['quran', 'adhkar', 'hadith', 'sleep', 'reading'].contains(type)
-          ? type
-          : '$type:$title';
-      if (!seen.contains(key)) {
-        seen.add(key);
-        result.add(w);
-      }
+      final key = '$type:$title';
+      if (w.id > 0 && seenIds.contains(w.id)) continue;
+      if (seenKeys.contains(key)) continue;
+      if (w.id > 0) seenIds.add(w.id);
+      seenKeys.add(key);
+      result.add(w);
     }
     return result;
   }
@@ -60,7 +59,8 @@ class WirdRepositoryImpl implements WirdRepository {
 
   @override
   Future<Either<Failure, WirdEntity>> createWird(Map<String, dynamic> data) async {
-    final generatedId = data['id'] as int? ?? DateTime.now().millisecondsSinceEpoch;
+    // Use a 32-bit negative temporary ID so Android PendingIntent / notification IDs never overflow
+    final generatedId = data['id'] as int? ?? -((DateTime.now().millisecondsSinceEpoch % 1000000000) + 1);
     final mapWithId = Map<String, dynamic>.from(data);
     mapWithId['id'] = generatedId;
     final localWird = WirdModel.fromJson(mapWithId);
@@ -74,9 +74,8 @@ class WirdRepositoryImpl implements WirdRepository {
         ...currentCached.where((w) =>
             w.id != generatedId &&
             w.id != remoteWird.id &&
-            (w.type != remoteWird.type ||
-                !['quran', 'adhkar', 'hadith', 'sleep', 'reading']
-                    .contains(remoteWird.type.toLowerCase()))),
+            !(w.type.toLowerCase().trim() == remoteWird.type.toLowerCase().trim() &&
+                w.title.toLowerCase().trim() == remoteWird.title.toLowerCase().trim())),
       ]);
       await localDataSource.cacheWirds(updatedList);
       return Right(remoteWird);
@@ -86,14 +85,13 @@ class WirdRepositoryImpl implements WirdRepository {
         localWird,
         ...currentCached.where((w) =>
             w.id != generatedId &&
-            (w.type != localWird.type ||
-                !['quran', 'adhkar', 'hadith', 'sleep', 'reading']
-                    .contains(localWird.type.toLowerCase()))),
+            !(w.type.toLowerCase().trim() == localWird.type.toLowerCase().trim() &&
+                w.title.toLowerCase().trim() == localWird.title.toLowerCase().trim())),
       ]);
       await localDataSource.cacheWirds(updatedList);
       final queuePayload = Map<String, dynamic>.from(mapWithId);
-      queuePayload['client_id'] = generatedId;
-      offlineSyncService?.enqueueCreatedWird(queuePayload);
+      queuePayload['client_id'] = generatedId.toString();
+      await offlineSyncService?.enqueueCreatedWird(queuePayload);
       return Right(localWird);
     }
   }
@@ -169,6 +167,7 @@ class WirdRepositoryImpl implements WirdRepository {
             isCompletedToday: result,
             todayCompletedFromPage: result ? w.todayStartPage : null,
             todayCompletedToPage: result ? w.todayEndPage : null,
+            clearTodayCompletedPages: !result,
           );
         }
         return w;
@@ -185,6 +184,7 @@ class WirdRepositoryImpl implements WirdRepository {
             isCompletedToday: newStatus,
             todayCompletedFromPage: newStatus ? w.todayStartPage : null,
             todayCompletedToPage: newStatus ? w.todayEndPage : null,
+            clearTodayCompletedPages: !newStatus,
           );
         }
         return w;
@@ -210,7 +210,7 @@ class WirdRepositoryImpl implements WirdRepository {
     final current = await localDataSource.getCachedWirds();
     final isQuran = current.any((w) => w.id == wirdId && w.type == 'quran');
     final maxPage = isQuran ? 604 : 10000;
-    final nextPage = (toPage + 1).clamp(1, maxPage);
+    final nextPage = (isQuran && toPage >= 604) ? 1 : (toPage + 1).clamp(1, maxPage);
     final now = DateTime.now();
     final todayStr = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
 
@@ -222,7 +222,7 @@ class WirdRepositoryImpl implements WirdRepository {
         'notes': notes,
       });
     } catch (_) {
-      offlineSyncService?.enqueueWirdLog(
+      await offlineSyncService?.enqueueWirdLog(
         wirdId: wirdId,
         fromPage: fromPage,
         toPage: toPage,

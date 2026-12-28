@@ -90,8 +90,20 @@ void main() {
     });
 
     test('WirdPursuitService manages persistent pursuit state and clearing', () async {
+      final now = DateTime.now();
+      final todayStr = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+
+      // Stale flag from a previous day must not remain active today
       SharedPreferences.setMockInitialValues({
         'quran_wird_pursuit_active': true,
+        'quran_wird_pursuit_date': '2020-01-01',
+      });
+      expect(await WirdPursuitService.isPursuitActive(), isFalse);
+
+      // Active flag dated today should be active until cleared
+      SharedPreferences.setMockInitialValues({
+        'quran_wird_pursuit_active': true,
+        'quran_wird_pursuit_date': todayStr,
       });
 
       expect(await WirdPursuitService.isPursuitActive(), isTrue);

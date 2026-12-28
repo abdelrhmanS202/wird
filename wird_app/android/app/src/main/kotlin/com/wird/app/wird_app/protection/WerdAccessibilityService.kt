@@ -3,20 +3,32 @@ package com.wird.app.wird_app.protection
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class WerdAccessibilityService : AccessibilityService() {
 
     companion object {
+        @Volatile
         var isServiceRunning = false
             private set
 
-        private val blockedPackages = mutableSetOf<String>()
-        private val temptationPackages = mutableSetOf<String>()
+        @Volatile
+        var isGuardEnabled = true
+
+        private val blockedPackages = CopyOnWriteArraySet<String>()
+        private val temptationPackages = CopyOnWriteArraySet<String>()
+        @Volatile
         private var lastInterceptedPackage: String? = null
-        private var lastInterceptTime: Long = 0
+        @Volatile
+        private var lastInterceptTime: Long = 0L
 
         fun updateBlockedPackages(packages: Collection<String>) {
             blockedPackages.clear()
@@ -37,37 +49,9 @@ class WerdAccessibilityService : AccessibilityService() {
         }
     }
 
-    private val socialPackages = setOf(
-        "com.instagram.android",
-        "com.instagram.lite",
-        "com.facebook.katana",
-        "com.facebook.orca",
-        "com.facebook.lite",
-        "com.facebook.mlite",
-        "com.zhiliaoapp.musically",
-        "com.ss.android.ugc.trill",
-        "com.zhiliao.musically",
-        "com.google.android.youtube",
-        "com.google.android.apps.youtube.music",
-        "com.twitter.android",
-        "com.twitter.android.lite",
-        "com.snapchat.android",
-        "com.reddit.frontpage",
-        "com.pinterest",
-        "com.instagram.barcelona", // Threads
-        "com.netflix.mediaclient",
-        "tv.twitch.android.app",
-        "com.kwai.video"
-    )
+    private val socialPackages = SocialPackagesCatalog.SOCIAL_PACKAGES
 
-    private val socialDomains = listOf(
-        "facebook.com", "fb.com", "m.facebook.com",
-        "instagram.com", "tiktok.com",
-        "youtube.com", "m.youtube.com", "youtu.be",
-        "twitter.com", "x.com",
-        "snapchat.com", "reddit.com", "threads.net",
-        "netflix.com", "twitch.tv"
-    )
+    private val socialDomains = SocialPackagesCatalog.SOCIAL_DOMAINS
 
     private val supportedBrowsers = setOf(
         "com.android.chrome",
@@ -83,9 +67,6 @@ class WerdAccessibilityService : AccessibilityService() {
         "com.huawei.browser",
         "com.mi.globalbrowser"
     )
-
-    private var lastBrowserCheckTime: Long = 0
-    private var lastAppStoreCheckTime: Long = 0
 
     private val appStoreAndInstallers = setOf(
         "com.android.vending", // Google Play Store
@@ -109,127 +90,82 @@ class WerdAccessibilityService : AccessibilityService() {
         "com.oppo.launcher"
     )
 
-    private val communicationPackages = setOf(
-        "com.whatsapp",
-        "com.whatsapp.w4b",
-        "org.telegram.messenger",
-        "com.google.android.apps.messaging",
-        "com.android.mms",
-        "com.google.android.gm"
-    )
-
-    private val verifiedSafePackages = mutableSetOf<String>()
-    private val autoBlockedAdultPackages = mutableSetOf<String>()
-
-    private fun isAdultApp(pkgName: String): Pair<Boolean, String?> {
-        if (autoBlockedAdultPackages.contains(pkgName)) return Pair(true, pkgName)
-        if (verifiedSafePackages.contains(pkgName) || systemSafePackages.contains(pkgName)) return Pair(false, null)
-
-        // 1. Check package name string directly
-        val (pkgMatch, pkgTerm) = ProtectionKeywordMatcher.matchesText(pkgName.replace('.', ' ').replace('_', ' '))
-        if (pkgMatch) {
-            autoBlockedAdultPackages.add(pkgName)
-            return Pair(true, pkgTerm)
-        }
-
-        // 2. Check app display name / label from PackageManager
-        try {
-            val appInfo = packageManager.getApplicationInfo(pkgName, 0)
-            val label = packageManager.getApplicationLabel(appInfo).toString()
-            val (labelMatch, labelTerm) = ProtectionKeywordMatcher.matches(label)
-            if (labelMatch) {
-                autoBlockedAdultPackages.add(pkgName)
-                return Pair(true, label)
-            }
-        } catch (e: Exception) {}
-
-        verifiedSafePackages.add(pkgName)
-        return Pair(false, null)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var matcherExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "WerdAccessibilityMatcher").apply { isDaemon = true }
     }
+
+    @Volatile
+    private var lastBrowserCheckTime: Long = 0L
+    @Volatile
+    private var lastAppStoreCheckTime: Long = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         isServiceRunning = true
 
-        // Load initially saved blocked apps from shared preferences
+        if (matcherExecutor.isShutdown) {
+            matcherExecutor = Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "WerdAccessibilityMatcher").apply { isDaemon = true }
+            }
+        }
+
+        // Load saved protection state from SharedPreferences
         val prefs = getSharedPreferences("wird_protection_prefs", Context.MODE_PRIVATE)
+        isGuardEnabled = prefs.getBoolean("guard_enabled", true)
+
         val savedApps = prefs.getStringSet("blocked_packages", emptySet()) ?: emptySet()
+        blockedPackages.clear()
         blockedPackages.addAll(savedApps)
 
-        // Load initially saved temptation apps
         val savedTemptation = prefs.getStringSet("temptation_packages", emptySet()) ?: emptySet()
+        temptationPackages.clear()
         temptationPackages.addAll(savedTemptation)
 
-        // Load initially saved keywords
         val savedKeywords = prefs.getStringSet("blocked_keywords", null)
-        if (savedKeywords != null && savedKeywords.isNotEmpty()) {
+        if (!savedKeywords.isNullOrEmpty()) {
             ProtectionKeywordMatcher.setCustomKeywords(savedKeywords)
         }
 
-        // Load initially saved domains
         val savedDomains = prefs.getStringSet("blocked_domains", null)
-        if (savedDomains != null && savedDomains.isNotEmpty()) {
+        if (!savedDomains.isNullOrEmpty()) {
             ProtectionKeywordMatcher.setCustomDomains(savedDomains)
         }
 
-        // Configure accessibility event listening
-        // Listens to WINDOW_STATE_CHANGED (app switch / page nav), VIEW_TEXT_CHANGED (keystrokes in input),
-        // and WINDOW_CONTENT_CHANGED (live web page search / AJAX updates in Google)
-        serviceInfo = AccessibilityServiceInfo().apply {
-            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
-                    AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or
-                    AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-            feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-            flags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-            notificationTimeout = 50
-        }
+        // Mutate existing serviceInfo so XML attributes (canRetrieveWindowContent, etc.) are preserved
+        val info = serviceInfo ?: AccessibilityServiceInfo()
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        info.notificationTimeout = 150
+        serviceInfo = info
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
+        if (event == null || !isGuardEnabled) return
+
+        // CRITICAL PRIVACY GUARD: Never inspect password fields or password events
+        if (event.isPassword) return
 
         val pkgName = event.packageName?.toString() ?: return
         if (pkgName == packageName) return // Ignore Werd itself
         if (systemSafePackages.contains(pkgName)) return // Ignore system core UI
 
-        // 0. Auto-block Apps with Inappropriate Name or Package (0ms check)
-        val (isAdult, adultTerm) = isAdultApp(pkgName)
-        if (isAdult) {
-            val now = System.currentTimeMillis()
-            if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 3000) {
-                lastInterceptedPackage = pkgName
-                lastInterceptTime = now
-
-                performGlobalAction(GLOBAL_ACTION_HOME)
-                val label = try {
-                    val appInfo = packageManager.getApplicationInfo(pkgName, 0)
-                    packageManager.getApplicationLabel(appInfo).toString()
-                } catch (e: Exception) {
-                    pkgName
-                }
-                SpiritualInterruptionActivity.launch(
-                    this,
-                    "تطبيق غير لائق تم حظره تلقائياً لحمايتك 🛡️ ($label)",
-                    SpiritualInterruptionActivity.MODE_TEMPTATION
-                )
-                recordBlockMetric("adult_app_block_count")
-            }
-            return
-        }
-
         // 1. Instant Temptation / Adult Trigger App Blocking (24/7 Hard Interception)
         val isTemptationApp = temptationPackages.contains(pkgName) ||
-                (temptationPackages.contains("com.twitter.android") && (pkgName == "com.twitter.android.lite" || pkgName.contains("twitter")))
+            (temptationPackages.contains("com.twitter.android") && (pkgName == "com.twitter.android.lite" || pkgName.contains("twitter")))
         if (isTemptationApp) {
             val now = System.currentTimeMillis()
-            if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 3000) {
+            if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 3000L) {
                 lastInterceptedPackage = pkgName
                 lastInterceptTime = now
 
                 performGlobalAction(GLOBAL_ACTION_HOME)
                 SpiritualInterruptionActivity.launch(
                     this,
-                    "تطبيق مصنف كباب فتنة ومحتوى مخل 🛡️ ($pkgName)",
+                    "تطبيق ضمن قائمة الحماية والتصفح الآمن 🛡️ ($pkgName)",
                     SpiritualInterruptionActivity.MODE_TEMPTATION
                 )
                 recordBlockMetric("temptation_block_count")
@@ -237,24 +173,19 @@ class WerdAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 2. Instant App Blocking (General Blocked Apps)
+        // 2. Instant App Blocking (User-Selected Blocked Apps)
         if (blockedPackages.contains(pkgName)) {
             val now = System.currentTimeMillis()
-            if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 600) {
+            if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 600L) {
                 lastInterceptedPackage = pkgName
                 lastInterceptTime = now
 
-                // Immediately return user to home screen to close blocked app
                 performGlobalAction(GLOBAL_ACTION_HOME)
-
-                // Launch Spiritual Interruption screen
                 SpiritualInterruptionActivity.launch(
                     this,
                     pkgName,
                     SpiritualInterruptionActivity.MODE_TEMPTATION
                 )
-
-                // Record block event in native prefs
                 recordBlockMetric("app_block_count")
             }
             return
@@ -263,13 +194,15 @@ class WerdAccessibilityService : AccessibilityService() {
         // 3. Social Media Blocking during Prayer Times and Wird Times (0ms latency)
         val nativePrefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
         val customSocial = nativePrefs.getStringSet("custom_social_packages", emptySet<String>()) ?: emptySet<String>()
-        if (socialPackages.contains(pkgName) || customSocial.contains(pkgName)) {
+        val isMonitoredSocial = socialPackages.contains(pkgName) || customSocial.contains(pkgName)
+
+        if (isMonitoredSocial) {
             val blockDuringPrayer = nativePrefs.getBoolean("block_social_during_prayer", true)
             val prayerCheck = checkIsPrayerTimeNow(nativePrefs)
 
             if (prayerCheck.first && blockDuringPrayer) {
                 val now = System.currentTimeMillis()
-                if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 600) {
+                if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 600L) {
                     lastInterceptedPackage = pkgName
                     lastInterceptTime = now
 
@@ -290,7 +223,7 @@ class WerdAccessibilityService : AccessibilityService() {
 
             if (wirdCheck.first && blockDuringWird) {
                 val now = System.currentTimeMillis()
-                if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 600) {
+                if (pkgName != lastInterceptedPackage || (now - lastInterceptTime) > 600L) {
                     lastInterceptedPackage = pkgName
                     lastInterceptTime = now
 
@@ -325,15 +258,16 @@ class WerdAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 6. In-App UI Content Inspection for other third-party apps on window state changes
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !communicationPackages.contains(pkgName)) {
+        // 6. In-App UI Content Inspection STRICTLY restricted to monitored social packages
+        // NEVER scrape arbitrary third-party apps (banking, auth, messaging, healthcare, etc.)
+        if (isMonitoredSocial && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             handleInAppContentEvent(event, pkgName)
         }
     }
 
     private fun handleAppStoreEvent(event: AccessibilityEvent) {
         val now = System.currentTimeMillis()
-        if (now - lastAppStoreCheckTime < 200) return
+        if (now - lastAppStoreCheckTime < 200L) return
         lastAppStoreCheckTime = now
 
         val texts = mutableListOf<String>()
@@ -346,26 +280,49 @@ class WerdAccessibilityService : AccessibilityService() {
 
         val rootNode = rootInActiveWindow
         if (rootNode != null) {
-            collectStoreTexts(rootNode, texts, 0)
+            try {
+                collectStoreTexts(rootNode, texts, 0)
+            } finally {
+                recycleSafe(rootNode)
+            }
         }
 
-        for (text in texts) {
-            val (isMatch, matchedTerm) = ProtectionKeywordMatcher.matches(text)
-            if (isMatch) {
-                performGlobalAction(GLOBAL_ACTION_HOME)
-                SpiritualInterruptionActivity.launch(
-                    this,
-                    "تم منع تثبيت وتصفح محتوى غير لائق 🛡️ ($matchedTerm)",
-                    SpiritualInterruptionActivity.MODE_TEMPTATION
-                )
-                recordBlockMetric("store_install_prevented_count")
-                return
+        if (texts.isEmpty()) return
+        val snapshot = texts.toList()
+        submitMatcherTask {
+            for (text in snapshot) {
+                val (isMatch, matchedTerm) = ProtectionKeywordMatcher.matches(text)
+                if (isMatch) {
+                    mainHandler.post {
+                        val triggerNow = System.currentTimeMillis()
+                        if ((triggerNow - lastInterceptTime) > 2500L) {
+                            lastInterceptTime = triggerNow
+                            performGlobalAction(GLOBAL_ACTION_HOME)
+                            SpiritualInterruptionActivity.launch(
+                                this,
+                                "تم منع تثبيت وتصفح محتوى غير لائق 🛡️ ($matchedTerm)",
+                                SpiritualInterruptionActivity.MODE_TEMPTATION
+                            )
+                            recordBlockMetric("store_install_prevented_count")
+                        }
+                    }
+                    return@submitMatcherTask
+                }
+            }
+        }
+    }
+
+    private fun recycleSafe(node: AccessibilityNodeInfo?) {
+        if (node != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                node.recycle()
             }
         }
     }
 
     private fun collectStoreTexts(node: AccessibilityNodeInfo?, results: MutableList<String>, depth: Int) {
-        if (node == null || depth > 16 || results.size >= 50) return
+        if (node == null || depth > 16 || results.size >= 50 || node.isPassword) return
 
         val text = node.text?.toString() ?: node.contentDescription?.toString()
         if (!text.isNullOrBlank() && text.length >= 3 && !ProtectionKeywordMatcher.isPlaceholder(text)) {
@@ -374,7 +331,11 @@ class WerdAccessibilityService : AccessibilityService() {
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collectStoreTexts(child, results, depth + 1)
+            try {
+                collectStoreTexts(child, results, depth + 1)
+            } finally {
+                recycleSafe(child)
+            }
         }
     }
 
@@ -389,33 +350,47 @@ class WerdAccessibilityService : AccessibilityService() {
 
         val root = rootInActiveWindow
         if (root != null) {
-            collectInAppTexts(root, texts, 0)
+            try {
+                collectInAppTexts(root, texts, 0)
+            } finally {
+                recycleSafe(root)
+            }
         }
 
-        for (t in texts) {
-            val (match, term) = ProtectionKeywordMatcher.matches(t)
-            if (match) {
-                autoBlockedAdultPackages.add(pkgName)
-                performGlobalAction(GLOBAL_ACTION_HOME)
-                val label = try {
-                    val appInfo = packageManager.getApplicationInfo(pkgName, 0)
-                    packageManager.getApplicationLabel(appInfo).toString()
-                } catch (e: Exception) {
-                    pkgName
+        if (texts.isEmpty()) return
+        val snapshot = texts.toList()
+        submitMatcherTask {
+            for (t in snapshot) {
+                val (match, term) = ProtectionKeywordMatcher.matches(t)
+                if (match) {
+                    // Only interrupt the session; NEVER silently add to a permanent auto-blocklist
+                    mainHandler.post {
+                        val triggerNow = System.currentTimeMillis()
+                        if ((triggerNow - lastInterceptTime) > 2500L) {
+                            lastInterceptTime = triggerNow
+                            performGlobalAction(GLOBAL_ACTION_HOME)
+                            val label = try {
+                                val appInfo = packageManager.getApplicationInfo(pkgName, 0)
+                                packageManager.getApplicationLabel(appInfo).toString()
+                            } catch (_: Exception) {
+                                pkgName
+                            }
+                            SpiritualInterruptionActivity.launch(
+                                this,
+                                "محتوى غير لائق تم حجبه 🛡️ ($label: $term)",
+                                SpiritualInterruptionActivity.MODE_TEMPTATION
+                            )
+                            recordBlockMetric("adult_app_block_count")
+                        }
+                    }
+                    return@submitMatcherTask
                 }
-                SpiritualInterruptionActivity.launch(
-                    this,
-                    "تطبيق يحتوي على محتوى غير لائق تم حظره 🛡️ ($label: $term)",
-                    SpiritualInterruptionActivity.MODE_TEMPTATION
-                )
-                recordBlockMetric("adult_app_block_count")
-                return
             }
         }
     }
 
     private fun collectInAppTexts(node: AccessibilityNodeInfo?, results: MutableList<String>, depth: Int) {
-        if (node == null || depth > 12 || results.size >= 40) return
+        if (node == null || depth > 12 || results.size >= 40 || node.isPassword) return
 
         val text = node.text?.toString() ?: node.contentDescription?.toString()
         if (!text.isNullOrBlank() && text.length >= 3 && !ProtectionKeywordMatcher.isPlaceholder(text)) {
@@ -424,7 +399,11 @@ class WerdAccessibilityService : AccessibilityService() {
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collectInAppTexts(child, results, depth + 1)
+            try {
+                collectInAppTexts(child, results, depth + 1)
+            } finally {
+                recycleSafe(child)
+            }
         }
     }
 
@@ -432,56 +411,74 @@ class WerdAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val eventType = event.eventType
 
-        // Throttle rapid in-page content change events (e.g. cursor blink / animations) to at most once per 150ms
+        // Throttle rapid in-page content change events to at most once per 150ms
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            if (now - lastBrowserCheckTime < 150) return
+            if (now - lastBrowserCheckTime < 150L) return
         }
         lastBrowserCheckTime = now
 
         val rootNode = rootInActiveWindow
-        val relevantTexts = extractRelevantTexts(event, rootNode)
+        val relevantTexts = try {
+            extractRelevantTexts(event, rootNode)
+        } finally {
+            recycleSafe(rootNode)
+        }
 
-        for (text in relevantTexts) {
-            if (ProtectionKeywordMatcher.isPlaceholder(text)) continue
-            val (isMatch, matchedTerm) = ProtectionKeywordMatcher.matches(text)
-            if (isMatch) {
-                val reason = if (matchedTerm != null && (matchedTerm.contains(".") || matchedTerm.startsWith("http"))) {
-                    "زيارة موقع محظور: $matchedTerm"
-                } else {
-                    "البحث عن: $matchedTerm"
-                }
-                triggerInterruption(reason)
-                return
-            }
+        if (relevantTexts.isEmpty()) return
 
-            // Block social media websites inside browsers during Prayer or Wird windows
-            val lower = text.lowercase(Locale.ROOT)
-            val matchedSocialDomain = socialDomains.firstOrNull { lower.contains(it) }
-            if (matchedSocialDomain != null) {
-                val nativePrefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
-                val blockDuringPrayer = nativePrefs.getBoolean("block_social_during_prayer", true)
-                val prayerCheck = checkIsPrayerTimeNow(nativePrefs)
-                if (prayerCheck.first && blockDuringPrayer) {
-                    if ((now - lastInterceptTime) > 600) {
-                        lastInterceptTime = now
-                        performGlobalAction(GLOBAL_ACTION_BACK)
-                        val prayerName = prayerCheck.second ?: "الصلاة المفروضة"
-                        SpiritualInterruptionActivity.launch(
-                            this,
-                            "موعد: $prayerName 🕌 (تصفح السوشيال ميديا محظور وقت الصلاة)",
-                            SpiritualInterruptionActivity.MODE_PRAYER
-                        )
-                        recordBlockMetric("prayer_social_block_count")
+        submitMatcherTask {
+            for (text in relevantTexts) {
+                if (ProtectionKeywordMatcher.isPlaceholder(text)) continue
+                val (isMatch, matchedTerm) = ProtectionKeywordMatcher.matches(text)
+                if (isMatch) {
+                    val reason = if (matchedTerm != null && (matchedTerm.contains(".") || matchedTerm.startsWith("http"))) {
+                        "زيارة موقع محظور: $matchedTerm"
+                    } else {
+                        "البحث عن: $matchedTerm"
                     }
-                    return
+                    mainHandler.post { triggerInterruption(reason) }
+                    return@submitMatcherTask
                 }
 
-                val blockDuringWird = nativePrefs.getBoolean("block_social_during_wird", true)
-                val wirdCheck = checkIsWirdTimeNow(nativePrefs)
-                if (wirdCheck.first && blockDuringWird) {
-                    if ((now - lastInterceptTime) > 600) {
-                        lastInterceptTime = now
-                        performGlobalAction(GLOBAL_ACTION_BACK)
+                // Block social media websites inside browsers during Prayer or Wird windows
+                // Match host boundary strictly so "x.com" NEVER false-blocks dropbox.com / fedex.com / fox.com
+                val extractedHost = runCatching {
+                    val trimmed = text.trim()
+                    val candidate = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+                    android.net.Uri.parse(candidate).host?.lowercase(Locale.ROOT)?.removePrefix("www.")
+                }.getOrNull() ?: ""
+                val matchedSocialDomain = if (extractedHost.isNotEmpty() && extractedHost.contains('.')) {
+                    socialDomains.firstOrNull { domain ->
+                        extractedHost == domain || extractedHost.endsWith(".$domain")
+                    }
+                } else {
+                    null
+                }
+                if (matchedSocialDomain != null) {
+                    val nativePrefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                    val blockDuringPrayer = nativePrefs.getBoolean("block_social_during_prayer", true)
+                    val prayerCheck = checkIsPrayerTimeNow(nativePrefs)
+                    if (prayerCheck.first && blockDuringPrayer) {
+                        val prayerName = prayerCheck.second ?: "الصلاة المفروضة"
+                        mainHandler.post {
+                            val triggerNow = System.currentTimeMillis()
+                            if ((triggerNow - lastInterceptTime) > 600L) {
+                                lastInterceptTime = triggerNow
+                                performGlobalAction(GLOBAL_ACTION_BACK)
+                                SpiritualInterruptionActivity.launch(
+                                    this,
+                                    "موعد: $prayerName 🕌 (تصفح السوشيال ميديا محظور وقت الصلاة)",
+                                    SpiritualInterruptionActivity.MODE_PRAYER
+                                )
+                                recordBlockMetric("prayer_social_block_count")
+                            }
+                        }
+                        return@submitMatcherTask
+                    }
+
+                    val blockDuringWird = nativePrefs.getBoolean("block_social_during_wird", true)
+                    val wirdCheck = checkIsWirdTimeNow(nativePrefs)
+                    if (wirdCheck.first && blockDuringWird) {
                         val wirdTitle = wirdCheck.second ?: "الورد اليومي"
                         val wirdType = wirdCheck.third ?: "quran"
                         val targetMode = if (wirdType == "sleep" || wirdTitle.contains("نوم") || wirdTitle.contains("النوم")) {
@@ -489,15 +486,31 @@ class WerdAccessibilityService : AccessibilityService() {
                         } else {
                             SpiritualInterruptionActivity.MODE_QURAN
                         }
-                        SpiritualInterruptionActivity.launch(
-                            this,
-                            "موعد: $wirdTitle",
-                            targetMode
-                        )
-                        recordBlockMetric("wird_social_block_count")
+                        mainHandler.post {
+                            val triggerNow = System.currentTimeMillis()
+                            if ((triggerNow - lastInterceptTime) > 600L) {
+                                lastInterceptTime = triggerNow
+                                performGlobalAction(GLOBAL_ACTION_BACK)
+                                SpiritualInterruptionActivity.launch(
+                                    this,
+                                    "موعد: $wirdTitle",
+                                    targetMode
+                                )
+                                recordBlockMetric("wird_social_block_count")
+                            }
+                        }
+                        return@submitMatcherTask
                     }
-                    return
                 }
+            }
+        }
+    }
+
+    private fun submitMatcherTask(task: () -> Unit) {
+        if (matcherExecutor.isShutdown) return
+        runCatching {
+            matcherExecutor.execute {
+                runCatching(task)
             }
         }
     }
@@ -505,34 +518,42 @@ class WerdAccessibilityService : AccessibilityService() {
     /**
      * Extracts full texts from the active input view, currently focused input field,
      * address/search bars, and page titles.
-     * Guarantees real-time detection as soon as a complete word/phrase is typed,
-     * without scanning background web views or new tab shortcuts.
      */
     private fun extractRelevantTexts(event: AccessibilityEvent, root: AccessibilityNodeInfo?): List<String> {
         val results = mutableListOf<String>()
 
-        // 1. Source node text (if it's an editable input being typed into, or URL bar)
-        try {
+        // 1. Source node text (if it's an editable non-password input being typed into, or URL bar)
+        runCatching {
             event.source?.let { src ->
-                if (src.isEditable || isAddressOrSearchNode(src)) {
-                    src.text?.toString()?.takeIf { it.isNotBlank() }?.let { results.add(it) }
+                try {
+                    if (!src.isPassword && (src.isEditable || isAddressOrSearchNode(src))) {
+                        src.text?.toString()?.takeIf { it.isNotBlank() }?.let { results.add(it) }
+                    }
+                } finally {
+                    recycleSafe(src)
                 }
             }
-        } catch (e: Exception) {}
+        }
 
-        // 2. Currently focused input field in active window (omnibox or web page input)
+        // 2. Currently focused input field in active window (omnibox or web page input, never passwords)
         if (root != null) {
-            try {
+            runCatching {
                 root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { focused ->
-                    focused.text?.toString()?.takeIf { it.isNotBlank() }?.let { results.add(it) }
+                    try {
+                        if (!focused.isPassword) {
+                            focused.text?.toString()?.takeIf { it.isNotBlank() }?.let { results.add(it) }
+                        }
+                    } finally {
+                        recycleSafe(focused)
+                    }
                 }
-            } catch (e: Exception) {}
+            }
 
             // 3. Search bars and URL bars ONLY (NOT the entire web page WebView!)
             collectUrlAndSearchTexts(root, results, 0)
         }
 
-        // 4. Also check event text if it's text changed event in an input
+        // 4. Also check event text if it's text changed event in an input (already guarded by event.isPassword above)
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             event.text?.forEach { cs ->
                 val s = cs.toString().trim()
@@ -547,32 +568,28 @@ class WerdAccessibilityService : AccessibilityService() {
 
     private fun isAddressOrSearchNode(node: AccessibilityNodeInfo): Boolean {
         val resId = node.viewIdResourceName?.lowercase(Locale.ROOT) ?: ""
-        val className = node.className?.toString() ?: ""
 
         val isSearchBarId = resId.contains("url_bar") ||
-                resId.contains("location_bar") ||
-                resId.contains("search_box") ||
-                resId.contains("omnibox") ||
-                resId.contains("address_bar") ||
-                resId.contains("url_field") ||
-                resId.contains("toolbar_edit_text")
+            resId.contains("location_bar") ||
+            resId.contains("search_box") ||
+            resId.contains("omnibox") ||
+            resId.contains("address_bar") ||
+            resId.contains("url_field") ||
+            resId.contains("toolbar_edit_text")
 
-        val isEditableInput = node.isEditable && (
-                className.contains("EditText") ||
-                        resId.contains("search") ||
-                        resId.contains("url") ||
-                        resId.contains("query")
-                )
+        // Never scrape arbitrary web page EditText inputs (emails, chats, OTP forms);
+        // restrict editable matching strictly to known search/url/query resource IDs.
+        val isExplicitSearchInput = node.isEditable && (
+            resId.contains("search") ||
+                resId.contains("url") ||
+                resId.contains("query")
+            )
 
-        return isSearchBarId || isEditableInput
+        return isSearchBarId || isExplicitSearchInput
     }
 
-    /**
-     * Recursively traverses and extracts text ONLY from search bars, URL bars, and active tab titles.
-     * Prevents scanning general background layout nodes, ad widgets, or shortcut tiles.
-     */
     private fun collectUrlAndSearchTexts(node: AccessibilityNodeInfo?, results: MutableList<String>, depth: Int) {
-        if (node == null || depth > 15) return
+        if (node == null || depth > 15 || node.isPassword) return
 
         if (isAddressOrSearchNode(node)) {
             val text = node.text?.toString()
@@ -581,7 +598,6 @@ class WerdAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Only check top-level active tab/page title bar (not background grid tiles)
         val resId = node.viewIdResourceName?.lowercase(Locale.ROOT) ?: ""
         if (resId.endsWith(":id/title") || resId.contains("page_title") || resId.contains("tab_title")) {
             val titleText = node.text?.toString() ?: node.contentDescription?.toString()
@@ -592,22 +608,20 @@ class WerdAccessibilityService : AccessibilityService() {
 
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collectUrlAndSearchTexts(child, results, depth + 1)
+            try {
+                collectUrlAndSearchTexts(child, results, depth + 1)
+            } finally {
+                recycleSafe(child)
+            }
         }
     }
 
     private fun triggerInterruption(reason: String) {
         val now = System.currentTimeMillis()
-        if ((now - lastInterceptTime) > 2500) {
+        if ((now - lastInterceptTime) > 2500L) {
             lastInterceptTime = now
-
-            // Force back to abort navigation
             performGlobalAction(GLOBAL_ACTION_BACK)
-
-            // Launch Spiritual Interruption screen with Sheikh Yasser Al-Dossari
             SpiritualInterruptionActivity.launch(this, reason, SpiritualInterruptionActivity.MODE_TEMPTATION)
-
-            // Record web block metric
             recordBlockMetric("web_block_count")
         }
     }
@@ -615,10 +629,10 @@ class WerdAccessibilityService : AccessibilityService() {
     private fun checkIsPrayerTimeNow(prefs: android.content.SharedPreferences): Pair<Boolean, String?> {
         var jsonString = prefs.getString("prayer_windows_json", null)
         if (jsonString.isNullOrEmpty() || jsonString == "[]") {
-            try {
+            runCatching {
                 val flutterPrefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                 jsonString = flutterPrefs.getString("flutter.cached_prayer_windows_json", null)
-            } catch (_: Exception) {}
+            }
         }
         if (jsonString.isNullOrEmpty() || jsonString == "[]") return Pair(false, null)
 
@@ -652,7 +666,7 @@ class WerdAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-        } catch (e: Exception) {}
+        } catch (_: Exception) {}
         return Pair(false, null)
     }
 
@@ -704,24 +718,24 @@ class WerdAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-        } catch (e: Exception) {}
+        } catch (_: Exception) {}
         return Triple(false, null, null)
     }
 
     private fun recordBlockMetric(key: String) {
-        try {
+        runCatching {
             val prefs = getSharedPreferences("wird_protection_prefs", Context.MODE_PRIVATE)
             val count = prefs.getInt(key, 0) + 1
             prefs.edit().putInt(key, count).apply()
-        } catch (e: Exception) {}
+        }
     }
 
-    override fun onInterrupt() {
-        // Accessibility service interrupted
-    }
+    override fun onInterrupt() {}
 
     override fun onDestroy() {
         isServiceRunning = false
+        mainHandler.removeCallbacksAndMessages(null)
+        runCatching { matcherExecutor.shutdownNow() }
         super.onDestroy()
     }
 }

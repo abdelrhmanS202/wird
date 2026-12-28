@@ -44,33 +44,41 @@ class ProtectionCubit extends Cubit<ProtectionState> {
   }) : super(ProtectionInitial());
 
   Future<void> loadProtectionData() async {
+    if (isClosed) return;
     emit(ProtectionLoading());
 
     final settingsResult = await getSettingsUseCase(NoParams());
     final statsResult = await getStatsUseCase(NoParams());
     final appsResult = await getInstalledAppsUseCase(NoParams());
     final permissionsResult = await checkPermissionsUseCase(NoParams());
+    if (isClosed) return;
 
     settingsResult.fold(
-      (failure) => emit(ProtectionError(failure.message)),
+      (failure) {
+        if (!isClosed) emit(ProtectionError(failure.message));
+      },
       (settings) {
         statsResult.fold(
-          (failure) => emit(ProtectionError(failure.message)),
+          (failure) {
+            if (!isClosed) emit(ProtectionError(failure.message));
+          },
           (stats) {
             final apps = appsResult.getOrElse(() => []);
             final permissions = permissionsResult.getOrElse(() => {});
 
-            final isVpnActive = permissions['isVpnRunning'] == true || settings.isWebProtectionEnabled;
-            final isAppGuardActive = permissions['isAppGuardRunning'] == true || settings.isAppProtectionEnabled;
+            final isVpnActive = permissions['isVpnRunning'] == true;
+            final isAppGuardActive = permissions['isAppGuardRunning'] == true;
 
-            emit(ProtectionLoaded(
-              settings: settings,
-              stats: stats,
-              installedApps: apps,
-              permissions: permissions,
-              isVpnActive: isVpnActive,
-              isAppGuardActive: isAppGuardActive,
-            ));
+            if (!isClosed) {
+              emit(ProtectionLoaded(
+                settings: settings,
+                stats: stats,
+                installedApps: apps,
+                permissions: permissions,
+                isVpnActive: isVpnActive,
+                isAppGuardActive: isAppGuardActive,
+              ));
+            }
           },
         );
       },
@@ -83,30 +91,40 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     if (enabled) {
       final res = await startVpnUseCase(NoParams());
+      if (isClosed) return;
       res.fold(
-        (failure) => emit(currentState.copyWith(errorMessage: failure.message)),
+        (failure) {
+          if (!isClosed) emit(currentState.copyWith(errorMessage: failure.message));
+        },
         (success) {
           final updated = currentState.settings.copyWith(isWebProtectionEnabled: true);
           saveSettingsUseCase(updated);
-          emit(currentState.copyWith(
-            settings: updated,
-            isVpnActive: success,
-            errorMessage: null,
-          ));
+          if (!isClosed) {
+            emit(currentState.copyWith(
+              settings: updated,
+              isVpnActive: success,
+              errorMessage: null,
+            ));
+          }
         },
       );
     } else {
       final res = await stopVpnUseCase(NoParams());
+      if (isClosed) return;
       res.fold(
-        (failure) => emit(currentState.copyWith(errorMessage: failure.message)),
+        (failure) {
+          if (!isClosed) emit(currentState.copyWith(errorMessage: failure.message));
+        },
         (success) {
           final updated = currentState.settings.copyWith(isWebProtectionEnabled: false);
           saveSettingsUseCase(updated);
-          emit(currentState.copyWith(
-            settings: updated,
-            isVpnActive: false,
-            errorMessage: null,
-          ));
+          if (!isClosed) {
+            emit(currentState.copyWith(
+              settings: updated,
+              isVpnActive: false,
+              errorMessage: null,
+            ));
+          }
         },
       );
     }
@@ -118,30 +136,40 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     if (enabled) {
       final res = await startAppMonitoringUseCase(NoParams());
+      if (isClosed) return;
       res.fold(
-        (failure) => emit(currentState.copyWith(errorMessage: failure.message)),
+        (failure) {
+          if (!isClosed) emit(currentState.copyWith(errorMessage: failure.message));
+        },
         (success) {
           final updated = currentState.settings.copyWith(isAppProtectionEnabled: true);
           saveSettingsUseCase(updated);
-          emit(currentState.copyWith(
-            settings: updated,
-            isAppGuardActive: success,
-            errorMessage: null,
-          ));
+          if (!isClosed) {
+            emit(currentState.copyWith(
+              settings: updated,
+              isAppGuardActive: success,
+              errorMessage: null,
+            ));
+          }
         },
       );
     } else {
       final res = await stopAppMonitoringUseCase(NoParams());
+      if (isClosed) return;
       res.fold(
-        (failure) => emit(currentState.copyWith(errorMessage: failure.message)),
+        (failure) {
+          if (!isClosed) emit(currentState.copyWith(errorMessage: failure.message));
+        },
         (success) {
           final updated = currentState.settings.copyWith(isAppProtectionEnabled: false);
           saveSettingsUseCase(updated);
-          emit(currentState.copyWith(
-            settings: updated,
-            isAppGuardActive: false,
-            errorMessage: null,
-          ));
+          if (!isClosed) {
+            emit(currentState.copyWith(
+              settings: updated,
+              isAppGuardActive: false,
+              errorMessage: null,
+            ));
+          }
         },
       );
     }
@@ -153,6 +181,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     final updated = currentState.settings.copyWith(isKeywordFilteringEnabled: enabled);
     await saveSettingsUseCase(updated);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updated));
   }
 
@@ -162,6 +191,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     final updated = currentState.settings.copyWith(blockDurationMinutes: minutes);
     await saveSettingsUseCase(updated);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updated));
   }
 
@@ -171,6 +201,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     final updated = currentState.settings.copyWith(blockSocialDuringWird: enabled);
     await saveSettingsUseCase(updated);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updated));
   }
 
@@ -180,6 +211,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     final updated = currentState.settings.copyWith(blockSocialDuringPrayer: enabled);
     await saveSettingsUseCase(updated);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updated));
   }
 
@@ -189,6 +221,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     final updated = currentState.settings.copyWith(prayerBlockDurationMinutes: minutes);
     await saveSettingsUseCase(updated);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updated));
   }
 
@@ -217,7 +250,9 @@ class ProtectionCubit extends Cubit<ProtectionState> {
       customWebsites: updatedWebsites.toList(),
       customKeywords: updatedKeywords.toList(),
     );
+    await updateBlockedAppsUseCase(updatedInstalled);
     await saveSettingsUseCase(updatedSettings);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updatedSettings, installedApps: updatedInstalled));
   }
 
@@ -225,10 +260,50 @@ class ProtectionCubit extends Cubit<ProtectionState> {
     final currentState = state;
     if (currentState is! ProtectionLoaded) return;
 
-    final currentList = currentState.settings.temptationApps.where((a) => a.packageName != packageName).toList();
-    final updatedSettings = currentState.settings.copyWith(temptationApps: currentList);
+    final removedApps = currentState.settings.temptationApps
+        .where((a) => a.packageName == packageName)
+        .toList();
+    final remainingApps = currentState.settings.temptationApps
+        .where((a) => a.packageName != packageName)
+        .toList();
+
+    final retainedDomains = <String>{
+      for (final a in remainingApps) ...a.associatedDomains,
+    };
+    final retainedKeywords = <String>{
+      for (final a in remainingApps) ...a.associatedKeywords,
+    };
+
+    final domainsToRemove = <String>{
+      for (final a in removedApps) ...a.associatedDomains,
+    }..removeAll(retainedDomains);
+    final keywordsToRemove = <String>{
+      for (final a in removedApps) ...a.associatedKeywords,
+    }..removeAll(retainedKeywords);
+
+    final updatedWebsites = currentState.settings.customWebsites
+        .where((w) => !domainsToRemove.contains(w))
+        .toList();
+    final updatedKeywords = currentState.settings.customKeywords
+        .where((k) => !keywordsToRemove.contains(k))
+        .toList();
+
+    final updatedInstalled = currentState.installedApps.map((a) {
+      if (a.packageName == packageName) {
+        return a.copyWith(isBlocked: false, blockLaunch: false);
+      }
+      return a;
+    }).toList();
+
+    final updatedSettings = currentState.settings.copyWith(
+      temptationApps: remainingApps,
+      customWebsites: updatedWebsites,
+      customKeywords: updatedKeywords,
+    );
+    await updateBlockedAppsUseCase(updatedInstalled);
     await saveSettingsUseCase(updatedSettings);
-    emit(currentState.copyWith(settings: updatedSettings));
+    if (isClosed) return;
+    emit(currentState.copyWith(settings: updatedSettings, installedApps: updatedInstalled));
   }
 
   Future<void> toggleTemptationApp(String packageName) async {
@@ -244,6 +319,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     final updatedSettings = currentState.settings.copyWith(temptationApps: currentList);
     await saveSettingsUseCase(updatedSettings);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updatedSettings));
   }
 
@@ -282,6 +358,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
       customKeywords: keywordsSet.toList(),
     );
     await saveSettingsUseCase(updatedSettings);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updatedSettings));
   }
 
@@ -292,6 +369,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
     final set = Set<String>.from(currentState.settings.customWebsites)..remove(website);
     final updatedSettings = currentState.settings.copyWith(customWebsites: set.toList());
     await saveSettingsUseCase(updatedSettings);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updatedSettings));
   }
 
@@ -305,6 +383,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
     final set = Set<String>.from(currentState.settings.customKeywords)..add(clean);
     final updatedSettings = currentState.settings.copyWith(customKeywords: set.toList());
     await saveSettingsUseCase(updatedSettings);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updatedSettings));
   }
 
@@ -315,6 +394,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
     final set = Set<String>.from(currentState.settings.customKeywords)..remove(keyword);
     final updatedSettings = currentState.settings.copyWith(customKeywords: set.toList());
     await saveSettingsUseCase(updatedSettings);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updatedSettings));
   }
 
@@ -325,6 +405,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
     final clamped = minutes.clamp(1, 40);
     final updated = currentState.settings.copyWith(socialReminderIntervalMinutes: clamped);
     await saveSettingsUseCase(updated);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updated));
   }
 
@@ -334,6 +415,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     final updated = currentState.settings.copyWith(preferredDnsProvider: provider);
     await saveSettingsUseCase(updated);
+    if (isClosed) return;
     emit(currentState.copyWith(settings: updated));
   }
 
@@ -349,6 +431,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
     }).toList();
 
     await updateBlockedAppsUseCase(updatedApps);
+    if (isClosed) return;
     emit(currentState.copyWith(installedApps: updatedApps));
   }
 
@@ -364,6 +447,7 @@ class ProtectionCubit extends Cubit<ProtectionState> {
     }).toList();
 
     await updateBlockedAppsUseCase(updatedApps);
+    if (isClosed) return;
     emit(currentState.copyWith(installedApps: updatedApps));
   }
 
@@ -375,21 +459,30 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
     final updatedApps = currentState.installedApps.map((app) {
       if (app.packageName == packageName) {
-        return app.copyWith(isBlocked: true, blockedUntil: blockedUntil);
+        return app.copyWith(
+          isBlocked: true,
+          blockedUntil: blockedUntil,
+          clearBlockedUntil: minutes <= 0,
+        );
       }
       return app;
     }).toList();
 
     await updateBlockedAppsUseCase(updatedApps);
-    emit(currentState.copyWith(installedApps: updatedApps));
+    if (isClosed) return;
+    final latestState = state;
+    if (latestState is ProtectionLoaded) {
+      emit(latestState.copyWith(installedApps: updatedApps));
+    }
   }
 
   Future<void> recordWebBlock() async {
     await recordWebBlockUseCase(NoParams());
     final statsRes = await getStatsUseCase(NoParams());
+    if (isClosed) return;
     statsRes.fold((_) {}, (stats) {
       final current = state;
-      if (current is ProtectionLoaded) {
+      if (current is ProtectionLoaded && !isClosed) {
         emit(current.copyWith(stats: stats));
       }
     });
@@ -398,9 +491,10 @@ class ProtectionCubit extends Cubit<ProtectionState> {
   Future<void> recordAppBlock(String packageName) async {
     await recordAppBlockUseCase(packageName);
     final statsRes = await getStatsUseCase(NoParams());
+    if (isClosed) return;
     statsRes.fold((_) {}, (stats) {
       final current = state;
-      if (current is ProtectionLoaded) {
+      if (current is ProtectionLoaded && !isClosed) {
         emit(current.copyWith(stats: stats));
       }
     });
@@ -409,9 +503,10 @@ class ProtectionCubit extends Cubit<ProtectionState> {
   Future<void> recordSpiritualVictory() async {
     await recordSpiritualVictoryUseCase(NoParams());
     final statsRes = await getStatsUseCase(NoParams());
+    if (isClosed) return;
     statsRes.fold((_) {}, (stats) {
       final current = state;
-      if (current is ProtectionLoaded) {
+      if (current is ProtectionLoaded && !isClosed) {
         emit(current.copyWith(stats: stats));
       }
     });
@@ -419,11 +514,15 @@ class ProtectionCubit extends Cubit<ProtectionState> {
 
   Future<void> triggerTestReminder() async {
     final current = state;
-    if (current is! ProtectionLoaded) return;
+    if (current is! ProtectionLoaded || isClosed) return;
 
     emit(current.copyWith(isTestingReminder: true));
     await triggerTestReminderUseCase(NoParams());
-    emit(current.copyWith(isTestingReminder: false));
+    if (isClosed) return;
+    final latest = state;
+    if (latest is ProtectionLoaded) {
+      emit(latest.copyWith(isTestingReminder: false));
+    }
   }
 
   Future<bool> requestVpnPermission() async {
@@ -451,8 +550,16 @@ class ProtectionCubit extends Cubit<ProtectionState> {
     if (current is! ProtectionLoaded) return;
 
     final res = await checkPermissionsUseCase(NoParams());
+    if (isClosed) return;
     res.fold((_) {}, (perms) {
-      emit(current.copyWith(permissions: perms));
+      final latest = state;
+      if (latest is ProtectionLoaded && !isClosed) {
+        emit(latest.copyWith(
+          permissions: perms,
+          isVpnActive: perms['isVpnRunning'] == true,
+          isAppGuardActive: perms['isAppGuardRunning'] == true,
+        ));
+      }
     });
   }
 }

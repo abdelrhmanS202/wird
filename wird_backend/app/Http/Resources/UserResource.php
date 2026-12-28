@@ -13,7 +13,6 @@ class UserResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
-            'is_super_admin' => (bool) $this->is_super_admin,
             'locale' => $this->locale ?? 'ar',
             'theme_mode' => $this->theme_mode ?? 'system',
             'timezone' => $this->timezone ?? 'Africa/Cairo',

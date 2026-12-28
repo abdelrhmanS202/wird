@@ -189,7 +189,16 @@ Future<void> initServiceLocator() async {
   //! Features - Prayer Times
   sl.registerFactory(() => PrayerTimesCubit(service: sl()));
   sl.registerLazySingleton(
-    () => PrayerTimesService(prefs: sl(), dio: sl(), apiConsumer: sl()),
+    () => PrayerTimesService(
+      prefs: sl(),
+      dio: Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 20),
+        ),
+      ),
+      apiConsumer: sl(),
+    ),
   );
 
   //! Features - Protection
@@ -260,13 +269,17 @@ Future<void> initServiceLocator() async {
   apiConsumer.onTokenRefreshed = (newToken) async {
     try {
       final authLocal = sl<AuthLocalDataSource>();
+      await authLocal.saveToken(newToken);
       final user = await authLocal.getCachedUser();
       if (user != null) {
         await authLocal.cacheUser(user.copyWith(token: newToken));
       }
     } catch (_) {}
   };
-  final savedToken = sharedPreferences.getString('AUTH_TOKEN');
+  apiConsumer.onUnauthorized = () {
+    sl<AuthRepository>().handleSessionExpired();
+  };
+  final savedToken = await sl<AuthLocalDataSource>().getSavedToken();
   if (savedToken != null && savedToken.isNotEmpty) {
     apiConsumer.setToken(savedToken);
   }

@@ -29,6 +29,18 @@ class PrayerTimesCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return BlocBuilder<PrayerTimesCubit, PrayerTimesState>(
+      buildWhen: (previous, current) {
+        if (previous.runtimeType != current.runtimeType) return true;
+        if (previous is PrayerTimesLoaded && current is PrayerTimesLoaded) {
+          return previous.timings != current.timings ||
+              previous.nextPrayer.arabicName != current.nextPrayer.arabicName ||
+              previous.nextPrayer.formattedTime != current.nextPrayer.formattedTime ||
+              previous.enableAzan != current.enableAzan ||
+              previous.enablePreAlert != current.enablePreAlert ||
+              previous.enabledAzanPrayers != current.enabledAzanPrayers;
+        }
+        return true;
+      },
       builder: (context, state) {
         if (state is PrayerTimesLoading || state is PrayerTimesInitial) {
           return Container(
@@ -104,20 +116,21 @@ class PrayerTimesCard extends StatelessWidget {
             children: [
               // Top Bar: Next Prayer countdown & Location badge with Settings Gear
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 11, 16, 7),
+                padding: const EdgeInsets.fromLTRB(14, 11, 14, 7),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Right: Next prayer title and countdown
                     Expanded(
+                      flex: 5,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
                               Container(
-                                padding: const EdgeInsets.all(6),
+                                padding: const EdgeInsets.all(5),
                                 decoration: BoxDecoration(
                                   color: AppColors.accent.withValues(alpha: 0.25),
                                   shape: BoxShape.circle,
@@ -125,19 +138,20 @@ class PrayerTimesCard extends StatelessWidget {
                                 child: const Icon(
                                   Icons.mosque_rounded,
                                   color: AppColors.accent,
-                                  size: 17,
+                                  size: 16,
                                 ),
                               ),
-                              const SizedBox(width: 7),
-                              Flexible(
+                              const SizedBox(width: 6),
+                              Expanded(
                                 child: Text(
                                   'صلاة ${next.arabicName} بعد:',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.rubik(
-                                    fontSize: 14,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                     color: Colors.white,
                                   ),
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ],
@@ -149,18 +163,23 @@ class PrayerTimesCard extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  _formatDuration(loaded.remaining),
-                                  style: GoogleFonts.rubik(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                    letterSpacing: 1.2,
-                                  ),
+                                BlocSelector<PrayerTimesCubit, PrayerTimesState, Duration>(
+                                  selector: (s) => s is PrayerTimesLoaded ? s.remaining : loaded.remaining,
+                                  builder: (context, remaining) {
+                                    return Text(
+                                      _formatDuration(remaining),
+                                      style: GoogleFonts.rubik(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                        letterSpacing: 1.0,
+                                      ),
+                                    );
+                                  },
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 6),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                                   decoration: BoxDecoration(
                                     color: AppColors.accent.withValues(alpha: 0.22),
                                     borderRadius: BorderRadius.circular(8),
@@ -172,7 +191,7 @@ class PrayerTimesCard extends StatelessWidget {
                                   child: Text(
                                     next.formattedTime,
                                     style: GoogleFonts.rubik(
-                                      fontSize: 11.5,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w600,
                                       color: AppColors.accent,
                                     ),
@@ -188,71 +207,78 @@ class PrayerTimesCard extends StatelessWidget {
                     const SizedBox(width: 8),
 
                     // Left: Location badge & Settings Gear Icon
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            InkWell(
-                              onTap: onOpenSettings ?? () => PrayerSettingsSheet.show(context),
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.14),
+                    Flexible(
+                      flex: 5,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: InkWell(
+                                  onTap: onOpenSettings ?? () => PrayerSettingsSheet.show(context),
                                   borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.location_on_rounded, color: AppColors.accent, size: 14),
-                                    const SizedBox(width: 4),
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(maxWidth: 130),
-                                      child: Text(
-                                        timings.city,
-                                        style: GoogleFonts.rubik(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.white,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(12),
                                     ),
-                                  ],
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.location_on_rounded, color: AppColors.accent, size: 13),
+                                        const SizedBox(width: 3),
+                                        Flexible(
+                                          child: Text(
+                                            timings.city,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.rubik(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            // Settings Gear Icon
-                            InkWell(
-                              onTap: onOpenSettings ?? () => PrayerSettingsSheet.show(context),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                padding: const EdgeInsets.all(5),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(
-                                  Icons.settings_outlined,
-                                  color: Colors.white,
-                                  size: 16,
+                              const SizedBox(width: 4),
+                              // Settings Gear Icon
+                              InkWell(
+                                onTap: onOpenSettings ?? () => PrayerSettingsSheet.show(context),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Container(
+                                  padding: const EdgeInsets.all(5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(
+                                    Icons.settings_outlined,
+                                    color: Colors.white,
+                                    size: 15,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          timings.hijriDate,
-                          style: GoogleFonts.rubik(
-                            fontSize: 10.5,
-                            color: Colors.white60,
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 5),
+                          Text(
+                            timings.hijriDate,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.rubik(
+                              fontSize: 10.5,
+                              color: Colors.white60,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -340,9 +366,9 @@ class PrayerTimesCard extends StatelessWidget {
                 ),
               ),
 
-              // Bottom Notification Status / Toggles Bar (Flexible & Fitted)
+              // Bottom Notification Status / Toggles Bar (Uniform & Balanced)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                padding: const EdgeInsets.fromLTRB(12, 7, 12, 24),
                 child: Row(
                   children: [
                     // Pre-Prayer 15m alert badge
@@ -351,7 +377,8 @@ class PrayerTimesCard extends StatelessWidget {
                         onTap: () => context.read<PrayerTimesCubit>().togglePreAlert(),
                         borderRadius: BorderRadius.circular(12),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                          height: 34,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
                           decoration: BoxDecoration(
                             color: loaded.enablePreAlert
                                 ? AppColors.accent.withValues(alpha: 0.22)
@@ -364,31 +391,32 @@ class PrayerTimesCard extends StatelessWidget {
                               width: 0.8,
                             ),
                           ),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                loaded.enablePreAlert
+                                    ? Icons.alarm_on_rounded
+                                    : Icons.alarm_off_rounded,
+                                size: 14,
+                                color: loaded.enablePreAlert ? AppColors.accent : Colors.white60,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
                                   loaded.enablePreAlert
-                                      ? Icons.alarm_on_rounded
-                                      : Icons.alarm_off_rounded,
-                                  size: 14,
-                                  color: loaded.enablePreAlert ? AppColors.accent : Colors.white60,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  loaded.enablePreAlert
-                                      ? 'تنبيه قبل الصلاة بـ 15 د'
+                                      ? 'قبل الصلاة بـ ${context.read<PrayerTimesCubit>().service.preAlertMinutes} د'
                                       : 'التنبيه المسبق معطل',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.rubik(
-                                    fontSize: 10.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                     color: loaded.enablePreAlert ? Colors.white : Colors.white60,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -402,7 +430,8 @@ class PrayerTimesCard extends StatelessWidget {
                         onTap: () => context.read<PrayerTimesCubit>().toggleAzan(),
                         borderRadius: BorderRadius.circular(12),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                          height: 34,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
                           decoration: BoxDecoration(
                             color: loaded.enableAzan
                                 ? AppColors.accent.withValues(alpha: 0.22)
@@ -415,29 +444,30 @@ class PrayerTimesCard extends StatelessWidget {
                               width: 0.8,
                             ),
                           ),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  loaded.enableAzan
-                                      ? Icons.volume_up_rounded
-                                      : Icons.volume_off_rounded,
-                                  size: 14,
-                                  color: loaded.enableAzan ? AppColors.accent : Colors.white60,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                loaded.enableAzan
+                                    ? Icons.volume_up_rounded
+                                    : Icons.volume_off_rounded,
+                                size: 14,
+                                color: loaded.enableAzan ? AppColors.accent : Colors.white60,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
                                   loaded.enableAzan ? 'الأذان مفعّل' : 'الأذان صامت',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.rubik(
-                                    fontSize: 10.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                     color: loaded.enableAzan ? Colors.white : Colors.white60,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),

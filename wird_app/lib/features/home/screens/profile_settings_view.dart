@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/asset_constants.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/localization/locale_cubit.dart';
@@ -20,9 +23,13 @@ import '../../prayer_times/presentation/screens/prayer_sounds_screen.dart';
 import '../../prayer_times/presentation/screens/prayer_alerts_status_screen.dart';
 import '../../wird_manager/presentation/screens/wird_reminders_screen.dart';
 import '../../prayer_times/services/notification_service.dart';
+import '../../protection/presentation/cubit/protection_cubit.dart';
+import '../../protection/presentation/cubit/protection_state.dart';
 import '../../protection/presentation/screens/app_management_screen.dart';
 import '../../protection/presentation/screens/protection_dashboard_screen.dart';
 import '../../protection/presentation/screens/protection_settings_screen.dart';
+import '../../quran/presentation/screens/quran_screen.dart';
+import '../../quran/presentation/widgets/mushaf_bookmarks_sheet.dart';
 import '../../../../core/di/injection_container.dart' as di;
 import '../../../../core/services/offline_sync_service.dart';
 import '../../wird_manager/presentation/cubit/wird_cubit.dart';
@@ -36,24 +43,39 @@ class ProfileSettingsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = isDark ? AppColors.surfaceDark : AppColors.white;
+    final brandFg = isDark ? AppColors.accent : AppColors.primary;
     final tr = AppLocalizations.of(context);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(tr.translate('settings'), style: GoogleFonts.rubik(fontWeight: FontWeight.bold)),
       ),
-      body: BlocBuilder<AuthCubit, AuthState>(
+      body: BlocConsumer<AuthCubit, AuthState>(
+        listener: (context, state) {
+          if (state is AuthError) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(state.message, style: GoogleFonts.rubik()),
+                backgroundColor: AppColors.error,
+              ),
+            );
+          }
+        },
         builder: (context, state) {
           String name = 'مستخدم وِرد';
-          String email = 'user@wird.app';
+          String email = '';
           bool notifEnabled = true;
           bool soundEnabled = true;
+          bool isGuest = true;
 
           if (state is Authenticated) {
             name = state.user.name;
             email = state.user.email;
             notifEnabled = state.user.notificationsEnabled;
             soundEnabled = state.user.soundEnabled;
+            isGuest = state.user.id == 0 ||
+                state.user.token == null ||
+                state.user.token!.isEmpty;
           }
 
           return ListView(
@@ -78,7 +100,7 @@ class ProfileSettingsView extends StatelessWidget {
                     CircleAvatar(
                       radius: 32,
                       backgroundColor: isDark ? AppColors.cardDark : AppColors.primary.withValues(alpha: 0.1),
-                      child: const Icon(Icons.person, color: AppColors.primary, size: 38),
+                      child: Icon(Icons.person, color: brandFg, size: 38),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -96,16 +118,20 @@ class ProfileSettingsView extends StatelessWidget {
                           const SizedBox(height: 3),
                           Text(
                             email,
-                            style: GoogleFonts.rubik(fontSize: 13, color: AppColors.textSecondaryLight),
+                            style: GoogleFonts.rubik(
+                              fontSize: 13,
+                              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, color: AppColors.accent),
-                      tooltip: tr.translate('edit_profile'),
-                      onPressed: () => _showEditProfileDialog(context, name, email),
-                    ),
+                    if (!isGuest)
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined, color: AppColors.accent),
+                        tooltip: tr.translate('edit_profile'),
+                        onPressed: () => _showEditProfileDialog(context, name, email),
+                      ),
                   ],
                 ),
               ),
@@ -148,12 +174,12 @@ class ProfileSettingsView extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: isDark ? 0.25 : 0.15),
+                          color: brandFg.withValues(alpha: isDark ? 0.2 : 0.15),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.shield_rounded,
-                          color: AppColors.primary,
+                          color: brandFg,
                           size: 32,
                         ),
                       ),
@@ -166,7 +192,7 @@ class ProfileSettingsView extends StatelessWidget {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    'الحماية من الفتن',
+                                    'درع الحماية والتصفح الآمن',
                                     style: GoogleFonts.rubik(
                                       fontSize: 16,
                                       fontWeight: FontWeight.bold,
@@ -177,26 +203,108 @@ class ProfileSettingsView extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF10B981),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    'نشط',
-                                    style: GoogleFonts.rubik(
-                                      fontSize: 10,
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
+                                BlocBuilder<ProtectionCubit, ProtectionState>(
+                                  builder: (context, pState) {
+                                    final isActive =
+                                        pState is ProtectionLoaded && pState.isOverallProtected;
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: isActive
+                                            ? const Color(0xFF10B981)
+                                            : (isDark ? Colors.white24 : Colors.grey.shade500),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        isActive ? 'نشط' : 'متوقف',
+                                        style: GoogleFonts.rubik(
+                                          fontSize: 10,
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ],
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'حظر المواقع والتطبيقات الإباحية، وإحصائيات الاستعاذة',
+                              'حجب المواقع الضارة والمحتوى غير اللائق، وإحصائيات الحماية',
+                              style: GoogleFonts.rubik(
+                                fontSize: 11.5,
+                                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 16,
+                        color: brandFg,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 1.6 MUSHAF BOOKMARKS LOG CARD (سجل علامات المصحف للمستخدم والضيف)
+              InkWell(
+                onTap: () {
+                  MushafBookmarksSheet.show(
+                    context,
+                    onSelectPage: (page) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => QuranScreen(initialPage: page),
+                        ),
+                      );
+                    },
+                  );
+                },
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.16),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: const Icon(
+                          Icons.bookmarks_rounded,
+                          color: AppColors.primary,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'سجل علامات المصحف',
+                              style: GoogleFonts.rubik(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? AppColors.textPrimaryDark : AppColors.primary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'عرض وإدارة علامات الحفظ والورد والانتقال المباشر للسورة والصفحة',
                               style: GoogleFonts.rubik(
                                 fontSize: 11.5,
                                 color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
@@ -207,7 +315,7 @@ class ProfileSettingsView extends StatelessWidget {
                       ),
                       const Icon(
                         Icons.arrow_forward_ios_rounded,
-                        size: 16,
+                        size: 15,
                         color: AppColors.primary,
                       ),
                     ],
@@ -217,7 +325,7 @@ class ProfileSettingsView extends StatelessWidget {
               const SizedBox(height: 22),
 
               // 2. PRAYER TIMES & AZAN (الأذان ومواقيت الصلاة)
-              _buildSectionTitle('الأذان ومواقيت الصلاة', icon: Icons.mosque_rounded),
+              _buildSectionTitle(context, 'الأذان ومواقيت الصلاة', icon: Icons.mosque_rounded),
               const SizedBox(height: 8),
               Material(
                 color: cardBg,
@@ -302,7 +410,7 @@ class ProfileSettingsView extends StatelessWidget {
               const SizedBox(height: 22),
 
               // 2.5 GENERAL DHIKR REMINDERS (التذكير العام بالله)
-              _buildSectionTitle('التذكير العام بالله (اذكر الله)', icon: Icons.favorite_rounded),
+              _buildSectionTitle(context, 'التذكير العام بالله (اذكر الله)', icon: Icons.favorite_rounded),
               const SizedBox(height: 8),
               Material(
                 color: cardBg,
@@ -344,7 +452,7 @@ class ProfileSettingsView extends StatelessWidget {
               const SizedBox(height: 22),
 
               // 3. WIRD REMINDERS & FOCUS (تنبيهات الورد والتركيز)
-              _buildSectionTitle('تنبيهات الورد والتركيز', icon: Icons.alarm_rounded),
+              _buildSectionTitle(context, 'تنبيهات الورد والتركيز', icon: Icons.alarm_rounded),
               const SizedBox(height: 8),
               Material(
                 color: cardBg,
@@ -432,15 +540,15 @@ class ProfileSettingsView extends StatelessWidget {
                       trailing: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: AppColors.accent.withValues(alpha: 0.15),
+                          color: (notifEnabled ? AppColors.accent : Colors.grey).withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          'نشط',
+                          notifEnabled ? 'نشط' : 'متوقف',
                           style: GoogleFonts.rubik(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.accent,
+                            color: notifEnabled ? AppColors.accent : Colors.grey,
                           ),
                         ),
                       ),
@@ -450,14 +558,10 @@ class ProfileSettingsView extends StatelessWidget {
                       leading: const Icon(Icons.block_rounded, color: AppColors.primary),
                       title: Text(tr.translate('focus_mode'), style: GoogleFonts.rubik()),
                       subtitle: Text(tr.translate('focus_mode_desc'), style: GoogleFonts.rubik(fontSize: 12)),
-                      trailing: Switch(
-                        value: true,
-                        activeThumbColor: AppColors.accent,
-                        onChanged: (val) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('تم تفعيل وضع حظر المشتتات')),
-                          );
-                        },
+                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const WirdRemindersScreen()),
                       ),
                     ),
                     const Divider(height: 1),
@@ -490,8 +594,8 @@ class ProfileSettingsView extends StatelessWidget {
               ),
               const SizedBox(height: 22),
 
-              // 4. TEMPTATION & PORN BLOCKING (الفتن)
-              _buildSectionTitle('الفتن', icon: Icons.shield_rounded, color: AppColors.error),
+              // 4. SAFE BROWSING & PROTECTION SHIELD (الحماية والتصفح الآمن)
+              _buildSectionTitle(context, 'درع الحماية والتصفح الآمن', icon: Icons.shield_rounded, color: brandFg),
               const SizedBox(height: 8),
               Material(
                 color: cardBg,
@@ -501,8 +605,8 @@ class ProfileSettingsView extends StatelessWidget {
                   children: [
                     ListTile(
                       leading: const Icon(Icons.shield_rounded, color: AppColors.accent),
-                      title: Text('لوحة الحماية من الفتن والإحصائيات', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('حظر المواقع الإباحية، التطبيقات، وإحصائيات الاستعاذة', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      title: Text('لوحة الحماية والإحصائيات', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('التصفح الآمن، إدارة التطبيقات، وإحصائيات الالتزام', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
                       trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
                       onTap: () {
                         Navigator.push(
@@ -527,8 +631,8 @@ class ProfileSettingsView extends StatelessWidget {
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.security_rounded, color: AppColors.primary),
-                      title: Text('إعدادات حظر الفتن الكاملة', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
-                      subtitle: Text('حظر المحتوى الإباحي، فلترة DNS، وحظر السوشيال ميديا وقت الصلاة والورد', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      title: Text('إعدادات درع الحماية الكاملة', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      subtitle: Text('التصفح الآمن، فلترة DNS، وحظر السوشيال ميديا وقت الصلاة والورد', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
                       trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
                       onTap: () {
                         Navigator.push(
@@ -540,7 +644,7 @@ class ProfileSettingsView extends StatelessWidget {
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.admin_panel_settings_rounded, color: AppColors.primary),
-                      title: Text('صلاحيات الحماية وحظر الفتن', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
+                      title: Text('صلاحيات الحماية والوِرد', style: GoogleFonts.rubik(fontWeight: FontWeight.w600)),
                       subtitle: Text('التحكم في أذونات الوصول، الظهور فوق التطبيقات، والتنبيهات', style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
                       trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.accent),
                       onTap: () => PermissionsOnboardingSheet.showManually(context),
@@ -551,7 +655,7 @@ class ProfileSettingsView extends StatelessWidget {
               const SizedBox(height: 22),
 
               // 5. APPEARANCE & LANGUAGE (المظهر واللغة)
-              _buildSectionTitle('المظهر واللغة', icon: Icons.palette_outlined),
+              _buildSectionTitle(context, 'المظهر واللغة', icon: Icons.palette_outlined),
               const SizedBox(height: 8),
               Material(
                 color: cardBg,
@@ -636,13 +740,13 @@ class ProfileSettingsView extends StatelessWidget {
               const SizedBox(height: 22),
 
               // 6. CLOUD SYNC & BACKUP
-              _buildSectionTitle(tr.translate('cloud_sync'), icon: Icons.cloud_sync_outlined),
+              _buildSectionTitle(context, tr.translate('cloud_sync'), icon: Icons.cloud_sync_outlined),
               const SizedBox(height: 8),
               _SyncButtonSection(cardBg: cardBg),
               const SizedBox(height: 22),
 
               // 7. APP INFO & SUPPORT
-              _buildSectionTitle(tr.translate('app_version'), icon: Icons.info_outline_rounded),
+              _buildSectionTitle(context, tr.translate('app_version'), icon: Icons.info_outline_rounded),
               const SizedBox(height: 8),
               Container(
                 decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(20)),
@@ -684,65 +788,92 @@ class ProfileSettingsView extends StatelessWidget {
                     ListTile(
                       leading: const Icon(Icons.share_outlined, color: AppColors.primary),
                       title: Text(tr.translate('share_app'), style: GoogleFonts.rubik()),
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('تم نسخ رابط مشاركة التطبيق!')),
+                      onTap: () async {
+                        await Clipboard.setData(
+                          const ClipboardData(text: ApiEndpoints.webBaseUrl),
                         );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('تم نسخ رابط مشاركة التطبيق: https://wird.ordrna.com')),
+                          );
+                        }
                       },
                     ),
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.privacy_tip_outlined, color: AppColors.primary),
                       title: Text(tr.translate('privacy_policy'), style: GoogleFonts.rubik()),
-                      onTap: () {
-                        showDialog(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                            title: const Text('سياسة الخصوصية'),
-                            content: const Text('تطبيق وِرْد يحترم خصوصيتك بالكامل، كافة بياناتك مشفرة ولا يتم مشاركتها إطلاقاً.'),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
-                            ],
-                          ),
-                        );
-                      },
+                      trailing: const Icon(Icons.open_in_new_rounded, size: 16, color: Colors.grey),
+                      onTap: () => _openExternalUrl(context, ApiEndpoints.privacyPolicyUrl),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.description_outlined, color: AppColors.primary),
+                      title: Text(tr.translate('terms_of_use'), style: GoogleFonts.rubik()),
+                      trailing: const Icon(Icons.open_in_new_rounded, size: 16, color: Colors.grey),
+                      onTap: () => _openExternalUrl(context, ApiEndpoints.termsOfUseUrl),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.support_agent_rounded, color: AppColors.primary),
+                      title: Text(tr.translate('contact_support'), style: GoogleFonts.rubik()),
+                      subtitle: Text(ApiEndpoints.supportEmail, style: GoogleFonts.rubik(fontSize: 11.5, color: Colors.grey)),
+                      trailing: const Icon(Icons.open_in_new_rounded, size: 16, color: Colors.grey),
+                      onTap: () => _openExternalUrl(context, 'mailto:${ApiEndpoints.supportEmail}'),
                     ),
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.info_outline_rounded, color: AppColors.primary),
                       title: Text(tr.translate('app_version'), style: GoogleFonts.rubik()),
-                      trailing: Text('v1.0.0 (Clean Architecture)', style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey)),
+                      trailing: Text('v1.0.0', style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey)),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 26),
 
-              // 8. LOGOUT BUTTON
-              ElevatedButton.icon(
-                onPressed: () => context.read<AuthCubit>().logout(),
-                icon: const Icon(Icons.logout_rounded, color: Colors.white),
-                label: Text(tr.translate('logout'), style: GoogleFonts.rubik(fontSize: 15, fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.error,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 9. DELETE ACCOUNT BUTTON (App Store / Play Store Requirement)
-              Center(
-                child: TextButton(
-                  onPressed: () => _confirmDeleteAccount(context, tr),
-                  child: Text(
-                    tr.translate('delete_account'),
-                    style: GoogleFonts.rubik(color: Colors.red.shade400, fontSize: 13),
+              // 8. ACCOUNT ACTIONS (Guest vs Authenticated)
+              if (isGuest) ...[
+                ElevatedButton.icon(
+                  onPressed: () => context.read<AuthCubit>().logout(),
+                  icon: const Icon(Icons.login_rounded, color: Colors.white),
+                  label: Text(
+                    tr.translate('guest_sign_in'),
+                    style: GoogleFonts.rubik(fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   ),
                 ),
-              ),
+              ] else ...[
+                ElevatedButton.icon(
+                  onPressed: () => context.read<AuthCubit>().logout(),
+                  icon: const Icon(Icons.logout_rounded, color: Colors.white),
+                  label: Text(tr.translate('logout'), style: GoogleFonts.rubik(fontSize: 15, fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 9. DELETE ACCOUNT BUTTON (App Store / Play Store Requirement)
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => _confirmDeleteAccount(context, tr),
+                    icon: Icon(Icons.delete_forever_outlined, color: Colors.red.shade400, size: 18),
+                    label: Text(
+                      tr.translate('delete_account'),
+                      style: GoogleFonts.rubik(color: Colors.red.shade400, fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
             ],
           );
@@ -751,8 +882,27 @@ class ProfileSettingsView extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionTitle(String title, {IconData? icon, Color? color}) {
-    final effectiveColor = color ?? AppColors.primary;
+  Future<void> _openExternalUrl(BuildContext context, String url) async {
+    final uri = Uri.parse(url);
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر فتح الرابط: $url')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر فتح الرابط: $url')),
+        );
+      }
+    }
+  }
+
+  Widget _buildSectionTitle(BuildContext context, String title, {IconData? icon, Color? color}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final effectiveColor = color ?? (isDark ? AppColors.accent : AppColors.primary);
     return Row(
       children: [
         if (icon != null) ...[
@@ -768,12 +918,16 @@ class ProfileSettingsView extends StatelessWidget {
   }
 
   Widget _buildLangChip(BuildContext context, {required String code, required String label, required bool isSelected}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedBg = isDark ? AppColors.accent : AppColors.primary;
+    final selectedFg = isDark ? AppColors.scaffoldDark : Colors.white;
+    final unselectedFg = isDark ? AppColors.accent : AppColors.primary;
     return GestureDetector(
       onTap: () => context.read<LocaleCubit>().changeLocale(code),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : Colors.grey.withValues(alpha: 0.12),
+          color: isSelected ? selectedBg : Colors.grey.withValues(alpha: isDark ? 0.18 : 0.12),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
@@ -781,7 +935,7 @@ class ProfileSettingsView extends StatelessWidget {
           style: GoogleFonts.rubik(
             fontSize: 12.5,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-            color: isSelected ? Colors.white : AppColors.primary,
+            color: isSelected ? selectedFg : unselectedFg,
           ),
         ),
       ),
@@ -794,18 +948,22 @@ class ProfileSettingsView extends StatelessWidget {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedBg = isDark ? AppColors.accent : AppColors.primary;
+    final selectedFg = isDark ? AppColors.scaffoldDark : Colors.white;
+    final unselectedFg = isDark ? AppColors.accent : AppColors.primary;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : Colors.grey.withValues(alpha: 0.08),
+          color: isSelected ? selectedBg : Colors.grey.withValues(alpha: isDark ? 0.16 : 0.08),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Column(
           children: [
-            Icon(icon, size: 20, color: isSelected ? Colors.white : AppColors.primary),
+            Icon(icon, size: 20, color: isSelected ? selectedFg : unselectedFg),
             const SizedBox(height: 4),
             Text(
               label,
@@ -813,7 +971,7 @@ class ProfileSettingsView extends StatelessWidget {
               style: GoogleFonts.rubik(
                 fontSize: 11.5,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                color: isSelected ? Colors.white : AppColors.primary,
+                color: isSelected ? selectedFg : unselectedFg,
               ),
             ),
           ],
@@ -825,7 +983,10 @@ class ProfileSettingsView extends StatelessWidget {
   void _showEditProfileDialog(BuildContext context, String currentName, String currentEmail) {
     final nameCtrl = TextEditingController(text: currentName);
     final emailCtrl = TextEditingController(text: currentEmail);
+    final passwordCtrl = TextEditingController();
     final tr = AppLocalizations.of(context);
+    final authCubit = context.read<AuthCubit>();
+    final messenger = ScaffoldMessenger.of(context);
 
     showDialog(
       context: context,
@@ -845,9 +1006,82 @@ class ProfileSettingsView extends StatelessWidget {
             const SizedBox(height: 14),
             TextField(
               controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
               decoration: InputDecoration(
                 labelText: tr.translate('email'),
                 prefixIcon: const Icon(Icons.email_outlined),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: passwordCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'كلمة المرور الحالية (مطلوبة عند تغيير البريد)',
+                prefixIcon: Icon(Icons.lock_outline_rounded),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(tr.translate('cancel')),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final newName = nameCtrl.text.trim();
+              final newEmail = emailCtrl.text.trim();
+              final currentPassword = passwordCtrl.text;
+              if (newName.isNotEmpty && newEmail.isNotEmpty) {
+                Navigator.pop(ctx);
+                final ok = await authCubit.updateProfile(
+                  newName,
+                  newEmail,
+                  currentPassword: currentPassword.isNotEmpty ? currentPassword : null,
+                );
+                if (ok) {
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('تم تحديث البيانات بنجاح'),
+                      backgroundColor: AppColors.success,
+                    ),
+                  );
+                }
+              }
+            },
+            child: Text(tr.translate('save_changes')),
+          ),
+        ],
+      ),
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      emailCtrl.dispose();
+      passwordCtrl.dispose();
+    });
+  }
+
+  void _confirmDeleteAccount(BuildContext context, AppLocalizations tr) {
+    final passwordCtrl = TextEditingController();
+    final authCubit = context.read<AuthCubit>();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(tr.translate('delete_account'), style: GoogleFonts.rubik(color: AppColors.error, fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(tr.translate('delete_confirm'), style: GoogleFonts.rubik(fontSize: 14)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: passwordCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'كلمة المرور الحالية (للحسابات بالبريد)',
+                prefixIcon: Icon(Icons.lock_outline_rounded),
               ),
             ),
           ],
@@ -859,46 +1093,20 @@ class ProfileSettingsView extends StatelessWidget {
           ),
           ElevatedButton(
             onPressed: () {
-              final newName = nameCtrl.text.trim();
-              final newEmail = emailCtrl.text.trim();
-              if (newName.isNotEmpty && newEmail.isNotEmpty) {
-                Navigator.pop(ctx);
-                context.read<AuthCubit>().updateProfile(newName, newEmail);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم تحديث البيانات بنجاح')),
-                );
-              }
-            },
-            child: Text(tr.translate('save_changes')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _confirmDeleteAccount(BuildContext context, AppLocalizations tr) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: Text(tr.translate('delete_account'), style: GoogleFonts.rubik(color: AppColors.error, fontWeight: FontWeight.bold)),
-        content: Text(tr.translate('delete_confirm'), style: GoogleFonts.rubik(fontSize: 14)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(tr.translate('cancel')),
-          ),
-          ElevatedButton(
-            onPressed: () {
+              final currentPassword = passwordCtrl.text;
               Navigator.pop(ctx);
-              context.read<AuthCubit>().deleteAccount();
+              authCubit.deleteAccount(
+                currentPassword: currentPassword.isNotEmpty ? currentPassword : null,
+              );
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
             child: Text(tr.translate('delete_account')),
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      passwordCtrl.dispose();
+    });
   }
 }
 
@@ -916,6 +1124,20 @@ class _SyncButtonSectionState extends State<_SyncButtonSection> {
 
   Future<void> _handleSync() async {
     if (_isSyncing) return;
+    final authState = context.read<AuthCubit>().state;
+    final isAuthenticatedUser = authState is Authenticated &&
+        authState.user.id > 0 &&
+        (authState.user.token?.isNotEmpty ?? false);
+    if (!isAuthenticatedUser) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('سجّل الدخول بحسابك لتفعيل المزامنة السحابية'),
+          backgroundColor: Colors.blueGrey,
+        ),
+      );
+      return;
+    }
+
     setState(() => _isSyncing = true);
 
     try {
@@ -958,12 +1180,13 @@ class _SyncButtonSectionState extends State<_SyncButtonSection> {
   @override
   Widget build(BuildContext context) {
     final tr = AppLocalizations.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Material(
       color: widget.cardBg,
       borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
-        leading: const Icon(Icons.cloud_sync_rounded, color: AppColors.primary),
+        leading: Icon(Icons.cloud_sync_rounded, color: isDark ? AppColors.accent : AppColors.primary),
         title: Text(tr.translate('cloud_sync'), style: GoogleFonts.rubik(fontWeight: FontWeight.bold)),
         subtitle: Text(_lastSyncText, style: GoogleFonts.rubik(fontSize: 12, color: Colors.grey)),
         trailing: ElevatedButton(

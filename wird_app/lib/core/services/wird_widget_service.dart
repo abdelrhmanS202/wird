@@ -8,6 +8,7 @@ import '../../features/quran/data/datasources/quran_data_source.dart';
 import '../../features/wird_manager/domain/entities/wird_entity.dart';
 import '../../features/wird_manager/data/models/wird_model.dart';
 import '../../features/wird_manager/data/datasources/wird_local_data_source.dart';
+import '../utils/hijri_date_helper.dart';
 
 /// Top-level background callback when a user taps a widget action
 @pragma('vm:entry-point')
@@ -17,10 +18,12 @@ Future<void> wirdWidgetBackgroundCallback(Uri? uri) async {
   try {
     if (uri.host == 'toggle') {
       final idStr = uri.queryParameters['id'];
+      final completedParam = uri.queryParameters['completed'];
       if (idStr != null) {
         final id = int.tryParse(idStr);
         if (id != null) {
           final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
           final rawJson = prefs.getString(cachedWirdsKey);
           if (rawJson != null) {
             final list = (json.decode(rawJson) as List<dynamic>)
@@ -31,16 +34,53 @@ Future<void> wirdWidgetBackgroundCallback(Uri? uri) async {
             final todayStr =
                 '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
 
+            bool? resolvedCompleted;
             final updated = list.map((item) {
               if (item['id'] == id) {
-                final isDone = item['last_completed_date'] == todayStr;
-                item['last_completed_date'] = isDone ? null : todayStr;
-                item['is_completed_today'] = !isDone;
+                final bool targetDone;
+                if (completedParam == '0' || completedParam == 'false') {
+                  targetDone = false;
+                } else if (completedParam == '1' || completedParam == 'true') {
+                  targetDone = true;
+                } else {
+                  final isDone = item['last_completed_date'] == todayStr;
+                  targetDone = !isDone;
+                }
+                item['last_completed_date'] = targetDone ? todayStr : null;
+                item['is_completed_today'] = targetDone;
+                resolvedCompleted = targetDone;
               }
               return item;
             }).toList();
 
             await prefs.setString(cachedWirdsKey, json.encode(updated));
+
+            // Enqueue toggle into offline sync queue so widget actions sync to backend
+            if (resolvedCompleted != null) {
+              const toggleQueueKey = 'SYNC_QUEUE_WIRD_TOGGLES';
+              final queueRaw = prefs.getString(toggleQueueKey);
+              final queueList = <Map<String, dynamic>>[];
+              if (queueRaw != null && queueRaw.isNotEmpty) {
+                try {
+                  final decoded = json.decode(queueRaw);
+                  if (decoded is List) {
+                    queueList.addAll(
+                      decoded.map((e) => Map<String, dynamic>.from(e as Map)),
+                    );
+                  }
+                } catch (_) {}
+              }
+              queueList.removeWhere(
+                (entry) => entry['wird_id'] == id && entry['log_date'] == todayStr,
+              );
+              queueList.add({
+                '_op_id': 'wt_widget_${DateTime.now().microsecondsSinceEpoch}_$id',
+                'wird_id': id,
+                'completed': resolvedCompleted,
+                'log_date': todayStr,
+              });
+              await prefs.setString(toggleQueueKey, json.encode(queueList));
+            }
 
             // Sync widget with updated wirds
             await WirdWidgetService.syncWirdsFromCache(prefs);
@@ -172,7 +212,6 @@ class WirdWidgetService {
       final wirdsJsonString = jsonEncode(wirdsJsonList);
 
       await HomeWidget.saveWidgetData<String>('wirds_json', wirdsJsonString);
-      await prefs.setString(cachedWirdsKey, wirdsJsonString);
 
       // ==========================================
       // 3. Quick Quran Bookmark
@@ -218,14 +257,17 @@ class WirdWidgetService {
       // ==========================================
       // 4. Data for Widget 2: Hijri Calendar & Qibla
       // ==========================================
-      final hijriStr = pTimes.hijriDate.isNotEmpty ? pTimes.hijriDate : '14 جمادى الأولى 1448 هـ';
+      final hijriNow = HijriDateHelper.fromGregorian(now);
+      final hijriStr = pTimes.hijriDate.isNotEmpty
+          ? pTimes.hijriDate
+          : '${hijriNow.day} ${hijriNow.monthArabicName} ${hijriNow.year} هـ';
       final gregorianStr = '${_getArabicDayName(now.weekday)}، ${now.day} ${_getArabicMonthName(now.month)} ${now.year} م';
 
       // Parse Hijri day for moon phase & Ayyam Al-Beed
-      int hijriDay = 14;
+      int hijriDay = hijriNow.day;
       final dayMatch = RegExp(r'(\d+)').firstMatch(hijriStr);
       if (dayMatch != null) {
-        hijriDay = int.tryParse(dayMatch.group(1) ?? '14') ?? 14;
+        hijriDay = int.tryParse(dayMatch.group(1) ?? '${hijriNow.day}') ?? hijriNow.day;
       }
 
       // Moon Phase
@@ -279,8 +321,8 @@ class WirdWidgetService {
       final tahajjudFormatted = 'الثلث الأخير من الليل يبدأ: ${PrayerTimesModel.formatTo12Hour('${lastThirdStart.hour.toString().padLeft(2, '0')}:${lastThirdStart.minute.toString().padLeft(2, '0')}')}';
 
       // Qibla heading calculation based on user coordinates
-      final lat = prefs.getDouble('PREF_LAT') ?? 30.0444; // Default Egypt / Cairo
-      final lng = prefs.getDouble('PREF_LNG') ?? 31.2357;
+      final lat = prefs.getDouble('PREF_PRAYER_LAT') ?? prefs.getDouble('PREF_LAT') ?? 30.0444;
+      final lng = prefs.getDouble('PREF_PRAYER_LNG') ?? prefs.getDouble('PREF_LNG') ?? 31.2357;
       final qiblaAngle = _calculateQibla(lat, lng);
       final qiblaHeadingText = 'اتجاه القبلة: ${qiblaAngle.toStringAsFixed(0)}° ${_getCompassCardinal(qiblaAngle)}';
 
@@ -313,7 +355,15 @@ class WirdWidgetService {
       // ==========================================
       // 5. Data for Widget 3: Smart Sebha Dial
       // ==========================================
-      final dailyTasbeeh = prefs.getInt('DAILY_TASBEEH_COUNT') ?? 0;
+      try {
+        await prefs.reload();
+      } catch (_) {}
+      final todayStr =
+          '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final savedTasbeehDate = prefs.getString('DAILY_TASBEEH_DATE');
+      final dailyTasbeeh = (savedTasbeehDate == null || savedTasbeehDate == todayStr)
+          ? (prefs.getInt('DAILY_TASBEEH_COUNT') ?? 0)
+          : 0;
       await HomeWidget.saveWidgetData<int>('sebha_daily_total', dailyTasbeeh);
 
       // Refresh all 3 widgets on Android

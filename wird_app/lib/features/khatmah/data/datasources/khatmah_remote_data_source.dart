@@ -16,6 +16,8 @@ abstract class KhatmahRemoteDataSource {
     required int fromPage,
     required int toPage,
     String? notes,
+    int? khatmahId,
+    String? logDate,
   });
 }
 
@@ -70,6 +72,8 @@ class KhatmahRemoteDataSourceImpl implements KhatmahRemoteDataSource {
     required int fromPage,
     required int toPage,
     String? notes,
+    int? khatmahId,
+    String? logDate,
   }) async {
     final response = await apiConsumer.post(
       ApiEndpoints.logKhatmahProgress,
@@ -77,6 +81,8 @@ class KhatmahRemoteDataSourceImpl implements KhatmahRemoteDataSource {
         'from_page': fromPage,
         'to_page': toPage,
         'notes': notes,
+        'khatmah_id': ?khatmahId,
+        'log_date': ?logDate,
       },
     );
     return KhatmahModel.fromJson(response['data'] as Map<String, dynamic>);

@@ -51,11 +51,11 @@ class ProtectionNativeDataSourceImpl implements ProtectionNativeDataSource {
   Future<Map<String, bool>> checkPermissions() async {
     if (!_isAndroid) {
       return {
-        'vpnPrepared': true,
-        'accessibility': true,
-        'usageStats': true,
-        'overlay': true,
-        'microphone': true,
+        'vpnPrepared': false,
+        'accessibility': false,
+        'usageStats': false,
+        'overlay': false,
+        'microphone': false,
         'isVpnRunning': false,
         'isAppGuardRunning': false,
       };

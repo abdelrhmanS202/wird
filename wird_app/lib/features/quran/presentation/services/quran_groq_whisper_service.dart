@@ -6,6 +6,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:record/record.dart';
 import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/di/injection_container.dart' as di;
+import '../../../../core/errors/exceptions.dart';
+import '../../../../core/network/api_consumer.dart';
+import '../../../auth/data/datasources/auth_local_data_source.dart';
 import '../../../protection/data/datasources/protection_native_data_source.dart';
 
 /// Real-time Quranic ASR service using Groq's ultra-fast `whisper-large-v3-turbo`
@@ -48,9 +52,19 @@ class QuranGroqWhisperService {
   String _accumulatedTranscript = '';
   Future<void> _uploadQueue = Future.value();
 
+  /// Clears the accumulated transcript and buffered audio (e.g. on page turn, ayah change, or mismatch).
+  void resetTranscript() {
+    _accumulatedTranscript = '';
+    _speechBuffer.clear();
+    _preSpeechRoll.clear();
+    _inSpeech = false;
+    _silentChunks = 0;
+    _peakRmsInBuffer = 0.0;
+  }
+
   bool get isListening => _isListening;
-  bool get hasApiKey => _apiKey.isNotEmpty;
-  bool get _useDirectGroq => _apiKey.isNotEmpty;
+  bool get hasApiKey => kDebugMode && _apiKey.isNotEmpty;
+  bool get _useDirectGroq => kDebugMode && _apiKey.isNotEmpty;
   String get _activeEndpoint => _useDirectGroq
       ? _groqEndpoint
       : '${ApiEndpoints.defaultBaseUrl}${ApiEndpoints.quranTranscribe}';
@@ -203,7 +217,9 @@ class QuranGroqWhisperService {
     void Function(String message)? onError,
   }) {
     if (_speechBuffer.length < _minSpeechBytes || _peakRmsInBuffer < _speechRmsThreshold) {
-      debugPrint('[QuranGroq][VAD] Dropped short/quiet buffer: bytes=${_speechBuffer.length} peakRms=${_peakRmsInBuffer.toStringAsFixed(4)}');
+      if (kDebugMode) {
+        debugPrint('[QuranGroq][VAD] Dropped short/quiet buffer: bytes=${_speechBuffer.length} peakRms=${_peakRmsInBuffer.toStringAsFixed(4)}');
+      }
       _speechBuffer.clear();
       _inSpeech = false;
       _silentChunks = 0;
@@ -220,7 +236,9 @@ class QuranGroqWhisperService {
 
     final wavBytes = _wrapPcmAsWav(pcmBytes);
     final prompt = getPrompt?.call();
-    debugPrint('[QuranGroq][Upload] Queuing wav=${wavBytes.length} bytes (${(pcmBytes.length / _bytesPerSec).toStringAsFixed(2)}s, peakRms=${peakRms.toStringAsFixed(4)}) prompt="$prompt"');
+    if (kDebugMode) {
+      debugPrint('[QuranGroq][Upload] Queuing wav=${wavBytes.length} bytes (${(pcmBytes.length / _bytesPerSec).toStringAsFixed(2)}s, peakRms=${peakRms.toStringAsFixed(4)})');
+    }
 
     _uploadQueue = _uploadQueue.then((_) async {
       if (!_isListening || sid != _sessionId) return;
@@ -253,25 +271,62 @@ class QuranGroqWhisperService {
         if (prompt != null && prompt.isNotEmpty) 'prompt': prompt,
       });
 
+      String? bearerToken;
+      if (_useDirectGroq) {
+        bearerToken = _apiKey;
+      } else {
+        try {
+          bearerToken = await di.sl<AuthLocalDataSource>().getSavedToken();
+        } catch (_) {}
+      }
+
+      if (!_useDirectGroq && (bearerToken == null || bearerToken.isEmpty)) {
+        onError?.call('يرجى تسجيل الدخول لاستخدام ميزة التسميع الصوتي');
+        return;
+      }
+
       final sw = Stopwatch()..start();
-      final response = await _dio.post<Map<String, dynamic>>(
-        _activeEndpoint,
-        data: formData,
-        options: Options(
-          headers: {
-            if (_useDirectGroq) 'Authorization': 'Bearer $_apiKey',
-          },
-        ),
-      );
+      Map<String, dynamic>? responseData;
+      if (!_useDirectGroq && di.sl.isRegistered<ApiConsumer>()) {
+        final consumer = di.sl<ApiConsumer>();
+        final res = await consumer.postMultipart(
+          ApiEndpoints.quranTranscribe,
+          formData: formData,
+          headers: (bearerToken != null && bearerToken.isNotEmpty)
+              ? {'Authorization': 'Bearer $bearerToken'}
+              : null,
+        );
+        if (res is Map<String, dynamic>) {
+          responseData = res;
+        } else if (res is Map) {
+          responseData = Map<String, dynamic>.from(res);
+        }
+      } else {
+        final response = await _dio.post<Map<String, dynamic>>(
+          _activeEndpoint,
+          data: formData,
+          options: Options(
+            headers: {
+              if (bearerToken != null && bearerToken.isNotEmpty)
+                'Authorization': 'Bearer $bearerToken',
+            },
+          ),
+        );
+        responseData = response.data;
+      }
       sw.stop();
 
       if (!_isListening || sid != _sessionId) return;
 
-      final text = (response.data?['text']?.toString() ?? '').trim();
-      debugPrint('[QuranGroq] (${sw.elapsedMilliseconds}ms) -> "$text"');
+      final text = (responseData?['text']?.toString() ?? '').trim();
+      if (kDebugMode) {
+        debugPrint('[QuranGroq] (${sw.elapsedMilliseconds}ms) -> "$text"');
+      }
 
       if (text.isEmpty || _isLikelyNoiseHallucination(text)) {
-        debugPrint('[QuranGroq] Filtered empty/hallucination text: "$text"');
+        if (kDebugMode) {
+          debugPrint('[QuranGroq] Filtered empty/hallucination text: "$text"');
+        }
         return;
       }
 
@@ -280,7 +335,9 @@ class QuranGroqWhisperService {
       if (newWords.length == 1 && _accumulatedTranscript.isNotEmpty) {
         final prevWords = _accumulatedTranscript.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
         if (prevWords.isNotEmpty && prevWords.last == newWords.first) {
-          debugPrint('[QuranGroq] Ignored duplicate trailing word: "${newWords.first}"');
+          if (kDebugMode) {
+            debugPrint('[QuranGroq] Ignored duplicate trailing word: "${newWords.first}"');
+          }
           return;
         }
       }
@@ -289,12 +346,31 @@ class QuranGroqWhisperService {
           ? text
           : '$_accumulatedTranscript $text';
       onResult(_accumulatedTranscript);
+    } on NetworkException {
+      if (!_isListening || sid != _sessionId) return;
+      onError?.call('انقطع الاتصال بالإنترنت أثناء التسميع');
+    } on ServerException catch (e) {
+      if (!_isListening || sid != _sessionId) return;
+      final code = e.statusCode;
+      if (code == 401 || code == 403) {
+        onError?.call('انتهت صلاحية الجلسة، يرجى إعادة تسجيل الدخول لاستخدام ميزة التسميع');
+      } else if (code == 404 || code == 503) {
+        onError?.call('خدمة التسميع غير متاحة حالياً، يرجى المحاولة لاحقاً');
+      } else {
+        onError?.call('تعذر إتمام التسميع حالياً، يرجى المحاولة مرة أخرى');
+      }
     } on DioException catch (e) {
-      debugPrint('[QuranGroq] Transcription DioException: status=${e.response?.statusCode} data=${e.response?.data} msg=${e.message}');
+      if (kDebugMode) {
+        debugPrint('[QuranGroq] Transcription DioException: status=${e.response?.statusCode} msg=${e.message}');
+      }
       if (!_isListening || sid != _sessionId) return;
       final status = e.response?.statusCode;
       if (status == 401 || status == 403) {
-        onError?.call('تعذر التسميع: مفتاح Groq API غير صالح أو منتهي');
+        if (_useDirectGroq) {
+          onError?.call('تعذر التسميع: مفتاح Groq API غير صالح أو منتهي');
+        } else {
+          onError?.call('انتهت صلاحية الجلسة، يرجى إعادة تسجيل الدخول لاستخدام ميزة التسميع');
+        }
       } else if (status == 404 || status == 503) {
         onError?.call('خدمة التسميع على السيرفر غير مفعّلة بعد، يرجى رفع تحديث السيرفر');
       } else if (e.type == DioExceptionType.connectionError ||
@@ -314,7 +390,6 @@ class QuranGroqWhisperService {
       'شكراً',
       'اشتركوافيالقناة',
       'ترجمة',
-      'سبحانالله',
       'اي',
       'ايه',
       'اه',
@@ -392,7 +467,7 @@ class QuranGroqWhisperService {
   }
 
   void dispose() {
+    // Do not dispose singleton _recorder on screen exit; only stop active stream cleanly
     stopListening();
-    _recorder.dispose();
   }
 }

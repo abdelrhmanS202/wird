@@ -24,7 +24,7 @@ class ProtectionResource extends JsonResource
             'temptation_apps' => $this->temptation_apps ?? [],
             'custom_websites' => $this->custom_websites ?? [],
             'custom_keywords' => $this->custom_keywords ?? [],
-            'updated_at' => $this->updated_at?->toISOString(),
+            'updated_at' => $this->updated_at?->toIso8601String(),
         ];
     }
 }

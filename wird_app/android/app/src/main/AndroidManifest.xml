@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -16,7 +17,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
@@ -26,7 +26,9 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:usesCleartextTraffic="true">
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -67,15 +69,24 @@
             </intent-filter>
         </receiver>
 
-        <!-- Native Wird Alarm Receiver (Exact Wakeup & Loud Ringtone) -->
+        <!-- Native Wird Alarm Receiver (Exact Wakeup & Delegates Audio to WirdAudioService) -->
         <receiver
             android:name=".WirdAlarmReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.wird.app.ACTION_TEST_ALARM" />
                 <action android:name="com.wird.app.ACTION_DISMISS_ALARM" />
+                <action android:name="com.wird.app.ACTION_MARK_ADHKAR_DONE" />
+                <action android:name="com.wird.app.ACTION_TEST_ADHKAR_REMINDER" />
             </intent-filter>
         </receiver>
+
+        <!-- Foreground Service for Wird Alarm Audio Playback & Sensor Monitoring -->
+        <service
+            android:name=".WirdAudioService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Interactive Sleep Wird Reminder & Snooze Receiver -->
         <receiver
@@ -83,8 +94,6 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.wird.app.ACTION_SLEEP_NOTIFY" />
-                <action android:name="com.wird.app.ACTION_OPEN_SLEEP_ADHKAR" />
-                <action android:name="com.wird.app.ACTION_CLOSE_PHONE_SLEEP" />
                 <action android:name="com.wird.app.ACTION_SLEEP_IGNORED" />
             </intent-filter>
         </receiver>
@@ -96,12 +105,31 @@
             <intent-filter>
                 <action android:name="com.wird.app.ACTION_PRAYER_ALARM" />
                 <action android:name="com.wird.app.ACTION_STOP_PRAYER_AUDIO" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Unified Boot, Time, Package Replace & Exact Alarm Reschedule Receiver -->
+        <receiver
+            android:name=".BootRescheduleReceiver"
+            android:exported="false">
+            <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Internal Non-Exported Receiver for Home Widget Interactive Actions -->
+        <receiver
+            android:name=".InternalWidgetActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.wird.app.ACTION_TOGGLE_WIRD" />
+                <action android:name="com.wird.app.ACTION_TAP_SEBHA" />
             </intent-filter>
         </receiver>
 
@@ -154,10 +182,12 @@
             android:permission="android.permission.BIND_REMOTEVIEWS"
             android:exported="false" />
 
-        <!-- HomeWidget Background Action Receiver for Interactivity -->
+        <!-- HomeWidget Background Action Receiver restricted to internal use only -->
         <receiver
             android:name="es.antonborri.home_widget.HomeWidgetBackgroundReceiver"
-            android:exported="true">
+            android:exported="false"
+            tools:node="merge"
+            tools:replace="android:exported">
             <intent-filter>
                 <action android:name="es.antonborri.home_widget.action.BACKGROUND" />
             </intent-filter>
@@ -188,13 +218,13 @@
             android:enabled="true"
             android:exported="false"
             android:permission="android.permission.BIND_VPN_SERVICE"
-            android:foregroundServiceType="systemExempted">
+            android:foregroundServiceType="specialUse">
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Adult website blocking and clean DNS filtering" />
+                android:value="Safe browsing and clean family DNS filtering" />
         </service>
 
         <!-- Werd Accessibility Service (Instant App Blocking & Keyword Safety) -->

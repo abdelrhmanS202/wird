@@ -15,24 +15,32 @@ class DailySpiritualAudit extends Model
         'user_id',
         'audit_date',
         'prayers_completed',
+        'sunnah_completed',
         'wird_completed',
         'dhikr_completed',
         'sabah_adhkar_completed',
         'masaa_adhkar_completed',
         'gaze_completed',
+        'charity_completed',
+        'family_completed',
         'witr_completed',
+        'forgiveness_completed',
         'wird_completion_source',
         'notes',
     ];
 
     protected $casts = [
         'prayers_completed' => 'boolean',
+        'sunnah_completed' => 'boolean',
         'wird_completed' => 'boolean',
         'dhikr_completed' => 'boolean',
         'sabah_adhkar_completed' => 'boolean',
         'masaa_adhkar_completed' => 'boolean',
         'gaze_completed' => 'boolean',
+        'charity_completed' => 'boolean',
+        'family_completed' => 'boolean',
         'witr_completed' => 'boolean',
+        'forgiveness_completed' => 'boolean',
     ];
 
     public function getAuditDateAttribute($value): ?Carbon

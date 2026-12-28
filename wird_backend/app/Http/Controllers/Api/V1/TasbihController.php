@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\DailySpiritualAudit;
 use App\Models\DailyTasbihLog;
+use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class TasbihController extends Controller
 {
@@ -15,18 +18,7 @@ class TasbihController extends Controller
         $user = $request->user();
         $today = $user->userDateString();
 
-        $log = DailyTasbihLog::firstOrCreate(
-            [
-                'user_id' => $user->id,
-                'log_date' => $today,
-            ],
-            [
-                'count' => 0,
-                'target_count' => 500,
-                'source' => 'app',
-                'milestone_500_reached' => false,
-            ]
-        );
+        $log = $this->findOrCreateTasbihLog($user->id, $today);
 
         return response()->json([
             'status' => true,
@@ -51,38 +43,42 @@ class TasbihController extends Controller
             'mode' => 'nullable|string|in:max,set',
         ]);
 
-        $logDate = $validated['log_date'] ?? $user->userDateString();
+        $logDate = $user->parseUserDate($validated['log_date'] ?? null);
         $mode = $validated['mode'] ?? 'max';
         $incomingCount = (int) $validated['count'];
 
-        $log = DailyTasbihLog::firstOrNew([
-            'user_id' => $user->id,
-            'log_date' => $logDate,
-        ]);
+        $log = DB::transaction(function () use ($user, $logDate, $mode, $incomingCount, $validated) {
+            $log = $this->findOrCreateTasbihLog($user->id, $logDate);
+            $log = DailyTasbihLog::where('id', $log->id)->lockForUpdate()->first();
 
-        $newCount = $mode === 'set'
-            ? $incomingCount
-            : max((int) ($log->count ?? 0), $incomingCount);
+            $newCount = $mode === 'set'
+                ? $incomingCount
+                : max((int) ($log->count ?? 0), $incomingCount);
 
-        $targetCount = $validated['target_count'] ?? ($log->target_count ?: 500);
+            $targetCount = $validated['target_count'] ?? ($log->target_count ?: 500);
 
-        $log->count = $newCount;
-        $log->target_count = $targetCount;
-        $log->source = $validated['source'] ?? ($log->source ?: 'app');
-        $log->milestone_500_reached = $log->milestone_500_reached || ($newCount >= $targetCount);
-        $log->save();
+            $log->count = $newCount;
+            $log->target_count = $targetCount;
+            $log->source = $validated['source'] ?? ($log->source ?: 'app');
+            $log->milestone_500_reached = $log->milestone_500_reached || ($newCount >= $targetCount);
+            $log->save();
 
-        if ($newCount >= 33) {
-            DailySpiritualAudit::updateOrCreate(
-                [
-                    'user_id' => $user->id,
-                    'audit_date' => $logDate,
-                ],
-                [
-                    'dhikr_completed' => true,
-                ]
-            );
-        }
+            if ($newCount >= 33) {
+                DailySpiritualAudit::updateOrCreate(
+                    [
+                        'user_id' => $user->id,
+                        'audit_date' => $logDate,
+                    ],
+                    [
+                        'dhikr_completed' => true,
+                    ]
+                );
+            }
+
+            return $log;
+        });
+
+        AnalyticsController::forgetUserCache($user->id);
 
         return response()->json([
             'status' => true,
@@ -95,5 +91,27 @@ class TasbihController extends Controller
                 'milestone_500_reached' => (bool) $log->milestone_500_reached,
             ],
         ]);
+    }
+
+    private function findOrCreateTasbihLog(int $userId, string $logDate): DailyTasbihLog
+    {
+        try {
+            return DailyTasbihLog::firstOrCreate(
+                [
+                    'user_id' => $userId,
+                    'log_date' => $logDate,
+                ],
+                [
+                    'count' => 0,
+                    'target_count' => 500,
+                    'source' => 'app',
+                    'milestone_500_reached' => false,
+                ]
+            );
+        } catch (QueryException) {
+            return DailyTasbihLog::where('user_id', $userId)
+                ->where('log_date', $logDate)
+                ->firstOrFail();
+        }
     }
 }

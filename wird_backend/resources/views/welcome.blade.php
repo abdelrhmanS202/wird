@@ -28,6 +28,7 @@
             --accent: #5BB824;
             --accent-dark: #469617;
             --accent-light: #8AE052;
+            --accent-soft: rgba(91, 184, 36, 0.14);
             --accent-glow: rgba(91, 184, 36, 0.22);
             --bg: #FAF5EB;
             --surface: #F3EBDD;
@@ -876,13 +877,13 @@
                     </a>
 
                     <!-- Direct Android APK -->
-                    <a href="/api/v1/download-apk" class="direct-apk-btn">
+                    <a href="#download" class="direct-apk-btn" aria-disabled="true">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                             <polyline points="7 10 12 15 17 10"></polyline>
                             <line x1="12" y1="15" x2="12" y2="3"></line>
                         </svg>
-                        تحميل ملف APK مباشر
+                        تحميل ملف APK مباشر (قريباً)
                     </a>
                 </div>
 

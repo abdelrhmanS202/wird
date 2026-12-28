@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -5,6 +8,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'core/di/injection_container.dart' as di;
 import 'core/localization/app_localizations.dart';
 import 'core/localization/locale_cubit.dart';
+import 'core/network/api_consumer.dart';
+import 'core/network/dio_consumer.dart';
 import 'core/theme/theme_cubit.dart';
 import 'core/theme/theme_manager.dart';
 import 'features/auth/presentation/cubit/auth_cubit.dart';
@@ -21,11 +26,25 @@ import 'core/services/wird_widget_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    if (kDebugMode) {
+      debugPrint('FlutterError: ${details.exceptionAsString()}');
+    }
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    if (kDebugMode) {
+      debugPrint('Uncaught platform error: $error');
+    }
+    return true;
+  };
+
   await di.initServiceLocator();
   await NotificationService.instance.init();
   await WirdWidgetService.initialize();
+  // Load 604-page Quran JSON asynchronously while SplashScreen renders first frame
+  unawaited(QuranDataSource.loadQuranData());
   WirdWidgetService.updateWidgetData();
-  QuranDataSource.loadQuranData();
   runApp(const WirdApp());
 }
 
@@ -43,7 +62,18 @@ class WirdApp extends StatelessWidget {
           create: (_) => di.sl<LocaleCubit>(),
         ),
         BlocProvider(
-          create: (_) => di.sl<AuthCubit>()..checkAuthStatus(),
+          create: (_) {
+            final cubit = di.sl<AuthCubit>()..checkAuthStatus();
+            final consumer = di.sl<ApiConsumer>();
+            if (consumer is DioConsumer) {
+              final prev = consumer.onUnauthorized;
+              consumer.onUnauthorized = () {
+                prev?.call();
+                cubit.handleUnauthorized();
+              };
+            }
+            return cubit;
+          },
         ),
         BlocProvider(
           create: (_) => di.sl<KhatmahCubit>(),
@@ -62,7 +92,10 @@ class WirdApp extends StatelessWidget {
         ),
       ],
       child: BlocListener<AuthCubit, AuthState>(
-        listenWhen: (prev, curr) => curr is Authenticated && prev is! Authenticated,
+        listenWhen: (prev, curr) =>
+            curr is Authenticated &&
+            curr.user.id > 0 &&
+            (prev is! Authenticated || prev.user.id != curr.user.id),
         listener: (context, state) {
           context.read<PrayerTimesCubit>().syncFromBackendAndReload();
         },
@@ -80,7 +113,7 @@ class WirdApp extends StatelessWidget {
                     debugShowCheckedModeBanner: false,
                     theme: ThemeManager.lightTheme,
                     darkTheme: ThemeManager.darkTheme,
-                    themeMode: themeMode, // Default is ThemeMode.system
+                    themeMode: themeMode, // Default is ThemeMode.light
                     locale: locale,
                     supportedLocales: const [
                       Locale('ar'),
@@ -93,11 +126,19 @@ class WirdApp extends StatelessWidget {
                       GlobalCupertinoLocalizations.delegate,
                     ],
                     builder: (context, child) {
-                      return Directionality(
-                        textDirection: locale.languageCode == 'ar'
-                            ? TextDirection.rtl
-                            : TextDirection.ltr,
-                        child: child!,
+                      final mediaQuery = MediaQuery.of(context);
+                      final clampedScaler = mediaQuery.textScaler.clamp(
+                        minScaleFactor: 0.85,
+                        maxScaleFactor: 1.08,
+                      );
+                      return MediaQuery(
+                        data: mediaQuery.copyWith(textScaler: clampedScaler),
+                        child: Directionality(
+                          textDirection: locale.languageCode == 'ar'
+                              ? TextDirection.rtl
+                              : TextDirection.ltr,
+                          child: child!,
+                        ),
                       );
                     },
                     home: const SplashScreen(),

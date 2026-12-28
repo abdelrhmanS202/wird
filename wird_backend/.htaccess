@@ -1,10 +1,15 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Deny direct access to sensitive configuration files
-    <FilesMatch "^\.env|composer\.(json|lock)|package\.(json|lock)|phpunit\.xml|\.git">
-        Order allow,deny
-        Deny from all
+    # Deny direct access to sensitive configuration, archives, logs, and database files
+    <FilesMatch "(^\.env|composer\.(json|lock)|package\.(json|lock)|phpunit\.xml|\.git|artisan$|\.(zip|tar|gz|sql|sqlite|log|bak)$)">
+        <IfModule mod_authz_core.c>
+            Require all denied
+        </IfModule>
+        <IfModule !mod_authz_core.c>
+            Order allow,deny
+            Deny from all
+        </IfModule>
     </FilesMatch>
 
     # Rewrite all requests to public/ folder

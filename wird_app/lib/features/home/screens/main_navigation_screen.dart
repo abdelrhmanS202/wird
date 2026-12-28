@@ -38,7 +38,7 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
-  bool _mushafControlsVisible = false;
+  bool _mushafControlsVisible = true;
   StreamSubscription? _widgetClickedSubscription;
 
   @override
@@ -72,7 +72,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     try {
       final prefs = di.sl<SharedPreferences>();
       await prefs.reload();
-      await di.sl<OfflineSyncService>().syncPendingData();
+      if (mounted) {
+        final authState = context.read<AuthCubit>().state;
+        final isAuthenticatedUser = authState is Authenticated &&
+            authState.user.id > 0 &&
+            (authState.user.token?.isNotEmpty ?? false);
+        if (isAuthenticatedUser) {
+          await di.sl<OfflineSyncService>().syncPendingData();
+        }
+      }
       if (mounted) {
         context.read<WirdCubit>().loadWirds();
         _checkTasbihMilestoneCelebration(prefs);
@@ -146,13 +154,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
         MaterialPageRoute(builder: (_) => const SleepWirdScreen()),
       );
     } else if (uri.host == 'open_sabah_adhkar') {
-      _markAdhkarCompletedFromNotification(isSabah: true);
       Navigator.push(
         context,
         AdhkarScreen.route(initialCategory: 'sabah'),
       );
     } else if (uri.host == 'open_masaa_adhkar') {
-      _markAdhkarCompletedFromNotification(isSabah: false);
       Navigator.push(
         context,
         AdhkarScreen.route(initialCategory: 'masaa'),
@@ -170,29 +176,6 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
         }
       }
     }
-  }
-
-  Future<void> _markAdhkarCompletedFromNotification({required bool isSabah}) async {
-    try {
-      final prefs = di.sl<SharedPreferences>();
-      final now = DateTime.now();
-      final todayStr = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-
-      await prefs.setBool(
-        isSabah ? 'morning_adhkar_done_$todayStr' : 'evening_adhkar_done_$todayStr',
-        true,
-      );
-      await prefs.setBool('spiritual_audit_${todayStr}_dhikr', true);
-
-      final syncService = di.sl<OfflineSyncService>();
-      await syncService.enqueueAudit(
-        auditDate: todayStr,
-        dhikrCompleted: true,
-        sabahAdhkarCompleted: isSabah ? true : null,
-        masaaAdhkarCompleted: !isSabah ? true : null,
-      );
-      await syncService.syncPendingData();
-    } catch (_) {}
   }
 
   @override
@@ -230,6 +213,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
               },
             ),
             QuranScreen(
+              isTabActive: _currentIndex == 1,
               controlsVisible: _mushafControlsVisible,
               onControlsVisibilityChanged: (visible) {
                 if (_mushafControlsVisible != visible) {
@@ -245,53 +229,112 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
       ),
       bottomNavigationBar: (_currentIndex == 1 && !_mushafControlsVisible)
           ? null
-          : Container(
-              decoration: BoxDecoration(
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 16,
-                    offset: const Offset(0, -4),
+          : Builder(
+              builder: (navCtx) {
+                final isDark = Theme.of(navCtx).brightness == Brightness.dark;
+                final screenWidth = MediaQuery.of(navCtx).size.width;
+                final navFontSize = screenWidth < 360 ? 10.0 : 11.0;
+                final navBg = isDark ? AppColors.surfaceDark : AppColors.white;
+
+                return Container(
+                  decoration: BoxDecoration(
+                    color: navBg,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.06),
+                        blurRadius: 16,
+                        offset: const Offset(0, -4),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              child: NavigationBar(
-                selectedIndex: _currentIndex,
-                onDestinationSelected: (idx) => setState(() {
-                  _currentIndex = idx;
-                  if (idx == 1) {
-                    _mushafControlsVisible = false;
-                  }
-                }),
-          destinations: [
-            NavigationDestination(
-              icon: const Icon(Icons.home_outlined),
-              selectedIcon: const Icon(Icons.home_rounded, color: AppColors.primary),
-              label: tr.translate('home'),
+                  child: SafeArea(
+                    top: false,
+                    child: MediaQuery(
+                      data: MediaQuery.of(navCtx).copyWith(
+                        textScaler: TextScaler.noScaling,
+                      ),
+                      child: NavigationBarTheme(
+                        data: Theme.of(navCtx).navigationBarTheme.copyWith(
+                              backgroundColor: navBg,
+                              height: 64,
+                              indicatorShape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              labelTextStyle: WidgetStateProperty.resolveWith((states) {
+                                final isSelected = states.contains(WidgetState.selected);
+                                return GoogleFonts.rubik(
+                                  fontSize: navFontSize,
+                                  height: 1.15,
+                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                  color: isSelected
+                                      ? (isDark ? AppColors.accent : AppColors.primary)
+                                      : (isDark
+                                          ? AppColors.textSecondaryDark
+                                          : AppColors.textSecondaryLight),
+                                );
+                              }),
+                            ),
+                        child: NavigationBar(
+                          selectedIndex: _currentIndex,
+                          height: 64,
+                          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                          onDestinationSelected: (idx) => setState(() {
+                            _currentIndex = idx;
+                          }),
+                          destinations: [
+                            NavigationDestination(
+                              icon: const Icon(Icons.home_outlined, size: 22),
+                              selectedIcon: Icon(
+                                Icons.home_rounded,
+                                size: 22,
+                                color: isDark ? AppColors.accent : AppColors.primary,
+                              ),
+                              label: tr.translate('home'),
+                            ),
+                            NavigationDestination(
+                              icon: const Icon(Icons.menu_book_outlined, size: 22),
+                              selectedIcon: Icon(
+                                Icons.menu_book_rounded,
+                                size: 22,
+                                color: isDark ? AppColors.accent : AppColors.primary,
+                              ),
+                              label: tr.translate('mushaf'),
+                            ),
+                            NavigationDestination(
+                              icon: const Icon(Icons.auto_awesome_outlined, size: 22),
+                              selectedIcon: Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 22,
+                                color: isDark ? AppColors.accent : AppColors.primary,
+                              ),
+                              label: tr.translate('adhkar'),
+                            ),
+                            NavigationDestination(
+                              icon: const Icon(Icons.auto_stories_outlined, size: 22),
+                              selectedIcon: Icon(
+                                Icons.auto_stories_rounded,
+                                size: 22,
+                                color: isDark ? AppColors.accent : AppColors.primary,
+                              ),
+                              label: tr.translate('khatmahs'),
+                            ),
+                            NavigationDestination(
+                              icon: const Icon(Icons.person_outline_rounded, size: 22),
+                              selectedIcon: Icon(
+                                Icons.person_rounded,
+                                size: 22,
+                                color: isDark ? AppColors.accent : AppColors.primary,
+                              ),
+                              label: tr.translate('profile'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
-            NavigationDestination(
-              icon: const Icon(Icons.menu_book_outlined),
-              selectedIcon: const Icon(Icons.menu_book_rounded, color: AppColors.primary),
-              label: tr.translate('mushaf'),
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.auto_awesome_outlined),
-              selectedIcon: Icon(Icons.auto_awesome_rounded, color: AppColors.primary),
-              label: 'الأذكار والأحاديث',
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.auto_stories_outlined),
-              selectedIcon: const Icon(Icons.auto_stories_rounded, color: AppColors.primary),
-              label: tr.translate('khatmahs'),
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.person_outline_rounded),
-              selectedIcon: const Icon(Icons.person_rounded, color: AppColors.primary),
-              label: tr.translate('profile'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

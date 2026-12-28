@@ -6,7 +6,7 @@ class ThemeCubit extends Cubit<ThemeMode> {
   final SharedPreferences sharedPreferences;
   static const String themePrefKey = 'APP_THEME_MODE';
 
-  ThemeCubit({required this.sharedPreferences}) : super(ThemeMode.system) {
+  ThemeCubit({required this.sharedPreferences}) : super(ThemeMode.light) {
     _loadTheme();
   }
 
@@ -14,21 +14,19 @@ class ThemeCubit extends Cubit<ThemeMode> {
     final saved = sharedPreferences.getString(themePrefKey);
     if (saved == 'dark') {
       emit(ThemeMode.dark);
-    } else if (saved == 'light') {
-      emit(ThemeMode.light);
-    } else {
-      // Default to Device / System Theme
+    } else if (saved == 'system') {
       emit(ThemeMode.system);
+    } else {
+      // Default to Light Theme
+      emit(ThemeMode.light);
     }
   }
 
   void toggleTheme() {
-    if (state == ThemeMode.light) {
-      setTheme(ThemeMode.dark);
-    } else if (state == ThemeMode.dark) {
-      setTheme(ThemeMode.system);
-    } else {
+    if (state == ThemeMode.dark) {
       setTheme(ThemeMode.light);
+    } else {
+      setTheme(ThemeMode.dark);
     }
   }
 

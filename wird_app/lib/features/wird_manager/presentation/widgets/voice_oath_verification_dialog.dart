@@ -244,11 +244,15 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
     return false;
   }
 
-  Future<void> _confirmAndCompleteWird() async {
-    final cubit = context.read<WirdCubit>();
-    final isQuran = widget.wird.type == 'quran';
+  bool _isSubmitting = false;
 
-    Navigator.pop(context);
+  Future<void> _confirmAndCompleteWird() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+
+    final cubit = context.read<WirdCubit>();
+    final navigator = Navigator.of(context);
+    final isQuran = widget.wird.type == 'quran';
 
     if (isQuran) {
       final fromPage = widget.wird.currentPage;
@@ -271,8 +275,11 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
       await WirdPursuitService.clearPursuit();
 
       if (mounted) {
+        navigator.pop();
+      }
+      if (navigator.mounted) {
         WirdCelebrationDialog.show(
-          context,
+          navigator.context,
           title: widget.wird.title,
           fromPage: fromPage,
           toPage: toPage,
@@ -282,10 +289,11 @@ class _VoiceOathVerificationDialogState extends State<VoiceOathVerificationDialo
         );
       }
     } else {
-      if (!widget.wird.isCompletedToday) {
-        await cubit.toggleComplete(widget.wird.id);
-      }
+      await cubit.markCompletedToday(widget.wird.id);
       await WirdPursuitService.clearPursuit();
+      if (mounted) {
+        navigator.pop();
+      }
     }
   }
 

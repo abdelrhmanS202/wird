@@ -3,103 +3,271 @@ package com.wird.app.wird_app
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.net.Uri
-import android.os.Build
-import android.os.PowerManager
-import android.provider.OpenableColumns
-import android.provider.Settings
-import android.view.KeyEvent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.Surface
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
-import io.flutter.plugin.common.EventChannel
+import com.wird.app.wird_app.protection.ProtectionChannelHandler
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
-import com.wird.app.wird_app.protection.ProtectionChannelHandler
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
+
+    companion object {
+        private val AUDIO_SLOT_REGEX = Regex("^[a-z0-9_]{1,32}$")
+        private const val MAX_CUSTOM_AUDIO_BYTES = 15L * 1024L * 1024L
+
+        /**
+         * Verifies that a user/channel-supplied audio path resolves strictly inside
+         * this app's private filesDir or cacheDir (prevents path traversal / arbitrary file read).
+         */
+        fun isSafeAppAudioPath(context: Context, path: String?): Boolean {
+            if (path.isNullOrBlank()) return false
+            return try {
+                val target = File(path).canonicalFile
+                if (!target.exists() || !target.isFile) return false
+                val targetPath = target.path
+                val filesRoot = context.filesDir.canonicalPath + File.separator
+                val cacheRoot = context.cacheDir.canonicalPath + File.separator
+                targetPath.startsWith(filesRoot) || targetPath.startsWith(cacheRoot)
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    private val CHANNEL = "com.wird.app/system_permissions"
+    private val COMPASS_CHANNEL = "com.wird.app/compass"
+    private var pendingAudioPickResult: MethodChannel.Result? = null
+    private var pendingAudioPickSlot: String = "azan"
+
+    private var previewRingtone: Ringtone? = null
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private var compassStreamHandler: CompassStreamHandler? = null
+    private var protectionChannelHandler: ProtectionChannelHandler? = null
+
+    private inner class CompassStreamHandler : EventChannel.StreamHandler, SensorEventListener {
+        private var sensorManager: SensorManager? = null
+        private var rotationSensor: Sensor? = null
+        private var eventSink: EventChannel.EventSink? = null
+        private var isRegistered: Boolean = false
+
+        // Preallocated buffers to eliminate per-tick GC churn
+        private val rotationMatrix = FloatArray(9)
+        private val remappedMatrix = FloatArray(9)
+        private val orientation = FloatArray(3)
+
+        override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+            eventSink = events
+            sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                ?: @Suppress("DEPRECATION") sensorManager?.getDefaultSensor(Sensor.TYPE_ORIENTATION)
+
+            if (rotationSensor != null) {
+                registerIfNeeded()
+            } else {
+                eventSink?.error("NO_SENSOR", "Orientation sensor not available", null)
+            }
+        }
+
+        override fun onCancel(arguments: Any?) {
+            unregisterIfNeeded()
+            sensorManager = null
+            rotationSensor = null
+            eventSink = null
+        }
+
+        fun pause() {
+            unregisterIfNeeded()
+        }
+
+        fun resume() {
+            if (eventSink != null && rotationSensor != null) {
+                registerIfNeeded()
+            }
+        }
+
+        private fun registerIfNeeded() {
+            if (isRegistered) return
+            val sm = sensorManager ?: return
+            val sensor = rotationSensor ?: return
+            isRegistered = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
+        }
+
+        private fun unregisterIfNeeded() {
+            if (!isRegistered) return
+            sensorManager?.unregisterListener(this)
+            isRegistered = false
+        }
+
+        override fun onSensorChanged(event: SensorEvent?) {
+            if (event == null) return
+            val sink = eventSink ?: return
+
+            var azimuth = 0f
+            if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
+                SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                val rotation = getCurrentDisplayRotation()
+                val (axisX, axisY) = when (rotation) {
+                    Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+                    Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+                    Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+                    else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+                }
+                val activeMatrix = if (rotation != Surface.ROTATION_0 &&
+                    SensorManager.remapCoordinateSystem(rotationMatrix, axisX, axisY, remappedMatrix)
+                ) {
+                    remappedMatrix
+                } else {
+                    rotationMatrix
+                }
+                SensorManager.getOrientation(activeMatrix, orientation)
+                azimuth = Math.toDegrees(orientation[0].toDouble()).toFloat()
+            } else {
+                @Suppress("DEPRECATION")
+                if (event.sensor.type == Sensor.TYPE_ORIENTATION) {
+                    azimuth = event.values[0]
+                }
+            }
+
+            azimuth = (azimuth + 360f) % 360f
+            sink.success(azimuth.toDouble())
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+        private fun getCurrentDisplayRotation(): Int {
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    display?.rotation ?: Surface.ROTATION_0
+                } else {
+                    @Suppress("DEPRECATION")
+                    (getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.rotation
+                        ?: Surface.ROTATION_0
+                }
+            } catch (_: Exception) {
+                Surface.ROTATION_0
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleSleepNotificationIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleSleepNotificationIntent(intent)
+    }
+
+    private fun handleSleepNotificationIntent(incoming: Intent?) {
+        if (incoming == null) return
+        val action = incoming.action
+        val dataStr = incoming.data?.toString()
+
+        if (action == SleepWirdAlarmReceiver.ACTION_OPEN_SLEEP_ADHKAR ||
+            dataStr == "wird://open_sleep_adhkar"
+        ) {
+            WirdAlarmReceiver.stopAlarm(this)
+            SleepWirdAlarmReceiver.cancelSleepReminder(this)
+        } else if (action == SleepWirdAlarmReceiver.ACTION_CLOSE_PHONE_SLEEP ||
+            dataStr == "wird://close_phone_sleep"
+        ) {
+            WirdAlarmReceiver.stopAlarm(this)
+            SleepWirdAlarmReceiver.cancelSleepReminder(this)
+            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("sleep_block_confirmed_date", todayStr)
+                .apply()
+            moveTaskToBack(true)
+        }
+    }
+
+    override fun onPause() {
+        compassStreamHandler?.pause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        compassStreamHandler?.resume()
+    }
+
+    override fun onDestroy() {
+        stopPreviewRingtone()
+        compassStreamHandler?.onCancel(null)
+        compassStreamHandler = null
+        protectionChannelHandler?.onDetach()
+        protectionChannelHandler = null
+        pendingAudioPickResult?.success(null)
+        pendingAudioPickResult = null
+        super.onDestroy()
+    }
+
+    private fun stopPreviewRingtone() {
+        previewHandler.removeCallbacksAndMessages(null)
+        runCatching { previewRingtone?.stop() }
+        previewRingtone = null
+    }
+
+    private fun sanitizeAudioPath(path: String?): String? {
+        if (path.isNullOrBlank()) return null
+        return if (isSafeAppAudioPath(this, path)) path else null
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN &&
             (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
         ) {
-            if (PrayerAudioService.isPlaying || WirdAlarmReceiver.isPlaying) {
+            if (PrayerAudioService.isPlaying || WirdAudioService.isPlaying || WirdAlarmReceiver.isPlaying) {
                 if (PrayerAudioService.isPlaying) {
                     PrayerAudioService.stopPlayback(this)
                 }
-                if (WirdAlarmReceiver.isPlaying) {
-                    WirdAlarmReceiver.stopAlarm()
+                if (WirdAudioService.isPlaying || WirdAlarmReceiver.isPlaying) {
+                    WirdAlarmReceiver.stopAlarm(this)
                 }
                 return true
             }
         }
         return super.dispatchKeyEvent(event)
     }
-    private val CHANNEL = "com.wird.app/system_permissions"
-    private val COMPASS_CHANNEL = "com.wird.app/compass"
-    private var pendingAudioPickResult: MethodChannel.Result? = null
-    private var pendingAudioPickSlot: String = "azan"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
         // Register Compass Live Heading Event Channel
-        EventChannel(flutterEngine.dartExecutor.binaryMessenger, COMPASS_CHANNEL).setStreamHandler(
-            object : EventChannel.StreamHandler, SensorEventListener {
-                private var sensorManager: SensorManager? = null
-                private var rotationSensor: Sensor? = null
-                private var eventSink: EventChannel.EventSink? = null
-
-                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                    eventSink = events
-                    sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-                    rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-                        ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ORIENTATION)
-
-                    if (rotationSensor != null) {
-                        sensorManager?.registerListener(this, rotationSensor, SensorManager.SENSOR_DELAY_UI)
-                    } else {
-                        eventSink?.error("NO_SENSOR", "Orientation sensor not available", null)
-                    }
-                }
-
-                override fun onCancel(arguments: Any?) {
-                    sensorManager?.unregisterListener(this)
-                    sensorManager = null
-                    rotationSensor = null
-                    eventSink = null
-                }
-
-                override fun onSensorChanged(event: SensorEvent?) {
-                    if (event == null) return
-                    val sink = eventSink ?: return
-
-                    var azimuth = 0f
-                    if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
-                        val rotationMatrix = FloatArray(9)
-                        SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                        val orientation = FloatArray(3)
-                        SensorManager.getOrientation(rotationMatrix, orientation)
-                        azimuth = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                    } else if (event.sensor.type == Sensor.TYPE_ORIENTATION) {
-                        azimuth = event.values[0]
-                    }
-
-                    azimuth = (azimuth + 360f) % 360f
-                    sink.success(azimuth.toDouble())
-                }
-
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-            }
-        )
+        val compassHandler = CompassStreamHandler()
+        compassStreamHandler = compassHandler
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, COMPASS_CHANNEL).setStreamHandler(compassHandler)
 
         // Register Protection System Platform Channel Handler
-        ProtectionChannelHandler(this, flutterEngine.dartExecutor.binaryMessenger)
+        protectionChannelHandler = ProtectionChannelHandler(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -141,11 +309,11 @@ class MainActivity : FlutterActivity() {
                 }
                 "scheduleNativeTestAlarm" -> {
                     try {
-                        val seconds = (call.argument<Int>("seconds") ?: 10).toLong()
+                        val seconds = (call.argument<Number>("seconds")?.toLong() ?: 10L)
                         val rawName = call.argument<String>("rawName")
                         val wirdTitle = call.argument<String>("wirdTitle")
                         val wirdType = call.argument<String>("wirdType")
-                        val customSoundPath = call.argument<String>("customSoundPath")
+                        val customSoundPath = sanitizeAudioPath(call.argument<String>("customSoundPath"))
                         WirdAlarmReceiver.scheduleAlarm(
                             context = this,
                             seconds = seconds,
@@ -161,12 +329,13 @@ class MainActivity : FlutterActivity() {
                 }
                 "scheduleWirdAudioAlarm" -> {
                     try {
-                        val alarmId = call.argument<Int>("alarmId") ?: 70001
-                        val triggerAtMillis = call.argument<Long>("triggerAtMillis") ?: System.currentTimeMillis()
+                        val alarmId = call.argument<Number>("alarmId")?.toInt() ?: 70001
+                        val triggerAtMillis = call.argument<Number>("triggerAtMillis")?.toLong()
+                            ?: System.currentTimeMillis()
                         val rawName = call.argument<String>("rawName")
                         val wirdTitle = call.argument<String>("wirdTitle")
                         val wirdType = call.argument<String>("wirdType")
-                        val customSoundPath = call.argument<String>("customSoundPath")
+                        val customSoundPath = sanitizeAudioPath(call.argument<String>("customSoundPath"))
                         val ringOnSilent = call.argument<Boolean>("ringOnSilent") ?: true
                         val boostVolume = call.argument<Boolean>("boostVolume") ?: false
                         WirdAlarmReceiver.scheduleExactWirdAlarm(
@@ -187,7 +356,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "cancelWirdAudioAlarm" -> {
                     try {
-                        val alarmId = call.argument<Int>("alarmId") ?: 70001
+                        val alarmId = call.argument<Number>("alarmId")?.toInt() ?: 70001
                         WirdAlarmReceiver.cancelExactWirdAlarm(this, alarmId)
                         result.success(true)
                     } catch (e: Exception) {
@@ -196,19 +365,23 @@ class MainActivity : FlutterActivity() {
                 }
                 "saveWirdCustomSoundPath" -> {
                     val path = call.argument<String>("path") ?: ""
+                    if (path.isNotEmpty() && !isSafeAppAudioPath(this, path)) {
+                        result.error("INVALID_AUDIO_PATH", "Audio path must reside within app storage", null)
+                        return@setMethodCallHandler
+                    }
                     val prefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
                     prefs.edit().putString("wird_custom_sound_path", path).apply()
                     result.success(true)
                 }
                 "stopAlarm" -> {
-                    WirdAlarmReceiver.stopAlarm()
+                    WirdAlarmReceiver.stopAlarm(this)
                     result.success(true)
                 }
                 "scheduleSleepReminder" -> {
                     try {
                         val triggerAtMillis = (call.argument<Number>("triggerAtMillis")?.toLong())
                             ?: (System.currentTimeMillis() + 60_000L)
-                        val snoozeMinutes = (call.argument<Int>("snoozeMinutes") ?: 10).coerceIn(5, 30)
+                        val snoozeMinutes = (call.argument<Number>("snoozeMinutes")?.toInt() ?: 10).coerceIn(5, 30)
                         val title = call.argument<String>("title") ?: "موعد النوم والسكينة 🌙"
                         SleepWirdAlarmReceiver.scheduleSleepReminder(this, triggerAtMillis, snoozeMinutes, title)
                         result.success(true)
@@ -224,7 +397,7 @@ class MainActivity : FlutterActivity() {
                     try {
                         val blockDuringWird = call.argument<Boolean>("blockDuringWird") ?: true
                         val blockDuringPrayer = call.argument<Boolean>("blockDuringPrayer") ?: true
-                        val reminderIntervalMinutes = (call.argument<Int>("reminderIntervalMinutes") ?: 15).coerceIn(1, 40)
+                        val reminderIntervalMinutes = (call.argument<Number>("reminderIntervalMinutes")?.toInt() ?: 15).coerceIn(1, 40)
                         val wirdWindows = call.argument<List<Map<String, Any>>>("wirdWindows")
                         val prayerWindows = call.argument<List<Map<String, Any>>>("prayerWindows")
 
@@ -276,18 +449,25 @@ class MainActivity : FlutterActivity() {
                 }
                 "playSystemAlarmPreview" -> {
                     try {
-                        WirdAlarmReceiver.stopAlarm()
-                        val alertUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
-                            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-                        val r = android.media.RingtoneManager.getRingtone(this, alertUri)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                            r?.audioAttributes = AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ALARM)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build()
+                        WirdAlarmReceiver.stopAlarm(this)
+                        stopPreviewRingtone()
+                        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                        val ringerMode = am?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+                        val notifVol = am?.getStreamVolume(AudioManager.STREAM_NOTIFICATION) ?: 1
+                        if (ringerMode == AudioManager.RINGER_MODE_NORMAL && notifVol > 0) {
+                            val alertUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                            val r = RingtoneManager.getRingtone(this, alertUri)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                                r?.audioAttributes = AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build()
+                            }
+                            previewRingtone = r
+                            r?.play()
+                            previewHandler.postDelayed({ stopPreviewRingtone() }, 3000L)
                         }
-                        r?.play()
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ r?.stop() }, 3000)
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("ERROR", e.message, null)
@@ -296,19 +476,19 @@ class MainActivity : FlutterActivity() {
                 "schedulePrayerAlarms" -> {
                     try {
                         val alarms = call.argument<List<Map<String, Any>>>("alarms") ?: emptyList()
-                        val azanSoundPath = call.argument<String>("azanSoundPath")
+                        val azanSoundPath = sanitizeAudioPath(call.argument<String>("azanSoundPath"))
                         val azanFallbackRaw = call.argument<String>("azanFallbackRaw") ?: "azan"
                         val azanSoundMode = call.argument<String>("azanSoundMode") ?: "audio"
-                        val fajrAzanSoundPath = call.argument<String>("fajrAzanSoundPath")
+                        val fajrAzanSoundPath = sanitizeAudioPath(call.argument<String>("fajrAzanSoundPath"))
                         val fajrAzanFallbackRaw = call.argument<String>("fajrAzanFallbackRaw") ?: "azan"
                         val fajrAzanSoundMode = call.argument<String>("fajrAzanSoundMode") ?: "audio"
-                        val preSoundPath = call.argument<String>("preSoundPath")
+                        val preSoundPath = sanitizeAudioPath(call.argument<String>("preSoundPath"))
                         val preFallbackRaw = call.argument<String>("preFallbackRaw") ?: "quran_bismillah"
                         val preSoundMode = call.argument<String>("preSoundMode") ?: "audio"
-                        val fajrPreSoundPath = call.argument<String>("fajrPreSoundPath")
+                        val fajrPreSoundPath = sanitizeAudioPath(call.argument<String>("fajrPreSoundPath"))
                         val fajrPreFallbackRaw = call.argument<String>("fajrPreFallbackRaw") ?: "fagr"
                         val fajrPreSoundMode = call.argument<String>("fajrPreSoundMode") ?: "audio"
-                        val ringOnSilent = call.argument<Boolean>("ringOnSilent") ?: true
+                        val ringOnSilent = call.argument<Boolean>("ringOnSilent") ?: false
                         val flipToSilence = call.argument<Boolean>("flipToSilence") ?: true
 
                         val prefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
@@ -340,19 +520,19 @@ class MainActivity : FlutterActivity() {
                 }
                 "updatePrayerSoundConfig" -> {
                     try {
-                        val azanSoundPath = call.argument<String>("azanSoundPath")
+                        val azanSoundPath = sanitizeAudioPath(call.argument<String>("azanSoundPath"))
                         val azanFallbackRaw = call.argument<String>("azanFallbackRaw") ?: "azan"
                         val azanSoundMode = call.argument<String>("azanSoundMode") ?: "audio"
-                        val fajrAzanSoundPath = call.argument<String>("fajrAzanSoundPath")
+                        val fajrAzanSoundPath = sanitizeAudioPath(call.argument<String>("fajrAzanSoundPath"))
                         val fajrAzanFallbackRaw = call.argument<String>("fajrAzanFallbackRaw") ?: "azan"
                         val fajrAzanSoundMode = call.argument<String>("fajrAzanSoundMode") ?: "audio"
-                        val preSoundPath = call.argument<String>("preSoundPath")
+                        val preSoundPath = sanitizeAudioPath(call.argument<String>("preSoundPath"))
                         val preFallbackRaw = call.argument<String>("preFallbackRaw") ?: "quran_bismillah"
                         val preSoundMode = call.argument<String>("preSoundMode") ?: "audio"
-                        val fajrPreSoundPath = call.argument<String>("fajrPreSoundPath")
+                        val fajrPreSoundPath = sanitizeAudioPath(call.argument<String>("fajrPreSoundPath"))
                         val fajrPreFallbackRaw = call.argument<String>("fajrPreFallbackRaw") ?: "fagr"
                         val fajrPreSoundMode = call.argument<String>("fajrPreSoundMode") ?: "audio"
-                        val ringOnSilent = call.argument<Boolean>("ringOnSilent") ?: true
+                        val ringOnSilent = call.argument<Boolean>("ringOnSilent") ?: false
                         val flipToSilence = call.argument<Boolean>("flipToSilence") ?: true
 
                         val prefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
@@ -388,7 +568,7 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "previewFajrPreAlert" -> {
-                    val soundPath = call.argument<String>("soundPath")
+                    val soundPath = sanitizeAudioPath(call.argument<String>("soundPath"))
                     val fallbackRaw = call.argument<String>("fallbackRaw") ?: "fagr"
                     FajrPreAlertPlayer.previewFajrAlert(this, soundPath, fallbackRaw)
                     result.success(true)
@@ -416,11 +596,11 @@ class MainActivity : FlutterActivity() {
                 "testPrayerAudio" -> {
                     try {
                         val isPreAlert = call.argument<Boolean>("isPreAlert") ?: false
-                        val soundPath = call.argument<String>("soundPath")
+                        val soundPath = sanitizeAudioPath(call.argument<String>("soundPath"))
                         val fallbackRaw = call.argument<String>("fallbackRaw")
                             ?: if (isPreAlert) "quran_bismillah" else "azan"
                         val soundMode = call.argument<String>("soundMode") ?: "audio"
-                        val ringOnSilent = call.argument<Boolean>("ringOnSilent") ?: true
+                        val ringOnSilent = call.argument<Boolean>("ringOnSilent") ?: false
                         val flipToSilence = call.argument<Boolean>("flipToSilence") ?: true
 
                         val prefs = getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
@@ -452,7 +632,11 @@ class MainActivity : FlutterActivity() {
                 }
                 "pickCustomAudioFile" -> {
                     try {
-                        val slot = call.argument<String>("slot") ?: "azan"
+                        val slot = (call.argument<String>("slot") ?: "azan").trim()
+                        if (!AUDIO_SLOT_REGEX.matches(slot)) {
+                            result.error("INVALID_SLOT", "Audio slot must match ^[a-z0-9_]{1,32}$", null)
+                            return@setMethodCallHandler
+                        }
                         if (pendingAudioPickResult != null) {
                             pendingAudioPickResult?.success(null)
                             pendingAudioPickResult = null
@@ -518,6 +702,9 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "getDeviceTimezone" -> {
+                    result.success(java.util.TimeZone.getDefault().id)
+                }
                 "requestBatteryOptimization" -> {
                     try {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -554,6 +741,7 @@ class MainActivity : FlutterActivity() {
                 packageName
             )
         } else {
+            @Suppress("DEPRECATION")
             appOps.checkOpNoThrow(
                 AppOpsManager.OPSTR_GET_USAGE_STATS,
                 android.os.Process.myUid(),
@@ -580,6 +768,21 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (ProtectionChannelHandler.onRequestPermissionsResult(
+                requestCode,
+                grantResults
+            )
+        ) {
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 9001 && resultCode == RESULT_OK) {
@@ -599,26 +802,64 @@ class MainActivity : FlutterActivity() {
                 return
             }
 
+            if (!AUDIO_SLOT_REGEX.matches(slot)) {
+                pending.error("INVALID_SLOT", "Invalid audio slot", null)
+                return
+            }
+
             val uri = data.data!!
-            kotlin.concurrent.thread {
+            kotlin.concurrent.thread(name = "WirdAudioCopyWorker") {
+                var outFile: File? = null
                 try {
                     val displayName = resolveAudioDisplayName(uri)
                     val dir = File(filesDir, "prayer_sounds")
                     if (!dir.exists()) dir.mkdirs()
-                    val outFile = File(dir, "custom_${slot}.audio")
+                    val candidate = File(dir, "custom_${slot}.audio")
+                    val canonicalDir = dir.canonicalPath + File.separator
+                    if (!candidate.canonicalPath.startsWith(canonicalDir)) {
+                        runOnUiThread {
+                            pending.error("INVALID_PATH", "Resolved audio path escaped target directory", null)
+                        }
+                        return@thread
+                    }
+                    outFile = candidate
+
+                    var totalBytes = 0L
+                    var exceededLimit = false
                     contentResolver.openInputStream(uri)?.use { input ->
-                        FileOutputStream(outFile).use { output ->
-                            input.copyTo(output)
+                        FileOutputStream(candidate).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                totalBytes += read
+                                if (totalBytes > MAX_CUSTOM_AUDIO_BYTES) {
+                                    exceededLimit = true
+                                    break
+                                }
+                                output.write(buffer, 0, read)
+                            }
                         }
                     }
+
+                    if (exceededLimit) {
+                        runCatching { candidate.delete() }
+                        runOnUiThread {
+                            pending.error("FILE_TOO_LARGE", "Selected audio exceeds 25 MB limit", null)
+                        }
+                        return@thread
+                    }
+
                     runOnUiThread {
-                        if (outFile.exists() && outFile.length() > 0) {
-                            pending.success(mapOf("path" to outFile.absolutePath, "name" to displayName))
+                        if (candidate.exists() && candidate.length() > 0L) {
+                            pending.success(mapOf("path" to candidate.absolutePath, "name" to displayName))
                         } else {
+                            runCatching { candidate.delete() }
                             pending.success(null)
                         }
                     }
                 } catch (e: Exception) {
+                    runCatching { outFile?.delete() }
                     runOnUiThread {
                         pending.error("COPY_AUDIO_ERROR", e.message, null)
                     }

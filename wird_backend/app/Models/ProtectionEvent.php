@@ -17,6 +17,7 @@ class ProtectionEvent extends Model
         'target',
         'category',
         'was_blocked',
+        'client_event_id',
     ];
 
     protected $casts = [

@@ -3,13 +3,12 @@ package com.wird.app.wird_app.protection
 import android.Manifest
 import android.app.Activity
 import android.app.AppOpsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.net.VpnService
@@ -28,10 +27,34 @@ class ProtectionChannelHandler(
     messenger: BinaryMessenger
 ) : MethodChannel.MethodCallHandler {
 
+    companion object {
+        const val REQ_CODE_RECORD_AUDIO = 1002
+        private const val ICON_TARGET_SIZE_PX = 36
+        private const val MAX_ICON_BASE64_LENGTH = 8 * 1024
+
+        @Volatile
+        private var pendingMicPermissionResult: MethodChannel.Result? = null
+
+        fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
+            if (requestCode != REQ_CODE_RECORD_AUDIO) return false
+            val pending = pendingMicPermissionResult
+            pendingMicPermissionResult = null
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pending?.success(granted)
+            return true
+        }
+    }
+
     private val channel = MethodChannel(messenger, "com.wird.app/protection")
 
     init {
         channel.setMethodCallHandler(this)
+    }
+
+    fun onDetach() {
+        channel.setMethodCallHandler(null)
+        pendingMicPermissionResult?.success(false)
+        pendingMicPermissionResult = null
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -70,12 +93,13 @@ class ProtectionChannelHandler(
                 ) {
                     result.success(true)
                 } else {
+                    pendingMicPermissionResult?.success(false)
+                    pendingMicPermissionResult = result
                     androidx.core.app.ActivityCompat.requestPermissions(
                         activity,
                         arrayOf(Manifest.permission.RECORD_AUDIO),
-                        1002
+                        REQ_CODE_RECORD_AUDIO
                     )
-                    result.success(false)
                 }
             }
 
@@ -85,25 +109,21 @@ class ProtectionChannelHandler(
                 val domains = call.argument<List<String>>("blockedDomains") ?: emptyList()
                 val blackholes = call.argument<List<String>>("blackholeApps") ?: emptyList()
 
-                // Save to native prefs
+                // Save to native prefs so VPN config survives reboots and restarts
                 val prefs = activity.getSharedPreferences("wird_protection_prefs", Context.MODE_PRIVATE)
-                val editor = prefs.edit()
+                prefs.edit()
+                    .putBoolean("vpn_enabled", true)
                     .putString("dns_provider", dns)
                     .putStringSet("blocked_keywords", keywords.toSet())
                     .putStringSet("blocked_domains", domains.toSet())
                     .putStringSet("blackhole_apps", blackholes.toSet())
-                editor.apply()
+                    .apply()
 
-                if (keywords.isNotEmpty()) {
-                    ProtectionKeywordMatcher.setCustomKeywords(keywords)
-                }
-                if (domains.isNotEmpty()) {
-                    ProtectionKeywordMatcher.setCustomDomains(domains)
-                }
+                ProtectionKeywordMatcher.setCustomKeywords(keywords)
+                ProtectionKeywordMatcher.setCustomDomains(domains)
 
                 val prepareIntent = VpnService.prepare(activity)
                 if (prepareIntent != null) {
-                    // Need user approval from system VPN dialog
                     activity.startActivityForResult(prepareIntent, 9001)
                     result.success(false)
                     return
@@ -114,6 +134,8 @@ class ProtectionChannelHandler(
             }
 
             "stopVpnService" -> {
+                val prefs = activity.getSharedPreferences("wird_protection_prefs", Context.MODE_PRIVATE)
+                prefs.edit().putBoolean("vpn_enabled", false).apply()
                 WerdVpnService.stop(activity)
                 result.success(true)
             }
@@ -133,6 +155,7 @@ class ProtectionChannelHandler(
                     temptationPkgs.add("com.twitter.android.lite")
                 }
 
+                WerdAccessibilityService.isGuardEnabled = true
                 WerdAccessibilityService.updateBlockedPackages(pkgs)
                 WerdAccessibilityService.updateTemptationPackages(temptationPkgs)
                 WerdAccessibilityService.updateBlockedKeywords(keywords)
@@ -140,16 +163,15 @@ class ProtectionChannelHandler(
                 ProtectionKeywordMatcher.setCustomKeywords(keywords)
                 ProtectionKeywordMatcher.setCustomDomains(domains)
 
-                // Also save to native prefs so it survives service restarts
                 val prefs = activity.getSharedPreferences("wird_protection_prefs", Context.MODE_PRIVATE)
                 prefs.edit()
+                    .putBoolean("guard_enabled", true)
                     .putStringSet("blocked_packages", pkgs.toSet())
                     .putStringSet("temptation_packages", temptationPkgs)
                     .putStringSet("blocked_keywords", keywords.toSet())
                     .putStringSet("blocked_domains", domains.toSet())
                     .apply()
 
-                // Also sync temptation packages to native prefs for SocialMediaGuardService
                 val nativePrefs = activity.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
                 nativePrefs.edit().putStringSet("temptation_packages", temptationPkgs).apply()
 
@@ -168,6 +190,7 @@ class ProtectionChannelHandler(
                         temptationPkgs.add("com.twitter.android.lite")
                     }
 
+                    WerdAccessibilityService.isGuardEnabled = true
                     WerdAccessibilityService.updateBlockedPackages(pkgs)
                     WerdAccessibilityService.updateTemptationPackages(temptationPkgs)
                     WerdAccessibilityService.updateBlockedKeywords(keywords)
@@ -177,6 +200,7 @@ class ProtectionChannelHandler(
 
                     val prefs = activity.getSharedPreferences("wird_protection_prefs", Context.MODE_PRIVATE)
                     prefs.edit()
+                        .putBoolean("guard_enabled", true)
                         .putStringSet("blocked_packages", pkgs.toSet())
                         .putStringSet("temptation_packages", temptationPkgs)
                         .putStringSet("blocked_keywords", keywords.toSet())
@@ -196,9 +220,27 @@ class ProtectionChannelHandler(
             }
 
             "stopAppGuard" -> {
+                WerdAccessibilityService.isGuardEnabled = false
                 WerdAccessibilityService.updateBlockedPackages(emptyList())
+                WerdAccessibilityService.updateTemptationPackages(emptyList())
+                ProtectionKeywordMatcher.setCustomKeywords(emptyList())
+                ProtectionKeywordMatcher.setCustomDomains(emptyList())
+
                 val prefs = activity.getSharedPreferences("wird_protection_prefs", Context.MODE_PRIVATE)
-                prefs.edit().remove("blocked_packages").apply()
+                prefs.edit()
+                    .putBoolean("guard_enabled", false)
+                    .remove("blocked_packages")
+                    .remove("temptation_packages")
+                    .remove("blocked_keywords")
+                    .remove("blocked_domains")
+                    .apply()
+
+                val nativePrefs = activity.getSharedPreferences("wird_native_prefs", Context.MODE_PRIVATE)
+                nativePrefs.edit()
+                    .remove("temptation_packages")
+                    .remove("custom_social_packages")
+                    .apply()
+
                 result.success(true)
             }
 
@@ -207,7 +249,7 @@ class ProtectionChannelHandler(
             }
 
             "getInstalledApps" -> {
-                thread {
+                thread(name = "WirdInstalledAppsLoader") {
                     try {
                         val apps = getInstalledLaunchableApps()
                         activity.runOnUiThread {
@@ -270,14 +312,17 @@ class ProtectionChannelHandler(
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
-        val expected = "${activity.packageName}/${WerdAccessibilityService::class.java.canonicalName}"
+        val targetComponent = ComponentName(activity, WerdAccessibilityService::class.java)
         val enabledServices = Settings.Secure.getString(
             activity.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
 
-        return enabledServices.contains(expected) ||
-                enabledServices.contains(WerdAccessibilityService::class.java.simpleName)
+        return enabledServices
+            .split(':')
+            .asSequence()
+            .mapNotNull { ComponentName.unflattenFromString(it.trim()) }
+            .any { it == targetComponent }
     }
 
     private fun hasUsageStatsPermission(): Boolean {
@@ -289,6 +334,7 @@ class ProtectionChannelHandler(
                 activity.packageName
             )
         } else {
+            @Suppress("DEPRECATION")
             appOps.checkOpNoThrow(
                 AppOpsManager.OPSTR_GET_USAGE_STATS,
                 android.os.Process.myUid(),
@@ -313,19 +359,9 @@ class ProtectionChannelHandler(
         }
         val resolveInfos = pm.queryIntentActivities(intent, 0)
         val result = mutableListOf<Map<String, String>>()
+        val seenPackages = HashSet<String>()
 
-        val knownSocials = setOf(
-            "com.instagram.android",
-            "com.twitter.android",
-            "com.facebook.katana",
-            "com.zhiliaoapp.musically",
-            "com.ss.android.ugc.trill",
-            "com.reddit.frontpage",
-            "org.telegram.messenger",
-            "com.snapchat.android",
-            "com.pinterest",
-            "com.google.android.youtube"
-        )
+        val knownSocials = SocialPackagesCatalog.SOCIAL_PACKAGES + "org.telegram.messenger"
 
         val knownBrowsers = setOf(
             "com.android.chrome",
@@ -338,11 +374,11 @@ class ProtectionChannelHandler(
 
         for (info in resolveInfos) {
             val pkg = info.activityInfo.packageName
-            if (pkg == activity.packageName) continue // Exclude Werd itself
+            if (pkg == activity.packageName || !seenPackages.add(pkg)) continue
 
             val appName = info.loadLabel(pm).toString()
-            val drawable = info.loadIcon(pm)
-            val iconBase64 = drawableToBase64(drawable)
+            val drawable = runCatching { info.loadIcon(pm) }.getOrNull()
+            val iconBase64 = if (drawable != null) drawableToBase64(drawable) else ""
 
             val category = when {
                 knownSocials.contains(pkg) -> "social"
@@ -364,23 +400,30 @@ class ProtectionChannelHandler(
     }
 
     private fun drawableToBase64(drawable: Drawable): String {
+        var scaled: Bitmap? = null
         return try {
-            val bitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
-                drawable.bitmap
-            } else {
-                val width = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth.coerceAtMost(96) else 64
-                val height = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight.coerceAtMost(96) else 64
-                val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                drawable.setBounds(0, 0, canvas.width, canvas.height)
-                drawable.draw(canvas)
-                bmp
-            }
+            scaled = Bitmap.createBitmap(
+                ICON_TARGET_SIZE_PX,
+                ICON_TARGET_SIZE_PX,
+                Bitmap.Config.ARGB_8888
+            )
+            val canvas = Canvas(scaled)
+            drawable.setBounds(0, 0, ICON_TARGET_SIZE_PX, ICON_TARGET_SIZE_PX)
+            drawable.draw(canvas)
             val stream = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.PNG, 80, stream)
-            Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
-        } catch (e: Exception) {
+            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
+            scaled.compress(format, 65, stream)
+            val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+            if (encoded.length <= MAX_ICON_BASE64_LENGTH) encoded else ""
+        } catch (_: Exception) {
             ""
+        } finally {
+            runCatching { scaled?.recycle() }
         }
     }
 }

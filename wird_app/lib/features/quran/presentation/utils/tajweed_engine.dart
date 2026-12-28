@@ -283,7 +283,28 @@ class TajweedEngine {
     while (i < length) {
       final char = word[i];
 
-      // 1. Silent Hamzat Wasl (ٱ)
+      // 1. Solar Lam (اللام الشمسية) — MUST run BEFORE standalone Hamzat Wasl (ٱ)
+      // Checks the immediate next cluster after 'ل' for Shaddah (ّ), never the whole word.
+      if ((char == 'ا' || char == 'ٱ' || char == '\u0671') &&
+          i + 1 < length &&
+          word[i + 1] == 'ل') {
+        final lamEnd = _getClusterEnd(word, i + 2);
+        if (lamEnd < length) {
+          final afterLamEnd = _getClusterEnd(word, lamEnd + 1);
+          final afterLamCluster = word.substring(lamEnd, afterLamEnd);
+          if (afterLamCluster.contains('ّ')) {
+            final hamzaColor = (char == 'ٱ' || char == '\u0671')
+                ? TajweedColors.gray
+                : defaultColor;
+            segments.add(_WordSegment(text: char, color: hamzaColor));
+            segments.add(_WordSegment(text: word.substring(i + 1, lamEnd), color: TajweedColors.gray));
+            i = lamEnd;
+            continue;
+          }
+        }
+      }
+
+      // 2. Silent Hamzat Wasl (ٱ)
       if (char == 'ٱ' || char == '\u0671') {
         final end = _getClusterEnd(word, i + 1);
         segments.add(_WordSegment(text: word.substring(i, end), color: TajweedColors.gray));
@@ -291,28 +312,26 @@ class TajweedEngine {
         continue;
       }
 
-      // 2. Solar Lam (اللام الشمسية)
-      if ((char == 'ا' || char == 'ٱ' || char == '\u0671') &&
-          i + 1 < length &&
-          word[i + 1] == 'ل' &&
-          i + 2 < length) {
-        final hasShaddah = word.contains('ّ');
-        if (hasShaddah) {
-          segments.add(_WordSegment(text: char, color: defaultColor));
-          segments.add(_WordSegment(text: 'ل', color: TajweedColors.gray));
-          i += 2;
-          continue;
-        }
-      }
-
       // 3. Madd (ضروري أحمر داكن / واجب برتقالي محمر)
+      // Inspects the immediate next cluster after the Madd (e.g. السَّمَآءِ -> Wajib, ٱلضَّآلِّينَ -> Lazim)
       if (char == 'آ' || char == '\u0653' || (i + 1 < length && word[i + 1] == '\u0653')) {
         final maddLength = (char == '\u0653')
             ? 1
             : (i + 1 < length && word[i + 1] == '\u0653' ? 2 : 1);
         final end = _getClusterEnd(word, i + maddLength);
         final maddString = word.substring(i, end);
-        final isLazim = word.contains('ّ');
+        bool isLazim = false;
+        if (end < length) {
+          final nextClusterEnd = _getClusterEnd(word, end + 1);
+          final nextCluster = word.substring(end, nextClusterEnd);
+          isLazim = nextCluster.contains('ّ') ||
+              nextCluster.contains('ْ') ||
+              nextCluster.contains('ۡ');
+        }
+        // Muqatta'at letters carrying madd (e.g. الٓمٓ) are Madd Lazim Harfi
+        if (!isLazim && !const {'ا', 'و', 'ي', 'ى', 'آ', '\u0670', '\u0653'}.contains(char)) {
+          isLazim = true;
+        }
         segments.add(
           _WordSegment(
             text: maddString,
@@ -346,31 +365,45 @@ class TajweedEngine {
         continue;
       }
 
-      // 6. Qalqalah (ق، ط، ب، ج، د) when sakin (with ْ or at word end)
+      // 6. Qalqalah (ق، ط، ب، ج، د) when sakin (with ْ / ۡ) or at word end (even with trailing diacritics)
       if (qalqalahLetters.contains(char)) {
-        bool isSakin = false;
-        int step = 1;
-        if (i + 1 < length && (word[i + 1] == 'ْ' || word[i + 1] == 'ۡ')) {
-          isSakin = true;
-          step = 2;
-        } else if (i == length - 1) {
-          isSakin = true;
-        }
-
+        final end = _getClusterEnd(word, i + 1);
+        final cluster = word.substring(i, end);
+        final isSakin = cluster.contains('ْ') || cluster.contains('ۡ') || end == length;
         if (isSakin) {
-          final end = _getClusterEnd(word, i + step);
-          segments.add(_WordSegment(text: word.substring(i, end), color: TajweedColors.lightBlue));
+          segments.add(_WordSegment(text: cluster, color: TajweedColors.lightBlue));
           i = end;
           continue;
         }
       }
 
-      // 7. Tafkheem (خ ص ض غ ط ق ظ or ر مفخمة)
+      // 7. Tafkheem (خ ص ض غ ط ق ظ or heavy ر)
       if (tafkheemLetters.contains(char)) {
         final end = _getClusterEnd(word, i + 1);
         segments.add(_WordSegment(text: word.substring(i, end), color: TajweedColors.darkBlue));
         i = end;
         continue;
+      }
+      if (char == 'ر') {
+        final end = _getClusterEnd(word, i + 1);
+        final cluster = word.substring(i, end);
+        final isHeavyFathaOrDamma = cluster.contains('\u064E') ||
+            cluster.contains('\u064B') ||
+            cluster.contains('\u064F') ||
+            cluster.contains('\u064C');
+        final isSakinRa = cluster.contains('ْ') || cluster.contains('ۡ');
+        bool isHeavySakin = false;
+        if (isSakinRa && segments.isNotEmpty) {
+          final prevText = segments.last.text;
+          final prevHasFathaOrDamma = prevText.contains('\u064E') || prevText.contains('\u064F');
+          final prevHasKasra = prevText.contains('\u0650');
+          isHeavySakin = prevHasFathaOrDamma && !prevHasKasra;
+        }
+        if (isHeavyFathaOrDamma || isHeavySakin) {
+          segments.add(_WordSegment(text: cluster, color: TajweedColors.darkBlue));
+          i = end;
+          continue;
+        }
       }
 
       // Default consonant or harakah + all its trailing combining marks
@@ -420,8 +453,11 @@ class TajweedEngine {
       );
     }).toList();
 
-    if (_wordSpanCache.length > 3000) {
-      _wordSpanCache.clear();
+    if (_wordSpanCache.length >= 3000) {
+      final evictKeys = _wordSpanCache.keys.take(500).toList();
+      for (final k in evictKeys) {
+        _wordSpanCache.remove(k);
+      }
     }
     _wordSpanCache[cacheKey] = spans;
     return spans;
